@@ -43,6 +43,20 @@ The owner also accepted these five additions to the spec:
    `crypto` crate from established libraries, not written here. So is a second
    provider, if iOS or WebAssembly needs one.
 
+## Pinned tools
+
+| Tool | Version |
+| --- | --- |
+| GNUstep | gnustep-cli v0.1.16, patched variant |
+| Trellis | commit 44ab34e4, the newest one published |
+| gnustep-packager | v0.1.20 |
+| Performance Dashboard | v0.1.16 |
+| Cromatica | To be pinned once its repo is public (LGPL-2.1-or-later) |
+
+Set `GNUSTEP_CONFIG_FILE` to the toolchain's own `GNUstep.conf` when running an
+app. Without it, GNUstep can't find its display backend. The AppImage needs the
+same care.
+
 ## Open
 
 These follow the spec's recommendations behind a clear seam until the owner
