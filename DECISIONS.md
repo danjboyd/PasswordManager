@@ -16,6 +16,11 @@ owner decision that differs from the spec, this file wins.
   it. The server's packages are not affected.
   The Linux and Windows installers bundle gnustep-cli's patched GNUstep
   libraries and the Cromatica theme with its fonts. The Mac app uses neither.
+- **Layout.** All desktop screens are laid out with
+  [Trellis](https://github.com/danjboyd/gnustep-trellis), including the list,
+  card and header, which the spec had as native views. Custom-drawn controls
+  sit inside Trellis layouts. We read this as covering the Linux, Windows and
+  Mac apps; the iPhone app stays SwiftUI, as the spec says.
 
 The owner also accepted these five additions to the spec:
 
