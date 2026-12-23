@@ -14,6 +14,8 @@ owner decision that differs from the spec, this file wins.
   for Linux, an MSI for Windows and a DMG for macOS. The spec also asks for a
   Debian package of the Linux app; that is on hold unless the owner asks for
   it. The server's packages are not affected.
+  The Linux and Windows installers bundle gnustep-cli's patched GNUstep
+  libraries and the Cromatica theme with its fonts. The Mac app uses neither.
 
 The owner also accepted these five additions to the spec:
 
