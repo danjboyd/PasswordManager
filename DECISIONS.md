@@ -9,6 +9,11 @@ owner decision that differs from the spec, this file wins.
   done. The Windows, Mac and iPhone proofs run as machines become available.
   A milestone still passes only when its own acceptance criteria are met.
 - **Repository.** Public from the start, under `danjboyd` on GitHub.
+- **Installers.** All three desktop apps are packaged with
+  [gnustep-packager](https://github.com/danjboyd/gnustep-packager): an AppImage
+  for Linux, an MSI for Windows and a DMG for macOS. The spec also asks for a
+  Debian package of the Linux app; that is on hold unless the owner asks for
+  it. The server's packages are not affected.
 
 The owner also accepted these five additions to the spec:
 
