@@ -16,11 +16,24 @@ owner decision that differs from the spec, this file wins.
   it. The server's packages are not affected.
   The Linux and Windows installers bundle gnustep-cli's patched GNUstep
   libraries and the Cromatica theme with its fonts. The Mac app uses neither.
-- **Layout.** All desktop screens are laid out with
-  [Trellis](https://github.com/danjboyd/gnustep-trellis), including the list,
-  card and header, which the spec had as native views. Custom-drawn controls
-  sit inside Trellis layouts. We read this as covering the Linux, Windows and
-  Mac apps; the iPhone app stays SwiftUI, as the spec says.
+- **Desktop UI.** 100% of the desktop UI is built with
+  [Trellis](https://github.com/danjboyd/gnustep-trellis): every window, sheet
+  and dialog, including the header, list and entry card. This replaces the
+  spec's plan for native list, card and header views. We read "desktop" as the
+  Linux, Windows and Mac apps; the iPhone app stays SwiftUI, as the spec says.
+- **Fixing UI problems at the right layer.** When Trellis or Cromatica's Trellis
+  pack doesn't give the UI we want, we fix the cause where it belongs, and don't
+  work around it with hand-built views:
+
+  | Problem | Fix it in |
+  | --- | --- |
+  | How something is drawn: colours, surfaces, shapes, standard controls | Cromatica theme |
+  | How a Trellis role or component looks or is spaced under Cromatica | Cromatica's Trellis pack |
+  | Layout, binding, or an element or behaviour Trellis lacks | Trellis |
+  | Something only this app needs | This app, as a Trellis component |
+
+  Another project's agent makes the change there. Any temporary workaround here
+  is listed in this file with a link to the fix it waits for.
 - **Profiling.** The GNUstep app is checked for leaks, hangs and slow paths with
   [Performance Dashboard](https://github.com/danjboyd/gnustep-performance-dashboard),
   using invented data only.

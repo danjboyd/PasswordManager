@@ -522,7 +522,7 @@ Every action MUST be reachable by keyboard, with the kit’s 2-point focus ring.
 
 ### Building
 
-- Use clang, libobjc2 and ARC. Dialogs and forms use Trellis; the list, card and header are native views with Cromatica cells.
+- Use clang, libobjc2 and ARC. All of the UI is built with Trellis, including the list, card and header (changed by the owner on Dec 23, 2026; see `DECISIONS.md`).
 - Windows uses the same MSYS2 `CLANG64` tools as Arlen’s Windows preview.
 - The kit puts Windows outside Cromatica 1.0. The Windows app therefore needs that port, or an agreed plainer fallback, before it can ship.
 - Ship an AppImage and a Debian package for Linux, and a signed installer for Windows. Each includes the theme, fonts and GNUstep libraries.
