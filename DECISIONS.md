@@ -21,6 +21,9 @@ owner decision that differs from the spec, this file wins.
   card and header, which the spec had as native views. Custom-drawn controls
   sit inside Trellis layouts. We read this as covering the Linux, Windows and
   Mac apps; the iPhone app stays SwiftUI, as the spec says.
+- **Profiling.** The GNUstep app is checked for leaks, hangs and slow paths with
+  [Performance Dashboard](https://github.com/danjboyd/gnustep-performance-dashboard),
+  using invented data only.
 
 The owner also accepted these five additions to the spec:
 
