@@ -1,0 +1,50 @@
+# Decisions
+
+The build spec is [docs/SPEC.md](docs/SPEC.md). Where this file records an
+owner decision that differs from the spec, this file wins.
+
+## Decided by the owner, December 23, 2026
+
+- **Milestone order.** The core may start once the M0 proofs it depends on are
+  done. The Windows, Mac and iPhone proofs run as machines become available.
+  A milestone still passes only when its own acceptance criteria are met.
+- **Repository.** Public from the start, under `danjboyd` on GitHub.
+
+The owner also accepted these five additions to the spec:
+
+1. **Restored servers.** A vault owner signs a "restored" statement that starts
+   a new stretch of the log. Devices accept renumbered changes only after that
+   statement. A log hash mismatch without one still stops syncing.
+2. **Changes made under an old vault key.** If the server refuses a queued
+   change because the vault key has moved on, the device re-encrypts and
+   re-signs it as a new revision. It keeps the original until the server
+   accepts the replacement. The format must say how this affects the author's
+   running count and header chain.
+3. **Merges.** A device shows a merged result locally. It writes a merged
+   revision only when someone next edits the entry or picks a password.
+4. **Membership.** Membership statements share the vault's numbered log with
+   revisions, and the log hash covers both.
+5. **Missing primitives.** Argon2id and HMAC-SHA-512 are added to OpenVault's
+   `crypto` crate from established libraries, not written here. So is a second
+   provider, if iOS or WebAssembly needs one.
+
+## Open
+
+These follow the spec's recommendations behind a clear seam until the owner
+decides. The numbers match the spec's Open table.
+
+| # | Decision | Building for now |
+| --- | --- | --- |
+| 1 | Name and domain | "Vault" as a working name. The `vault` command clashes with HashiCorp's and must change before release. |
+| 2 | Entry kinds | Login, Wi-Fi, card and note |
+| 3 | macOS approach | Cocoa, with Cromatica in the content only |
+| 4 | Phone header and tab bar | Cromatica versions first, Apple's bars as the fallback |
+| 5 | Windows unlock | Passphrase after each start, then Windows Hello |
+| 6 | Licence | ISC |
+| 7 | Browser filling | After version 1 |
+| 8 | Passkeys | Field reserved in the format |
+| 9 | Oldest iOS and macOS | 26 |
+
+## M0 proofs
+
+None run yet.
