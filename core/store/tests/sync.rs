@@ -956,7 +956,7 @@ fn a_removed_device_cant_sign_for_a_newer_key() {
     let described = keyring::describe(&two, DeviceType::App, "two", &user_key).unwrap();
     let removed = described.id;
     let (_, log) = keyring::add_device(&log, &one, &user_key, described).unwrap();
-    let (create, id, mut keys) = keyring::create_vault(&log, &one).unwrap();
+    let (create, id, mut keys) = keyring::create_vault(&log, &one, None).unwrap();
     let mut people = People::from([(log.id, log.clone())]);
     let mut vault = VaultLog::empty(id);
     vault.apply(&create, &people, true).unwrap();
@@ -984,7 +984,8 @@ fn a_removed_device_cant_sign_for_a_newer_key() {
     people.insert(log.id, log);
     vault.clone().apply(&change(&vault), &people, true).unwrap();
     // After the vault's new key: never.
-    let rekey = keyring::new_vault_key(&vault, &mut keys, &people, &one).unwrap();
+    let rekey =
+        keyring::change_vault(&vault, &mut keys, &people, &one, keyring::Edit::NewKey).unwrap();
     vault.apply(&rekey, &people, true).unwrap();
     assert_eq!(
         vault.apply(&change(&vault.clone()), &people, true),

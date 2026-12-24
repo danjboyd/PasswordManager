@@ -1,6 +1,7 @@
 //! An open vault file: listing, reading, changing, undoing and checking.
 
 pub mod relay;
+pub mod shared;
 pub mod sync;
 
 use crate::copy::{Copy, CopyKey, CopyVault, PassphraseBox, seal_user_key};
@@ -135,6 +136,14 @@ pub struct Session {
     vaults: BTreeMap<VaultId, VaultState>,
     entries: BTreeMap<EntryId, EntryState>,
     unreadable: Vec<EntryId>,
+    /// Vaults whose keys don't open. Their contents are out of reach.
+    closed: Vec<VaultId>,
+    /// Shared vaults that didn't sync last time, and why.
+    stopped: BTreeMap<VaultId, String>,
+    /// Shared vaults this person is no longer in, by the server's word.
+    left: BTreeSet<VaultId>,
+    /// Whether a fault may only mean that something new is on its way.
+    patient: bool,
     /// Proof of who we are, for 15 minutes.
     token: Option<[u8; 32]>,
 }
@@ -145,6 +154,25 @@ struct State {
     vaults: BTreeMap<VaultId, VaultState>,
     entries: BTreeMap<EntryId, EntryState>,
     unreadable: Vec<EntryId>,
+    /// How many of those are in vaults that are this person's alone.
+    unreadable_own: usize,
+    closed: Vec<VaultId>,
+}
+
+/// Whether this person made a vault and nobody else could ever write in it.
+/// Something wrong there stops everything, as only the server can have done it.
+fn is_alone(log: &VaultLog, user: UserId) -> bool {
+    let recovery = Some(&vault_verify::Role::Recovery);
+    log.creator == Some(user)
+        && log
+            .ever
+            .iter()
+            .all(|u| *u == user || log.members.get(u) == recovery)
+}
+
+/// Whether new entries may go into a vault unasked. A name is for sharing.
+fn is_private(log: &VaultLog, user: UserId) -> bool {
+    is_alone(log, user) && log.name.is_none()
 }
 
 /// Where a vault's log stands: with the changes not yet sent, or without them.
@@ -170,9 +198,29 @@ impl State {
             vaults: BTreeMap::new(),
             entries: BTreeMap::new(),
             unreadable: Vec::new(),
+            unreadable_own: 0,
+            closed: Vec::new(),
         };
+        // This person's own vaults first: an entry's ID counts where it's met
+        // first, so that nobody can put an entry of theirs over one of ours.
+        let mut logs = Vec::new();
         for id in db.vaults()? {
-            s.read_vault(db, id, user, user_key)?;
+            let log = read_log(db, id, &s.people, true)?;
+            logs.push((!is_alone(&log, user), id, log));
+        }
+        logs.sort_by_key(|(shared, id, _)| (*shared, *id));
+        for (shared, id, log) in logs {
+            match s.read_vault(db, id, log, user, user_key) {
+                Err(Error::Damaged(_) | Error::Crypto(_) | Error::WrongKey | Error::NotFound)
+                    if shared =>
+                {
+                    s.closed.push(id);
+                }
+                done => done?,
+            }
+            if !shared {
+                s.unreadable_own = s.unreadable.len();
+            }
         }
         Ok(s)
     }
@@ -181,10 +229,10 @@ impl State {
         &mut self,
         db: &impl Reads,
         id: VaultId,
+        log: VaultLog,
         user: UserId,
         user_key: &KemSecret,
     ) -> Result<()> {
-        let log = read_log(db, id, &self.people, true)?;
         let keys = keyring::open_vault_keys(&log, user, user_key)?;
         let mut heads: BTreeMap<EntryId, Vec<Head>> = BTreeMap::new();
         for (header, summary) in db.heads(id)? {
@@ -204,7 +252,9 @@ impl State {
         }
         for (entry, heads) in heads {
             if !self.unreadable.contains(&entry) {
-                self.entries.insert(entry, EntryState::new(id, heads));
+                self.entries
+                    .entry(entry)
+                    .or_insert_with(|| EntryState::new(id, heads));
             }
         }
         self.vaults.insert(id, VaultState { log, keys });
@@ -411,10 +461,19 @@ fn enlist(
 
 /// Fill an empty database from a saved copy, checking everything in it.
 fn fill(tx: &Tx<'_>, copy: &Copy, log: &UserLog) -> Result<()> {
-    let people = People::from([(log.id, log.clone())]);
+    let mut people = People::from([(log.id, log.clone())]);
     tx.set_meta("user", &log.id.0)?;
-    for (n, (s, sig)) in (1u64..).zip(&copy.statements) {
-        tx.add_user_item(&log.id.0, n, s, sig)?;
+    let others = copy.others.iter().map(|list| {
+        let log = UserLog::replay(list.iter().map(|(s, sig)| (&s[..], &sig[..])))?;
+        Ok((log, list))
+    });
+    let own = core::iter::once(Ok((log.clone(), &copy.statements)));
+    for one in own.chain(others) {
+        let (log, list): (UserLog, &Vec<Signed>) = one.map_err(|f: Fault| Error::from(f))?;
+        for (n, (s, sig)) in (1u64..).zip(list) {
+            tx.add_user_item(&log.id.0, n, s, sig)?;
+        }
+        people.insert(log.id, log);
     }
     for v in &copy.vaults {
         let mut state = VaultLog::empty(v.id);
@@ -438,7 +497,7 @@ impl Session {
     pub fn create(path: &Path, passphrase: &[u8], device_name: &str, cost: Cost) -> Result<Self> {
         let device = DeviceKeys::generate()?;
         let (signed, log, user_key) = keyring::create_user(&device, device_name)?;
-        let (first, vault, _) = keyring::create_vault(&log, &device)?;
+        let (first, vault, _) = keyring::create_vault(&log, &device, None)?;
         let local = Key32::generate()?;
         let db = Db::create(path, |tx| {
             store_user_item(tx, &log, &signed)?;
@@ -548,8 +607,13 @@ impl Session {
             vaults: BTreeMap::new(),
             entries: BTreeMap::new(),
             unreadable: Vec::new(),
+            closed: Vec::new(),
+            stopped: BTreeMap::new(),
+            left: BTreeSet::new(),
+            patient: false,
             token: None,
         };
+        s.left = s.read_left();
         match s.reload() {
             Ok(()) => Ok(s),
             Err(e) => Err((s.db, e)),
@@ -568,6 +632,7 @@ impl Session {
         self.vaults = state.vaults;
         self.entries = state.entries;
         self.unreadable = state.unreadable;
+        self.closed = state.closed;
     }
 
     /// Lock: wipe every key and everything opened, and keep the file.
@@ -691,12 +756,16 @@ impl Session {
 
     // ---- Changing ------------------------------------------------------
 
-    /// The vault new entries go into.
+    /// The vault new entries go into: one that is this person's alone.
     ///
     /// # Errors
     /// [`Error::NotFound`] if there is none.
     pub fn default_vault(&self) -> Result<VaultId> {
-        self.vaults.keys().next().copied().ok_or(Error::NotFound)
+        self.vaults
+            .iter()
+            .find(|(_, v)| is_private(&v.log, self.user))
+            .map(|(id, _)| *id)
+            .ok_or(Error::NotFound)
     }
 
     fn change(&self) -> Result<Change> {
@@ -868,6 +937,9 @@ impl Session {
     fn write_all(&mut self, vault: VaultId, changes: Vec<Written>) -> Result<Vec<Undo>> {
         let (device, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
         let state = self.vaults.get(&vault).ok_or(Error::NotFound)?;
+        if self.left.contains(&vault) {
+            return Err(Error::ReadOnly);
+        }
         let key = state
             .keys
             .get(state.log.key_number)
@@ -904,7 +976,7 @@ impl Session {
             let header = Header::decode(header)?;
             tx.add_item(vault, &item, None)?;
             if entry.summary.purged.is_some() {
-                tx.drop_contents(Some(id), u64::from(u32::MAX))?;
+                tx.drop_contents(Some((vault, id)), u64::from(u32::MAX))?;
             }
             done.push((header, entry.summary));
         }
@@ -937,9 +1009,10 @@ impl Session {
             .deleted()
             .iter()
             .filter(|l| {
-                l.summary
-                    .time(field::DELETED)
-                    .is_some_and(|t| t.saturating_add(KEEP_DELETED) < now())
+                !self.left.contains(&l.vault)
+                    && l.summary
+                        .time(field::DELETED)
+                        .is_some_and(|t| t.saturating_add(KEEP_DELETED) < now())
             })
             .map(|l| l.id)
             .collect();
@@ -1119,9 +1192,9 @@ impl Session {
         people.insert(self.user, log.clone());
         let mut statements = Vec::new();
         for (id, state) in &mut self.vaults {
-            // Only an owner may change keys; other vaults' owners must do theirs.
-            if state.log.members.get(&self.user) == Some(&vault_verify::Role::Owner) {
-                let item = keyring::new_vault_key(&state.log, &mut state.keys, &people, keys)?;
+            if !self.left.contains(id) && !self.stopped.contains_key(id) {
+                let new = keyring::Edit::NewKey;
+                let item = keyring::change_vault(&state.log, &mut state.keys, &people, keys, new)?;
                 state.log.apply(&item, &people, false)?;
                 statements.push((*id, item));
             }
@@ -1154,7 +1227,7 @@ impl Session {
             .flat_map(|e| e.heads.iter().map(|h| h.header.revision))
             .collect();
         let mut vaults = Vec::new();
-        for id in self.vaults.keys() {
+        for id in &self.db.vaults()? {
             let mut v = CopyVault {
                 id: *id,
                 log: Vec::new(),
@@ -1175,13 +1248,11 @@ impl Session {
             }
             vaults.push(v);
         }
-        let statements = self
-            .db
-            .user_items()?
-            .into_iter()
-            .filter(|(u, _, _)| *u == self.user.0)
-            .map(|(_, s, sig)| (s, sig))
-            .collect();
+        let mut lists: BTreeMap<[u8; 32], Vec<Signed>> = BTreeMap::new();
+        for (u, s, sig) in self.db.user_items()? {
+            lists.entry(u).or_default().push((s, sig));
+        }
+        let statements = lists.remove(&self.user.0).unwrap_or_default();
         let passphrase = match self.db.meta("copy")? {
             Some(v) => Some(PassphraseBox::from_value(&Value::decode(&Blob::from(v))?)?),
             None => None,
@@ -1191,6 +1262,7 @@ impl Session {
             vaults,
             passphrase,
             time: now(),
+            others: lists.into_values().collect(),
         }
         .encode(&self.user_key)
     }

@@ -6,7 +6,7 @@ use super::*;
 use vault_model::cbor::Fields;
 use vault_verify::session::{JOIN_LABEL, SESSION_LABEL, join_message, session_message};
 use vault_verify::vault::VAULT_LABEL;
-use vault_verify::{Hash, Shelf, StatementType, UserStatement, VaultStatement, append};
+use vault_verify::{Hash, Role, Shelf, StatementType, UserStatement, VaultStatement, append};
 
 /// Most items in one request.
 pub const PAGE: usize = 100;
@@ -195,9 +195,31 @@ struct Pull<'a, 'b> {
     keys: &'a DeviceKeys,
     /// Whether an owner has confirmed that the server was restored.
     confirmed: bool,
+    user: UserId,
 }
 
 impl Pull<'_, '_> {
+    /// Whether this person owns a vault, as far as it's known here.
+    fn owns(&self, id: VaultId) -> Result<bool> {
+        let log = read_log(self.tx, id, self.people, false)?;
+        Ok(log.members.get(&self.user) == Some(&Role::Owner))
+    }
+
+    /// Bring one vault up to date, and see that it opens.
+    fn one(&mut self, id: VaultId, known: bool, user_key: &KemSecret) -> Result<usize> {
+        let fetched = if known {
+            self.vault(id)?
+        } else {
+            let log = read_log(self.tx, id, self.people, false)?;
+            self.diverged(id, &log, 0)?;
+            0
+        };
+        self.rewrite(id, self.user, user_key)?;
+        let log = read_log(self.tx, id, self.people, true)?;
+        keyring::open_vault_keys(&log, self.user, user_key).map_err(blame)?;
+        Ok(fetched)
+    }
+
     /// Fetch one vault's new items. Returns how many weren't ours.
     fn vault(&mut self, id: VaultId) -> Result<usize> {
         let mut log = read_log(self.tx, id, self.people, false)?;
@@ -271,7 +293,8 @@ impl Pull<'_, '_> {
             self.tx.unplace(id, low)?;
             return Ok(true);
         }
-        if !self.confirmed {
+        // In a shared vault, one of its owners has to say so.
+        if !self.confirmed || log.members.get(&self.user) != Some(&Role::Owner) {
             return Err(Error::Restored(log.number.saturating_sub(low)));
         }
         self.confirm(id, low)?;
@@ -307,6 +330,7 @@ impl Pull<'_, '_> {
             keys: BTreeMap::new(),
             nonce: None,
             restored: Some(point),
+            name: log.name.clone(),
         };
         let statement = s.encode();
         let signature = self.keys.sign.sign(VAULT_LABEL, &statement)?.encode();
@@ -628,9 +652,15 @@ impl Session {
         let mut tries = 0u32;
         loop {
             let token = self.sign_in(wire)?;
+            // A new device's change may arrive just after our list of devices.
+            self.patient = tries == 0;
             let step = self.pull(wire, &token, confirmed).and_then(|n| {
                 done.fetched = done.fetched.saturating_add(n);
-                self.push(wire, &token, &mut done.sent)
+                if self.push(wire, &token, &mut done.sent)? {
+                    self.renew_keys(wire, &token)
+                } else {
+                    Ok(false)
+                }
             });
             tries = tries.saturating_add(1);
             match step {
@@ -638,7 +668,6 @@ impl Session {
                 // Someone else wrote meanwhile, or the vault key moved on.
                 Ok(false) if tries < 8 => {}
                 Ok(false) => return Err(Error::Refused("busy".into())),
-                // A new device's change may arrive just after our list of devices.
                 Err(Error::BadServer(Fault::NotAllowed)) if tries < 2 => {}
                 Err(Error::Refused(code)) if code == "auth" && !renewed => {
                     renewed = true;
@@ -715,14 +744,38 @@ impl Session {
         let user_key = new_key.as_ref().unwrap_or(&self.user_key);
 
         let mut m = call(wire, "GET", "/v1/vaults", Some(token), None)?;
-        let mut vaults: BTreeSet<VaultId> = self.vaults.keys().copied().collect();
-        let listed: BTreeSet<VaultId> = m
-            .list(1)
-            .map_err(|_| bad())?
-            .iter()
-            .map(|v| VaultId::try_from(v.as_bytes().ok_or_else(bad)?).map_err(|_| bad()))
-            .collect::<Result<_>>()?;
+        let mut vaults: BTreeSet<VaultId> = tx.vaults()?.into_iter().collect();
+        let listed = vault_ids(&mut m, 1)?;
+        // The server says so. It could as well say nothing and hide the vault.
+        let mut left = vault_ids(&mut m, 3)?;
+        left.retain(|v| vaults.contains(v) && !listed.contains(v));
         vaults.extend(&listed);
+        // Everyone else's list of devices, where the server has more of it.
+        for v in m.list(2).map_err(|_| bad())? {
+            let [user, count] = v.as_array().ok_or_else(bad)? else {
+                return Err(bad());
+            };
+            let user = UserId::try_from(user.as_bytes().ok_or_else(bad)?).map_err(|_| bad())?;
+            let count = count.as_uint().ok_or_else(bad)?;
+            let have = people.get(&user);
+            if user == self.user || have.is_some_and(|h| h.count >= count) {
+                continue;
+            }
+            let path = format!("/v1/users/{}/log", hex(&user.0));
+            match follow(wire, token, &path, have) {
+                Ok((log, new)) if log.id == user => {
+                    let first = log.count.saturating_sub(new.len() as u64);
+                    for (n, (s, sig)) in (first.saturating_add(1)..).zip(&new) {
+                        tx.add_user_item(&user.0, n, s, sig)?;
+                    }
+                    people.insert(user, log);
+                }
+                // A bad list stops the vaults that need it, and no others.
+                Ok(_) | Err(Error::BadServer(_)) => {}
+                Err(Error::Refused(c)) if c == "not-found" => {}
+                Err(e) => return Err(e),
+            }
+        }
         let mut pull = Pull {
             tx: &tx,
             wire,
@@ -731,39 +784,52 @@ impl Session {
             own: *own,
             keys,
             confirmed,
+            user: self.user,
         };
         let mut fetched = 0usize;
+        let mut stopped = BTreeMap::new();
         for id in vaults {
             // A vault of ours the server has never had is only sent.
             let known = listed.contains(&id);
-            if !known && tx.log_end(id)?.0 == 0 {
+            if left.contains(&id) || (!known && tx.log_end(id)?.0 == 0) {
                 continue;
             }
-            if known {
-                fetched = fetched.saturating_add(pull.vault(id)?);
-            } else {
-                let log = read_log(&tx, id, &people, false)?;
-                pull.diverged(id, &log, 0)?;
+            let mut strict = false;
+            let done = tx.attempt(|| {
+                let done = pull.one(id, known, user_key);
+                strict = is_strict(&tx, id, &people, self.user);
+                done
+            })?;
+            match done {
+                Ok(n) => fetched = fetched.saturating_add(n),
+                Err(e) if strict || !is_local(&e) => return Err(e),
+                Err(Error::BadServer(Fault::NotAllowed)) if self.patient => {
+                    return Err(Error::BadServer(Fault::NotAllowed));
+                }
+                // An owner is asked about a restored server, as usual.
+                Err(Error::Restored(n)) if !confirmed && pull.owns(id)? => {
+                    return Err(Error::Restored(n));
+                }
+                Err(e) => drop(stopped.insert(id, e.to_string())),
             }
-            pull.rewrite(id, self.user, user_key)?;
         }
 
         let state = State::read(&tx, self.user, user_key).map_err(blame)?;
-        // Every current version must have come with contents that open.
-        if state
-            .unreadable
-            .iter()
-            .any(|e| !self.unreadable.contains(e))
-        {
+        // Every current version must have come with contents that open. In a
+        // shared vault another member can spoil an entry, so it's only named.
+        let mut own = state.unreadable.iter().take(state.unreadable_own);
+        if own.any(|e| !self.unreadable.contains(e)) {
             return Err(Error::BadServer(Fault::Forged));
         }
         for (id, e) in &state.entries {
             if e.merged.is_none() {
-                tx.drop_contents(Some(*id), u64::from(u32::MAX))?;
+                tx.drop_contents(Some((e.vault, *id)), u64::from(u32::MAX))?;
             }
         }
         tx.commit()?;
         self.set_state(state);
+        self.stopped = stopped;
+        self.keep_left(left)?;
         if let Some(key) = new_key {
             self.user_key = key;
         }
@@ -787,6 +853,28 @@ impl Session {
         }
         let vaults: Vec<VaultId> = self.vaults.keys().copied().collect();
         for id in vaults {
+            if self.left.contains(&id) || self.stopped.contains_key(&id) {
+                continue;
+            }
+            match self.push_vault(wire, token, id, sent) {
+                Ok(true) => {}
+                Err(e) if is_local(&e) && !self.is_own(id) => {
+                    self.stopped.insert(id, e.to_string());
+                }
+                other => return other,
+            }
+        }
+        Ok(true)
+    }
+
+    fn push_vault(
+        &mut self,
+        wire: &mut dyn Wire,
+        token: &[u8; 32],
+        id: VaultId,
+        sent: &mut usize,
+    ) -> Result<bool> {
+        {
             loop {
                 let batch = batch(self.db.unsent(id)?);
                 if batch.is_empty() {
@@ -929,6 +1017,84 @@ impl Session {
     pub fn token_for(&mut self, wire: &mut dyn Wire) -> Result<[u8; 32]> {
         self.sign_in(wire)
     }
+}
+
+/// Follow a person's list of devices from where we have it, checking each step.
+pub(super) fn follow(
+    wire: &mut dyn Wire,
+    token: &[u8; 32],
+    path: &str,
+    have: Option<&UserLog>,
+) -> Result<(UserLog, Vec<Signed>)> {
+    let mut log = have.cloned();
+    let mut new = Vec::new();
+    loop {
+        let (at, last) = log
+            .as_ref()
+            .map_or((0, vault_verify::NO_HASH), |l| (l.count, l.last));
+        let mut m = call(
+            wire,
+            "GET",
+            &format!("{path}?after={at}"),
+            Some(token),
+            None,
+        )?;
+        if field32(&mut m, 3)? != Some(last) {
+            return Err(Error::BadServer(Fault::Chain));
+        }
+        let count = m.uint(2).map_err(|_| bad())?;
+        for signed in read_signed(&mut m, 1)? {
+            log = Some(blamed(match &log {
+                Some(l) => l.after(&signed.0, &signed.1),
+                None => UserLog::start(&signed.0, &signed.1),
+            })?);
+            new.push(signed);
+        }
+        match log {
+            Some(l) if l.count >= count => return Ok((l, new)),
+            Some(l) if l.count > at => log = Some(l),
+            _ => return Err(bad()),
+        }
+    }
+}
+
+fn vault_ids(m: &mut Fields, key: u64) -> Result<BTreeSet<VaultId>> {
+    m.list(key)
+        .map_err(|_| bad())?
+        .iter()
+        .map(|v| VaultId::try_from(v.as_bytes().ok_or_else(bad)?).map_err(|_| bad()))
+        .collect()
+}
+
+/// Whether an error says something about one vault, not about the connection
+/// or this computer.
+fn is_local(e: &Error) -> bool {
+    match e {
+        Error::Refused(c) => [
+            "chain",
+            "not-allowed",
+            "forged",
+            "malformed",
+            "log-hash",
+            "not-found",
+            "too-large",
+        ]
+        .contains(&c.as_str()),
+        Error::BadServer(_)
+        | Error::Damaged(_)
+        | Error::Restored(_)
+        | Error::Crypto(_)
+        | Error::WrongKey
+        | Error::NotFound
+        | Error::Exists => true,
+        _ => false,
+    }
+}
+
+/// Whether a fault in this vault should stop all syncing: only this person has
+/// ever been in it, so it can only be the server's doing.
+fn is_strict(tx: &Tx<'_>, id: VaultId, people: &People, user: UserId) -> bool {
+    read_log(tx, id, people, true).map_or(true, |log| log.creator.is_none() || is_alone(&log, user))
 }
 
 /// Every statement the server has about a person, not yet checked.

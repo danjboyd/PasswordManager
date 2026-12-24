@@ -100,6 +100,8 @@ pub struct Copy {
     pub passphrase: Option<PassphraseBox>,
     /// When it was made.
     pub time: u64,
+    /// The statements of others in shared vaults, a list for each.
+    pub others: Vec<Vec<Signed>>,
 }
 
 /// What opens a saved copy.
@@ -120,6 +122,26 @@ fn mac_key(user_key: &KemSecret) -> Result<vault_crypto::LockedBuf> {
     )?)
 }
 
+fn signed_value(list: &[Signed]) -> Value {
+    Value::Array(
+        list.iter()
+            .map(|(s, sig)| Value::Array(vec![Value::bytes(s), Value::bytes(sig)]))
+            .collect(),
+    )
+}
+
+fn signed_list(list: &[Value]) -> Result<Vec<Signed>> {
+    list.iter()
+        .map(|v| {
+            let [s, sig] = v.as_array()? else {
+                return None;
+            };
+            Some((s.as_bytes()?.to_vec(), sig.as_bytes()?.to_vec()))
+        })
+        .collect::<Option<_>>()
+        .ok_or_else(|| Fault::Malformed.into())
+}
+
 impl Copy {
     /// Write the file.
     ///
@@ -128,15 +150,7 @@ impl Copy {
     pub fn encode(&self, user_key: &KemSecret) -> Result<Vec<u8>> {
         let items = |v: &[Item]| Value::Array(v.iter().map(Item::to_value).collect());
         let mut m = std::collections::BTreeMap::from([
-            (
-                1,
-                Value::Array(
-                    self.statements
-                        .iter()
-                        .map(|(s, sig)| Value::Array(vec![Value::bytes(s), Value::bytes(sig)]))
-                        .collect(),
-                ),
-            ),
+            (1, signed_value(&self.statements)),
             (
                 2,
                 Value::Array(
@@ -157,6 +171,10 @@ impl Copy {
         if let Some(p) = &self.passphrase {
             m.insert(3, p.to_value());
         }
+        if !self.others.is_empty() {
+            let all = self.others.iter().map(|l| signed_value(l)).collect();
+            m.insert(5, Value::Array(all));
+        }
         let mut out = MAGIC.to_vec();
         Value::Map(m).write(&mut out);
         let mac = hmac_sha512(mac_key(user_key)?.as_slice(), &[&out]);
@@ -174,13 +192,12 @@ impl Copy {
         let (body, _) = body.split_at_checked(len).ok_or(Fault::Malformed)?;
         let mut m = Fields::decode(&Blob::from(body))?;
         let bad = Fault::Malformed;
-        let mut statements = Vec::new();
-        for s in m.list(1)? {
-            let [s, sig] = s.as_array().ok_or(bad)? else {
-                return Err(bad.into());
-            };
-            let (s, sig) = s.as_bytes().zip(sig.as_bytes()).ok_or(bad)?;
-            statements.push((s.to_vec(), sig.to_vec()));
+        let statements = signed_list(&m.list(1)?)?;
+        let mut others = Vec::new();
+        if m.0.contains_key(&5) {
+            for l in m.list(5)? {
+                others.push(signed_list(l.as_array().ok_or(bad)?)?);
+            }
         }
         let mut vaults = Vec::new();
         for v in m.list(2)? {
@@ -213,6 +230,7 @@ impl Copy {
             vaults,
             passphrase,
             time,
+            others,
         })
     }
 

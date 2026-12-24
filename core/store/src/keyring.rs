@@ -268,7 +268,11 @@ fn wrap_vault_keys(
 ///
 /// # Errors
 /// If cryptography fails.
-pub fn create_vault(owner: &UserLog, signer: &DeviceKeys) -> Result<(Item, VaultId, VaultKeys)> {
+pub fn create_vault(
+    owner: &UserLog,
+    signer: &DeviceKeys,
+    name: Option<&str>,
+) -> Result<(Item, VaultId, VaultKeys)> {
     let mut keys = VaultKeys::default();
     keys.grow()?;
     let check = key_check(keys.get(1).ok_or(Error::NotFound)?, KEY_CHECK_LABEL)?;
@@ -286,41 +290,109 @@ pub fn create_vault(owner: &UserLog, signer: &DeviceKeys) -> Result<(Item, Vault
         keys: BTreeMap::from([(owner.id, wrap_vault_keys(id, 1, &keys, owner)?)]),
         nonce: Some(nonce),
         restored: None,
+        name: name.map(|n| seal_name(id, 1, &keys, n)).transpose()?,
     };
     Ok((sign_vault_statement(&s, signer)?, id, keys))
 }
 
-/// Give a vault a new key, sealed to everyone in it.
+/// A change to who is in a vault, or to its name.
+#[derive(Debug, Clone, Copy)]
+pub enum Edit<'a> {
+    /// A new key for everyone in it.
+    NewKey,
+    /// Let someone in, or change what they may do.
+    Let(&'a UserLog, Role),
+    /// Shut someone out. Everyone else gets a new key.
+    Remove(UserId),
+    /// Another name.
+    Rename(&'a str),
+    /// As [`Edit::Let`] with [`Role::Owner`], by company recovery.
+    Recover(&'a UserLog),
+}
+
+/// Make the statement that changes a vault. `keys` grows if it gets a new one.
 ///
 /// # Errors
 /// If cryptography fails, or a member's devices aren't known.
-pub fn new_vault_key(
+pub fn change_vault(
     log: &VaultLog,
     keys: &mut VaultKeys,
     people: &vault::People,
     signer: &DeviceKeys,
+    edit: Edit<'_>,
 ) -> Result<Item> {
-    keys.grow()?;
-    let number = log.key_number.saturating_add(1);
-    let check = key_check(keys.get(number).ok_or(Error::NotFound)?, KEY_CHECK_LABEL)?;
+    let mut members = log.members.clone();
+    let mut name = log.name.clone();
+    let mut number = log.key_number;
+    let mut key_check = log.key_check;
     let mut wraps = BTreeMap::new();
-    for user in log.members.keys() {
-        let person = people.get(user).ok_or(Error::NotFound)?;
-        wraps.insert(*user, wrap_vault_keys(log.id, number, keys, person)?);
+    // A key made for a change that then failed must not be left in the middle.
+    keys.0
+        .truncate(usize::try_from(number).map_err(|_| Fault::KeyNumber)?);
+    match edit {
+        Edit::NewKey => {}
+        Edit::Let(who, role) => {
+            members.insert(who.id, role);
+            wraps.insert(who.id, wrap_vault_keys(log.id, number, keys, who)?);
+        }
+        Edit::Recover(who) => {
+            members.insert(who.id, Role::Owner);
+            wraps.insert(who.id, wrap_vault_keys(log.id, number, keys, who)?);
+        }
+        Edit::Remove(who) => drop(members.remove(&who).ok_or(Error::NotFound)?),
+        Edit::Rename(to) => name = Some(seal_name(log.id, number, keys, to)?),
+    }
+    if matches!(edit, Edit::NewKey | Edit::Remove(_)) {
+        keys.grow()?;
+        number = number.saturating_add(1);
+        key_check = self::key_check(keys.get(number).ok_or(Error::NotFound)?, KEY_CHECK_LABEL)?;
+        for user in members.keys() {
+            let person = people.get(user).ok_or(Error::NotFound)?;
+            wraps.insert(*user, wrap_vault_keys(log.id, number, keys, person)?);
+        }
     }
     let s = VaultStatement {
-        kind: StatementType::Change,
+        kind: if matches!(edit, Edit::Recover(_)) {
+            StatementType::Recovered
+        } else {
+            StatementType::Change
+        },
         vault: log.id,
         previous: log.last_statement,
         author: device_id(signer)?,
         key_number: number,
-        key_check: check,
-        members: log.members.clone(),
+        key_check,
+        members,
         keys: wraps,
         nonce: None,
         restored: None,
+        name,
     };
     sign_vault_statement(&s, signer)
+}
+
+fn vault_name_key(keys: &VaultKeys, number: u64) -> Result<LockedBuf> {
+    let key = keys.get(number).ok_or(Fault::KeyNumber)?;
+    Ok(derive(key, "vault/vault-name/v1", &[], 32)?)
+}
+
+fn seal_name(id: VaultId, number: u64, keys: &VaultKeys, name: &str) -> Result<vault::Name> {
+    let key = vault_name_key(keys, number)?;
+    let context = vault::name_context(id, number);
+    Ok((number, seal(key.as_slice(), &context, name.as_bytes())?))
+}
+
+/// A vault's name. Nothing if it has none or it doesn't open.
+#[must_use]
+pub fn vault_name(log: &VaultLog, keys: &VaultKeys) -> Option<String> {
+    let (number, sealed) = log.name.as_ref()?;
+    let key = vault_name_key(keys, *number).ok()?;
+    let plain = vault_crypto::open(
+        key.as_slice(),
+        &vault::name_context(log.id, *number),
+        sealed,
+    );
+    String::from_utf8(plain.ok()?.as_slice().to_vec()).ok()
 }
 
 fn sign_vault_statement(s: &VaultStatement, signer: &DeviceKeys) -> Result<Item> {

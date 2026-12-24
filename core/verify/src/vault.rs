@@ -2,7 +2,7 @@
 
 use crate::item::{check_header, check_parts};
 use crate::{Fault, Hash, Header, Item, NO_HASH, Result, UserLog, VERSION, check_signature, short};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use vault_crypto::sha512_256;
 use vault_model::cbor::Fields;
 use vault_model::{Blob, DeviceId, UserId, Value, VaultId};
@@ -17,9 +17,9 @@ pub const KEY_CHECK_LABEL: &str = "vault/vault-key/v1";
 pub enum Role {
     /// May change entries, members and keys.
     Owner,
-    /// May change entries.
+    /// May change entries, and give the vault a new key.
     Member,
-    /// May open the vault to recover it.
+    /// May let someone in who has lost everything. Changes no entries.
     Recovery,
 }
 
@@ -32,6 +32,8 @@ pub enum StatementType {
     Change,
     /// Confirms that the server was restored from a backup.
     Restored,
+    /// Company recovery lets one person in as an owner.
+    Recovered,
 }
 
 /// The current vault keys, sealed to one person.
@@ -66,6 +68,18 @@ pub struct VaultStatement {
     pub nonce: Option<[u8; 16]>,
     /// The log number and hash that still stand, after a restore.
     pub restored: Option<(u64, Hash)>,
+    /// The vault's name afterwards, if it has one.
+    pub name: Option<Name>,
+}
+
+/// A vault's name, sealed under one of its keys: that key's number, and the
+/// sealed text.
+pub type Name = (u64, Vec<u8>);
+
+/// What a vault's name is sealed under.
+#[must_use]
+pub fn name_context(vault: VaultId, key_number: u64) -> Vec<u8> {
+    [&vault.0[..], &key_number.to_be_bytes()].concat()
 }
 
 /// The ID of a vault created with these values.
@@ -126,6 +140,7 @@ impl VaultStatement {
                     StatementType::Create => 1,
                     StatementType::Change => 2,
                     StatementType::Restored => 3,
+                    StatementType::Recovered => 4,
                 }),
             ),
             (3, Value::bytes(&self.vault.0)),
@@ -141,6 +156,12 @@ impl VaultStatement {
         }
         if let Some((n, h)) = &self.restored {
             m.insert(11, Value::Array(vec![Value::Uint(*n), Value::bytes(h)]));
+        }
+        if let Some((n, sealed)) = &self.name {
+            m.insert(
+                12,
+                Value::Array(vec![Value::Uint(*n), Value::bytes(sealed)]),
+            );
         }
         Value::Map(m).encode()
     }
@@ -191,6 +212,7 @@ impl VaultStatement {
             1 => StatementType::Create,
             2 => StatementType::Change,
             3 => StatementType::Restored,
+            4 => StatementType::Recovered,
             _ => return Err(bad),
         };
         let nonce = if kind == StatementType::Create {
@@ -208,6 +230,18 @@ impl VaultStatement {
         } else {
             None
         };
+        let name = if m.0.contains_key(&12) {
+            let v = m.list(12)?;
+            let [n, sealed] = v.as_slice() else {
+                return Err(bad);
+            };
+            Some((
+                n.as_uint().ok_or(bad)?,
+                sealed.as_bytes().ok_or(bad)?.to_vec(),
+            ))
+        } else {
+            None
+        };
         let s = Self {
             kind,
             vault: VaultId(m.array(3)?),
@@ -219,6 +253,7 @@ impl VaultStatement {
             keys,
             nonce,
             restored,
+            name,
         };
         m.done()?;
         Ok(s)
@@ -258,6 +293,14 @@ pub struct VaultLog {
     pub chains: BTreeMap<DeviceId, (u64, Hash)>,
     /// The earliest number after which a restored server gave new numbers.
     pub restored: Option<u64>,
+    /// Who created it.
+    pub creator: Option<UserId>,
+    /// Its sealed name.
+    pub name: Option<Name>,
+    /// Everyone who has ever been in it. Their devices signed parts of the log.
+    pub ever: BTreeSet<UserId>,
+    /// People whom company recovery let in.
+    pub recovered: Vec<UserId>,
 }
 
 impl VaultLog {
@@ -275,6 +318,10 @@ impl VaultLog {
             hash: NO_HASH,
             chains: BTreeMap::new(),
             restored: None,
+            creator: None,
+            name: None,
+            ever: BTreeSet::new(),
+            recovered: Vec::new(),
         }
     }
 
@@ -290,6 +337,14 @@ impl VaultLog {
         people: &'p People,
         device: DeviceId,
     ) -> Result<(UserId, Role, &'p [u8])> {
+        // Anyone can put another person's device on their own list, so take the
+        // person who may do most.
+        let rank = |r: Role| match r {
+            Role::Owner => 0,
+            Role::Member => 1,
+            Role::Recovery => 2,
+        };
+        let mut best: Option<(UserId, Role, &'p [u8])> = None;
         for (user, role) in members {
             let Some(log) = people.get(user) else {
                 continue;
@@ -301,11 +356,13 @@ impl VaultLog {
                 let (d, removed) = log.removed.get(&device)?;
                 (sealed_to < *removed).then_some(d)
             });
-            if let Some(d) = found {
-                return Ok((*user, *role, &d.signing));
+            if let Some(d) = found
+                && best.is_none_or(|(_, r, _)| rank(*role) < rank(r))
+            {
+                best = Some((*user, *role, &d.signing));
             }
         }
-        Err(Fault::NotAllowed)
+        best.ok_or(Fault::NotAllowed)
     }
 
     /// Check an item and move past it. `numbered` items take the next log
@@ -369,6 +426,35 @@ impl VaultLog {
         }
     }
 
+    /// Whether someone with this role may make this statement.
+    fn may(&self, role: Role, s: &VaultStatement) -> bool {
+        match (role, s.kind) {
+            (_, StatementType::Recovered) => {
+                let mut new = s
+                    .members
+                    .iter()
+                    .filter(|(u, _)| !self.members.contains_key(u));
+                let one = new.next().is_some_and(|(_, r)| *r == Role::Owner);
+                let rest = self
+                    .members
+                    .iter()
+                    .all(|(u, r)| s.members.get(u) == Some(r));
+                role == Role::Recovery
+                    && one
+                    && new.next().is_none()
+                    && rest
+                    && s.key_number == self.key_number
+                    && s.name == self.name
+            }
+            (Role::Owner, _) => true,
+            // Someone who removes a device must be able to change the key.
+            (Role::Member, StatementType::Change) => {
+                s.key_number != self.key_number && s.members == self.members && s.name == self.name
+            }
+            _ => false,
+        }
+    }
+
     fn apply_statement(
         &mut self,
         bytes: &[u8],
@@ -385,9 +471,9 @@ impl VaultLog {
             return Err(Fault::NotAllowed);
         }
         let before = if first { &s.members } else { &self.members };
-        let (_, role, key) = self.author(before, people, s.author)?;
+        let (author, role, key) = self.author(before, people, s.author)?;
         check_signature(key, VAULT_LABEL, bytes, signature)?;
-        if role != Role::Owner || !s.members.values().any(|r| *r == Role::Owner) {
+        if !self.may(role, &s) || !s.members.values().any(|r| *r == Role::Owner) {
             return Err(Fault::NotAllowed);
         }
         if let Some(nonce) = &s.nonce
@@ -410,8 +496,24 @@ impl VaultLog {
         if missing || s.keys.keys().any(|u| !s.members.contains_key(u)) {
             return Err(Fault::Malformed);
         }
-        if s.kind == StatementType::Restored && (new_key || s.members != self.members) {
+        if s.name
+            .as_ref()
+            .is_some_and(|(n, _)| *n == 0 || *n > s.key_number)
+        {
+            return Err(Fault::Malformed);
+        }
+        let same = s.members == self.members && s.name == self.name;
+        if s.kind == StatementType::Restored && (new_key || !same) {
             return Err(Fault::NotAllowed);
+        }
+        // A lower number would let back in a device that its owner removed.
+        let older = |(u, k): (&UserId, &KeyWrap)| {
+            self.keys
+                .get(u)
+                .is_some_and(|(_, had)| k.user_key_number < had.user_key_number)
+        };
+        if s.keys.iter().any(older) {
+            return Err(Fault::KeyNumber);
         }
         if let Some((n, hash)) = s.restored {
             // It names its own place, so it can't be used anywhere else.
@@ -424,7 +526,16 @@ impl VaultLog {
         for (u, k) in s.keys {
             self.keys.insert(u, (s.key_number, k));
         }
+        match s.kind {
+            StatementType::Create => self.creator = Some(author),
+            StatementType::Recovered => self
+                .recovered
+                .extend(s.members.keys().filter(|u| !self.members.contains_key(u))),
+            StatementType::Change | StatementType::Restored => {}
+        }
+        self.ever.extend(s.members.keys());
         self.members = s.members;
+        self.name = s.name;
         self.key_number = s.key_number;
         self.key_check = s.key_check;
         // Statements the server lost still name the one before the restore, so a

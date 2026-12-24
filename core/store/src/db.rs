@@ -584,16 +584,34 @@ impl Tx<'_> {
         Ok(())
     }
 
+    /// Try something that can be taken back without losing what came before.
+    ///
+    /// # Errors
+    /// If SQLite fails. What `what` returns is passed on.
+    pub fn attempt<T>(&self, what: impl FnOnce() -> Result<T>) -> Result<Result<T>> {
+        self.0.execute_batch("SAVEPOINT attempt")?;
+        let done = what();
+        if done.is_err() {
+            self.0.execute_batch("ROLLBACK TO attempt")?;
+        }
+        self.0.execute_batch("RELEASE attempt")?;
+        Ok(done)
+    }
+
     /// Drop what replaced revisions hold, keeping their headers: for one entry,
     /// or for all entries when replaced before `before`.
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn drop_contents(&self, entry: Option<EntryId>, before: u64) -> Result<usize> {
+    pub fn drop_contents(&self, entry: Option<(VaultId, EntryId)>, before: u64) -> Result<usize> {
         Ok(self.0.execute(
             "UPDATE items SET summary = NULL, secrets = NULL
-             WHERE head = 0 AND summary IS NOT NULL AND time <= ?2 AND (?1 IS NULL OR entry = ?1)",
-            params![entry.map(|e| e.0), number(before)?],
+             WHERE head = 0 AND summary IS NOT NULL AND time <= ?2 AND (?1 IS NULL OR (entry = ?1 AND vault = ?3))",
+            params![
+                entry.map(|(_, e)| e.0),
+                number(before)?,
+                entry.map(|(v, _)| v.0)
+            ],
         )?)
     }
 
