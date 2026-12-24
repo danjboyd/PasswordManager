@@ -43,6 +43,9 @@ pub enum Error {
     /// The server has less than before, as after a restored backup. An owner
     /// must confirm that. Holds how many changes it has lost.
     Restored(u64),
+    /// Someone was removed from this person's list of devices here while the
+    /// server's list also changed, so the two can't be joined.
+    Diverged,
     /// This device was removed from the person's list.
     Removed,
     /// This vault has no server, or the change needs one that is reachable.
@@ -74,6 +77,11 @@ impl core::fmt::Display for Error {
             Self::Restored(n) => write!(
                 f,
                 "the server is missing {n} changes it had before, as after a restored backup"
+            ),
+            Self::Diverged => f.write_str(
+                "a device was removed here while your list of devices also changed on the server, \
+                 so they can't be joined. Export this vault, pair this computer as a new one, \
+                 and import the file there",
             ),
             Self::Removed => f.write_str("this device was removed from your list of devices"),
             Self::NoServer => f.write_str("this needs a connection to your server"),

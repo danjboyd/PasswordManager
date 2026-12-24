@@ -104,18 +104,40 @@ pub struct UserStatement {
     pub key_public: Vec<u8>,
     /// The user key sealed to devices, by rising device ID.
     pub wraps: BTreeMap<DeviceId, Vec<u8>>,
+    /// When a removal makes a new user key: the names of the devices that
+    /// stay, sealed again under it, by rising device ID.
+    pub names: BTreeMap<DeviceId, Vec<u8>>,
+}
+
+/// `[[device ID, bytes], …]`.
+fn pairs(m: &BTreeMap<DeviceId, Vec<u8>>) -> Value {
+    Value::Array(
+        m.iter()
+            .map(|(d, b)| Value::Array(vec![Value::bytes(&d.0), Value::bytes(b)]))
+            .collect(),
+    )
+}
+
+fn read_pairs(list: &[Value]) -> Result<BTreeMap<DeviceId, Vec<u8>>> {
+    let mut m = BTreeMap::new();
+    for v in list {
+        let [d, b] = v.as_array().ok_or(Fault::Malformed)? else {
+            return Err(Fault::Malformed);
+        };
+        let d = DeviceId::try_from(d.as_bytes().ok_or(Fault::Malformed)?)?;
+        if m.last_key_value().is_some_and(|(last, _)| *last >= d) {
+            return Err(Fault::Malformed);
+        }
+        m.insert(d, b.as_bytes().ok_or(Fault::Malformed)?.to_vec());
+    }
+    Ok(m)
 }
 
 impl UserStatement {
     /// The bytes that are signed and hashed.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
-        let wraps = self
-            .wraps
-            .iter()
-            .map(|(d, w)| Value::Array(vec![Value::bytes(&d.0), Value::bytes(w)]))
-            .collect();
-        Value::Map(BTreeMap::from([
+        let mut m = BTreeMap::from([
             (1, Value::Uint(VERSION)),
             (2, Value::Uint(self.number)),
             (3, Value::bytes(&self.previous)),
@@ -131,9 +153,12 @@ impl UserStatement {
             ),
             (8, Value::Uint(self.key_number)),
             (9, Value::bytes(&self.key_public)),
-            (10, Value::Array(wraps)),
-        ]))
-        .encode()
+            (10, pairs(&self.wraps)),
+        ]);
+        if !self.names.is_empty() {
+            m.insert(11, pairs(&self.names));
+        }
+        Value::Map(m).encode()
     }
 
     /// Read a statement.
@@ -153,17 +178,15 @@ impl UserStatement {
             }
             removed.push(d);
         }
-        let mut wraps = BTreeMap::new();
-        for w in m.list(10)? {
-            let [d, w] = w.as_array().ok_or(Fault::Malformed)? else {
-                return Err(Fault::Malformed);
-            };
-            let d = DeviceId::try_from(d.as_bytes().ok_or(Fault::Malformed)?)?;
-            if wraps.last_key_value().is_some_and(|(last, _)| *last >= d) {
+        let names = if m.0.contains_key(&11) {
+            let names = read_pairs(&m.list(11)?)?;
+            if names.is_empty() || names.values().any(|n| n.len() > 1024) {
                 return Err(Fault::Malformed);
             }
-            wraps.insert(d, w.as_bytes().ok_or(Fault::Malformed)?.to_vec());
-        }
+            names
+        } else {
+            BTreeMap::new()
+        };
         let s = Self {
             number: m.uint(2)?,
             previous: m.array(3)?,
@@ -177,7 +200,8 @@ impl UserStatement {
             removed,
             key_number: m.uint(8)?,
             key_public: m.bytes(9)?,
-            wraps,
+            wraps: read_pairs(&m.list(10)?)?,
+            names,
         };
         m.done()?;
         check_public(&s.key_public)?;
@@ -288,6 +312,17 @@ impl UserLog {
         for id in &s.removed {
             let d = next.devices.remove(id).ok_or(Fault::NotAllowed)?;
             next.removed.insert(*id, (d, s.key_number));
+        }
+        // A new user key can't open names sealed under the last one.
+        let stay =
+            |id: &&DeviceId| !s.removed.is_empty() && !first && next.devices.contains_key(*id);
+        if !s.names.keys().eq(next.devices.keys().filter(stay)) {
+            return Err(Fault::Malformed);
+        }
+        for (id, name) in s.names {
+            if let Some(d) = next.devices.get_mut(&id) {
+                d.name = name;
+            }
         }
         for d in &s.added {
             if next.removed.contains_key(&d.id) || next.devices.insert(d.id, d.clone()).is_some() {

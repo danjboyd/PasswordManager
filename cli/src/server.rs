@@ -3,8 +3,9 @@
 use crate::{Args, Failure, Outcome, ask, computer_name, new_passphrase, vault_file};
 use std::time::{Duration, Instant};
 use vault_crypto::passphrase::Cost;
+use vault_model::DeviceId;
 use vault_store::pairing::Pairing;
-use vault_store::session::sync::Wire;
+use vault_store::session::sync::{Synced, Wire};
 use vault_store::{Error, Session};
 use vault_sync::{Https, Invitation};
 
@@ -52,6 +53,46 @@ pub fn join(s: &mut Session) -> Outcome {
     sync(s, false)
 }
 
+/// Connect a vault again that was brought back with the recovery code.
+pub fn reconnect(s: &mut Session, a: &Args, words: &[String]) -> Outcome {
+    if let Some(l) = s.link()? {
+        return Err(format!("this vault already uses {}", l.address).into());
+    }
+    let at = words
+        .first()
+        .ok_or("which server? Give its address, as shown by your other computers")?;
+    let (mut w, pin) = Https::meet(&vault_sync::address(at)?)?;
+    if !pin.is_empty() {
+        // Nothing else vouches for this certificate, so a person must.
+        let print: String = pin.iter().map(|b| format!("{b:02X}")).collect();
+        eprintln!(
+            "{} has its own certificate, with this fingerprint:",
+            w.address()
+        );
+        eprintln!("  {print}");
+        eprintln!("It should match the end of any invitation from its administrator.");
+        if !a.yes && !ask::yes("Is it the right one?")? {
+            return Err("not connected".into());
+        }
+    }
+    let typed = asked("Recovery code")?;
+    let code = vault_store::session::read_recovery_code(&typed)?;
+    let at = w.address().to_owned();
+    let done = s.reconnect(&mut w, &at, &pin, code.as_slice(), a.restored);
+    if let Err(Error::Refused(c)) = &done
+        && c == "auth"
+    {
+        return Err(
+            "the server doesn't know this vault, or the recovery code was removed there. \
+             Ask its administrator for an invitation, or pair this computer as a new one"
+                .into(),
+        );
+    }
+    told(done, "vault reconnect ADDRESS --server-was-restored")?;
+    println!("Connected to {at}.");
+    Ok(())
+}
+
 pub fn sync(s: &mut Session, restored: bool) -> Outcome {
     let mut w = need(s)?;
     let done = if restored {
@@ -59,6 +100,10 @@ pub fn sync(s: &mut Session, restored: bool) -> Outcome {
     } else {
         s.sync(&mut w)
     };
+    told(done, "vault sync --server-was-restored")
+}
+
+fn told(done: vault_store::Result<Synced>, again: &str) -> Outcome {
     match done {
         Ok(d) => {
             println!("Sent {} and fetched {}.", d.sent, d.fetched);
@@ -66,7 +111,7 @@ pub fn sync(s: &mut Session, restored: bool) -> Outcome {
         }
         Err(Error::Restored(n)) => Err(format!(
             "the server has {n} fewer changes than before. If its administrator put \
-             back a backup, send them again with: vault sync --server-was-restored\n\
+             back a backup, send them again with: {again}\n\
              If nobody did that, don't: something is wrong with the server."
         )
         .into()),
@@ -130,6 +175,13 @@ pub fn allow(s: &mut Session, yes: bool) -> Outcome {
     Ok(())
 }
 
+/// Two computers may have one name, as when one is brought back.
+fn short(id: DeviceId) -> String {
+    id.0.iter()
+        .take(4)
+        .fold("+".to_owned(), |s, b| s + &format!("{b:02x}"))
+}
+
 pub fn devices(s: &Session) -> Outcome {
     let own = s.device_id();
     for (d, name) in s.devices()? {
@@ -138,7 +190,7 @@ pub fn devices(s: &Session) -> Outcome {
         } else {
             ""
         };
-        println!("{name}{here}");
+        println!("{}  {name}{here}", short(d.id));
     }
     if let Some(l) = s.link()? {
         println!(
@@ -151,15 +203,25 @@ pub fn devices(s: &Session) -> Outcome {
 }
 
 pub fn remove(s: &mut Session, words: &[String]) -> Outcome {
-    let name = words.first().ok_or("which one? Give its name")?;
+    let name = words
+        .first()
+        .ok_or("which one? Give its name, or its + code from vault devices")?;
     let ids: Vec<_> = s
         .devices()?
         .iter()
-        .filter(|(_, n)| n == name)
+        .filter(|(d, n)| n == name || short(d.id) == *name)
         .map(|(d, _)| d.id)
         .collect();
     let [id] = ids[..] else {
-        return Err(format!("{} devices are called “{name}”", ids.len()).into());
+        return Err(if ids.is_empty() {
+            format!("nothing is called “{name}”. See vault devices")
+        } else {
+            format!(
+                "{} are called “{name}”. Give the + code from vault devices",
+                ids.len()
+            )
+        }
+        .into());
     };
     if Some(id) == s.device_id() {
         return Err("this is that computer. Remove it from another one".into());

@@ -1113,7 +1113,8 @@ impl Session {
         if ids.contains(own) {
             return Err(Error::ReadOnly);
         }
-        let (signed, log, user_key) = keyring::remove_devices(self.person()?, keys, ids)?;
+        let (signed, log, user_key) =
+            keyring::remove_devices(self.person()?, keys, &self.user_key, ids)?;
         let mut people = self.people.clone();
         people.insert(self.user, log.clone());
         let mut statements = Vec::new();

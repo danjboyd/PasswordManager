@@ -116,6 +116,7 @@ pub fn create_user(keys: &DeviceKeys, device_name: &str) -> Result<(Signed, User
         author: device.id,
         nonce,
         wraps: BTreeMap::from([(device.id, wrap)]),
+        names: BTreeMap::new(),
         added: vec![device],
         removed: Vec::new(),
         key_number: 1,
@@ -143,6 +144,7 @@ pub fn add_device(
         author: device_id(signer)?,
         nonce: log.nonce,
         wraps: BTreeMap::from([(device.id, wrap)]),
+        names: BTreeMap::new(),
         added: vec![device],
         removed: Vec::new(),
         key_number: log.key_number,
@@ -153,7 +155,8 @@ pub fn add_device(
     Ok((signed, after))
 }
 
-/// Remove devices, which makes a new user key. The caller then gives that
+/// Remove devices, which makes a new user key and seals the other devices'
+/// names again. `old_key` is the user key until now. The caller then gives that
 /// person's vaults new keys too.
 ///
 /// # Errors
@@ -161,6 +164,7 @@ pub fn add_device(
 pub fn remove_devices(
     log: &UserLog,
     signer: &DeviceKeys,
+    old_key: &KemSecret,
     remove: &[DeviceId],
 ) -> Result<(Signed, UserLog, KemSecret)> {
     let user_key = KemSecret::generate()?;
@@ -169,8 +173,13 @@ pub fn remove_devices(
     removed.sort_unstable();
     removed.dedup();
     let mut wraps = BTreeMap::new();
+    let mut names = BTreeMap::new();
+    let name_key = name_key(&user_key)?;
     for (id, d) in log.devices.iter().filter(|(id, _)| !removed.contains(id)) {
         wraps.insert(*id, wrap_user_key(&log.nonce, number, d, &user_key)?);
+        // A name that doesn't open mustn't keep a lost device in.
+        let name = device_name(d, old_key).unwrap_or_default();
+        names.insert(*id, seal(name_key.as_slice(), &id.0, name.as_bytes())?);
     }
     let s = UserStatement {
         number: log.count.saturating_add(1),
@@ -182,6 +191,7 @@ pub fn remove_devices(
         key_number: number,
         key_public: user_key.public()?,
         wraps,
+        names,
     };
     let signed = sign_statement(&s, &signer.sign)?;
     let after = log.after(&signed.0, &signed.1)?;

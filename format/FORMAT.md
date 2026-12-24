@@ -166,6 +166,7 @@ A person is a list of signed statements, label `vault/user/v1`. The user ID is
 | `8` | User key number, from 1 |
 | `9` | The user key's public X-Wing key |
 | `10` | The user key for devices: `[[device ID, wrap], …]`, by rising device ID |
+| `11` | Only when removing: `[[device ID, sealed name], …]` for every device that stays, by rising device ID |
 
 A device map holds `1` device ID, `2` public signing key, `3` public opening key,
 `4` type (1 a device, 2 a printed recovery code) and `5` its sealed name. The
@@ -178,6 +179,8 @@ device ID is the first 16 bytes of `H("vault/device/v1" || signing key || openin
   the same, and the user key is wrapped for each device added.
 - `wrap = WRAP(device's opening key, "vault/wrap-user-key/v1" || nonce (key 5) || u64(user key number) || device ID, user key seed)`
 - A name is `SEAL(KDF(user key seed, "vault/device-name/v1", 32), device ID, name)`.
+  A new user key can't open the old names, so a removal seals them again in key 11,
+  which replaces them.
 
 **Recovery code.** 160 random bits, written in Crockford's base 32 in groups of
 four. `KDF(code, "vault/recovery-keys/v1", 96)` gives its three seeds, in the
@@ -232,6 +235,10 @@ never entered the log. Changes queued after it are rewritten the same way, in
 order, with their previous hashes and parents updated. The originals are kept
 until the server accepts the replacements. Two different headers with one count
 from one device are a fault, and syncing stops.
+
+A device may also hold unsent changes by another, such as those made on it before it
+was opened with a recovery code. It sends them as they are if they still fit. If not,
+it writes them again in the same way as its own author, in its own chain.
 
 ## 8. A log item as bytes
 

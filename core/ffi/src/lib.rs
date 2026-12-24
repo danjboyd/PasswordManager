@@ -39,6 +39,7 @@ pub enum VaultStatus {
     Refused = 17,
     Restored = 18,
     Removed = 19,
+    Diverged = 21,
     NoServer = 20,
 }
 
@@ -63,6 +64,7 @@ impl From<vault_store::Error> for VaultStatus {
             E::Refused(_) => Self::Refused,
             E::Restored(_) => Self::Restored,
             E::Removed => Self::Removed,
+            E::Diverged => Self::Diverged,
             E::NoServer => Self::NoServer,
         }
     }

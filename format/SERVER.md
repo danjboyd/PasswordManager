@@ -55,6 +55,11 @@ Later requests carry `Authorization: Bearer` and the token in hexadecimal. The
 server keeps only its hash. Because signatures name the server, one server can't
 use a challenge from another.
 
+**A recovery code** is a device like any other, so it can sign in. That's how a
+vault opened with one connects again without an invitation: signed in as the
+code, it fetches the person's statements, adds itself after them, and then signs in
+as itself.
+
 ## 3. Logs
 
 `GET /users/{user}/log?after=n&limit=k` gives `1` statements after number `n`, `2` how

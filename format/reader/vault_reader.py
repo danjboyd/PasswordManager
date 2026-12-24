@@ -280,7 +280,7 @@ class Person:
         last, count, self.key_number, self.key_public = ZERO, 0, 0, b""
         for raw, signature in statements:
             s = loads(raw)
-            need(sorted(s) == list(range(1, 11)) and s[1] == 1, "user statement")
+            need(sorted(s) == list(range(1, 12 if s[7] else 11)) and s[1] == 1, "user statement")
             if count == 0:
                 self.id, self.nonce = H(b"vault/user-id/v1", raw), s[5]
             need(s[2] == count + 1 and s[3] == last and s[5] == self.nonce, "user chain")
@@ -293,6 +293,10 @@ class Person:
             check_signature(author[2], b"vault/user/v1", raw, signature)
             for d in s[7]:
                 del self.devices[d]
+            names = [d for d, _ in s.get(11, [])]
+            need(names == (sorted(self.devices) if s[7] else []), "device names")
+            self.devices = {i: {**d, 5: dict(s[11])[i]} if s[7] else d
+                            for i, d in self.devices.items()}
             need(not set(added) & set(self.all), "a device came back")
             self.devices.update(added)
             self.all.update(added)

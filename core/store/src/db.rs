@@ -471,6 +471,16 @@ impl Tx<'_> {
         Ok(())
     }
 
+    /// Forget a person's statements, to store their list again.
+    ///
+    /// # Errors
+    /// If SQLite fails.
+    pub fn clear_user(&self, user: &[u8; 32]) -> Result<()> {
+        self.0
+            .execute("DELETE FROM user_items WHERE user = ?1", [&user[..]])?;
+        Ok(())
+    }
+
     /// Store a person's statement.
     ///
     /// # Errors

@@ -6,7 +6,7 @@ use super::*;
 use vault_model::cbor::Fields;
 use vault_verify::session::{JOIN_LABEL, SESSION_LABEL, join_message, session_message};
 use vault_verify::vault::VAULT_LABEL;
-use vault_verify::{Hash, Shelf, StatementType, VaultStatement, append};
+use vault_verify::{Hash, Shelf, StatementType, UserStatement, VaultStatement, append};
 
 /// Most items in one request.
 pub const PAGE: usize = 100;
@@ -335,9 +335,21 @@ impl Pull<'_, '_> {
                 continue;
             };
             let old = Header::decode(header)?;
-            if old.key_number == log.key_number && renamed.is_empty() || old.author != self.own {
-                log.apply(&row.item, self.people, false)?;
-                continue;
+            let moved = old.parents.iter().any(|p| renamed.contains_key(p));
+            if old.author == self.own {
+                if old.key_number == log.key_number && renamed.is_empty() {
+                    log.apply(&row.item, self.people, false)?;
+                    continue;
+                }
+            } else if !moved {
+                // Another device's change, such as this computer's own before it
+                // was opened with the recovery code. It goes as it is if it still
+                // can. If not, this device puts it forward under its own name.
+                match log.apply(&row.item, self.people, false) {
+                    Ok(()) => continue,
+                    Err(Fault::KeyNumber | Fault::Chain | Fault::NotAllowed) => {}
+                    Err(f) => return Err(f.into()),
+                }
             }
             let (count, previous) = log
                 .chains
@@ -352,6 +364,7 @@ impl Pull<'_, '_> {
             parents.sort_unstable();
             let new = Header {
                 revision: RevisionId(rng::array()),
+                author: self.own,
                 parents,
                 key_number: log.key_number,
                 count: count.saturating_add(1),
@@ -459,6 +472,108 @@ impl Session {
         self.set_link(Some(&link))
     }
 
+    /// Connect again after opening this vault with the recovery code, which
+    /// makes this a new device that the server doesn't know. The code signs in
+    /// and adds it. If the list there has changed meanwhile, the devices added
+    /// here are added again at its end.
+    ///
+    /// `confirmed` is as in [`Session::sync_restored`].
+    ///
+    /// # Errors
+    /// [`Error::Exists`] if it has a server. [`Error::Refused`] with `auth` if
+    /// the server doesn't know this recovery code. [`Error::Diverged`] if a
+    /// device was removed here while the list there changed too. Otherwise as
+    /// [`Session::sync`]. This vault is unchanged after any of them, unless
+    /// only the sending at the end failed.
+    pub fn reconnect(
+        &mut self,
+        wire: &mut dyn Wire,
+        address: &str,
+        pin: &[u8],
+        code: &[u8],
+        confirmed: bool,
+    ) -> Result<Synced> {
+        if self.link()?.is_some() {
+            return Err(Error::Exists);
+        }
+        let recovery = DeviceKeys::from_recovery_code(code)?;
+        let recovery_id = keyring::device_id(&recovery)?;
+        if !self.person()?.devices.contains_key(&recovery_id) {
+            return Err(Error::WrongKey);
+        }
+        let mut m = call(wire, "GET", "/v1/server", None, None)?;
+        let link = Link {
+            address: address.to_owned(),
+            id: m.array(2).map_err(|_| bad())?,
+            pin: pin.to_vec(),
+        };
+        let pass = token(wire, &link.id, recovery_id, &recovery)?;
+        let theirs = whole_list(wire, &pass, self.user)?;
+        let had = theirs.len();
+        let (log, list) = self.join_lists(theirs, &recovery)?;
+        let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
+        if !log.devices.contains_key(own) {
+            return Err(Error::Removed);
+        }
+        if let Some(new) = list.get(had..).filter(|n| !n.is_empty()) {
+            let body = Value::Map(BTreeMap::from([
+                (1, signed_list(new)),
+                (2, Value::Array(Vec::new())),
+            ]));
+            let path = format!("/v1/users/{}/log", hex(&self.user.0));
+            call(wire, "POST", &path, Some(&pass), Some(body))?;
+        }
+        let own_token = token(wire, &link.id, *own, keys)?;
+        let fetched = self.pull_as(wire, &own_token, confirmed, Some((log, list)))?;
+        self.set_link(Some(&link))?;
+        self.token = Some(own_token);
+        let mut done = self.sync(wire)?;
+        done.fetched = done.fetched.saturating_add(fetched);
+        Ok(done)
+    }
+
+    /// The server's list of this person's devices, followed by what only the
+    /// list here has.
+    fn join_lists(
+        &self,
+        theirs: Vec<Signed>,
+        recovery: &DeviceKeys,
+    ) -> Result<(UserLog, Vec<Signed>)> {
+        let ours = self.own_statements()?;
+        let replay = |l: &[Signed]| UserLog::replay(l.iter().map(|(s, g)| (&s[..], &g[..])));
+        let mut log = blamed(replay(&theirs))?;
+        if log.id != self.user {
+            return Err(Error::BadServer(Fault::Forged));
+        }
+        let same = ours.iter().zip(&theirs).take_while(|(a, b)| a == b).count();
+        let extra = ours.get(same..).unwrap_or_default();
+        if same == theirs.len() {
+            return Ok((replay(&ours)?, ours));
+        }
+        let mut added = Vec::new();
+        for (s, _) in extra {
+            let s = UserStatement::decode(s)?;
+            // Dropping a removal in silence would let that device back in.
+            if !s.removed.is_empty() {
+                return Err(Error::Diverged);
+            }
+            added.extend(s.added);
+        }
+        let mut list = theirs;
+        let user_key = keyring::open_user_key(&log, recovery).map_err(blame)?;
+        for d in added {
+            if log.devices.contains_key(&d.id) || log.removed.contains_key(&d.id) {
+                continue;
+            }
+            let name = keyring::device_name(&d, &self.user_key)?;
+            let d = keyring::describe_public(d.signing, d.opening, d.kind, &name, &user_key)?;
+            let (signed, next) = keyring::add_device(&log, recovery, &user_key, d)?;
+            list.push(signed);
+            log = next;
+        }
+        Ok((log, list))
+    }
+
     fn own_statements(&self) -> Result<Vec<Signed>> {
         Ok(self
             .db
@@ -529,11 +644,30 @@ impl Session {
     }
 
     fn pull(&mut self, wire: &mut dyn Wire, token: &[u8; 32], confirmed: bool) -> Result<usize> {
+        self.pull_as(wire, token, confirmed, None)
+    }
+
+    /// Fetch everything new. `list` replaces this person's list first.
+    fn pull_as(
+        &mut self,
+        wire: &mut dyn Wire,
+        token: &[u8; 32],
+        confirmed: bool,
+        list: Option<(UserLog, Vec<Signed>)>,
+    ) -> Result<usize> {
         let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
         let local = self.local.as_ref().ok_or(Error::ReadOnly)?;
-        let mine = self.people.get(&self.user).ok_or(Error::NotFound)?;
         let tx = self.db.begin()?;
         let mut people = self.people.clone();
+        let replaced = list.is_some();
+        if let Some((log, list)) = list {
+            tx.clear_user(&self.user.0)?;
+            for (n, (s, sig)) in (1u64..).zip(&list) {
+                tx.add_user_item(&self.user.0, n, s, sig)?;
+            }
+            people.insert(self.user, log);
+        }
+        let mine = people.get(&self.user).ok_or(Error::NotFound)?.clone();
 
         // The list of devices first: it says whose changes to accept.
         let path = |n: u64| format!("/v1/users/{}/log?after={n}", hex(&self.user.0));
@@ -557,7 +691,7 @@ impl Session {
         if !log.devices.contains_key(own) {
             return Err(Error::Removed);
         }
-        let new_key = if log.key_number == mine.key_number {
+        let new_key = if log.key_number == mine.key_number && !replaced {
             None
         } else {
             let key = keyring::open_user_key(log, keys).map_err(blame)?;
@@ -774,6 +908,25 @@ impl Session {
     /// As [`Session::sync`].
     pub fn token_for(&mut self, wire: &mut dyn Wire) -> Result<[u8; 32]> {
         self.sign_in(wire)
+    }
+}
+
+/// Every statement the server has about a person, not yet checked.
+fn whole_list(wire: &mut dyn Wire, token: &[u8; 32], user: UserId) -> Result<Vec<Signed>> {
+    let mut list = Vec::new();
+    loop {
+        let path = format!("/v1/users/{}/log?after={}", hex(&user.0), list.len());
+        let mut m = call(wire, "GET", &path, Some(token), None)?;
+        let count = m.uint(2).map_err(|_| bad())?;
+        let page = read_signed(&mut m, 1)?;
+        let empty = page.is_empty();
+        list.extend(page);
+        if list.len() as u64 >= count {
+            return Ok(list);
+        }
+        if empty {
+            return Err(bad());
+        }
     }
 }
 

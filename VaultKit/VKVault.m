@@ -140,6 +140,7 @@ words(VaultStatus s)
       case VAULT_RESTORED: return @"The server has lost some changes, as after a restored backup.";
       case VAULT_REMOVED: return @"This computer was removed from the vault’s list of devices.";
       case VAULT_NO_SERVER: return @"This needs a server that can be reached.";
+      case VAULT_DIVERGED: return @"A computer was removed here while the list on the server also changed, so they can’t be joined. Export this vault, pair this computer as a new one, and import the file there.";
       case VAULT_BUG: return @"Something went wrong inside Vault. Lock it and unlock it again.";
     }
   return @"";

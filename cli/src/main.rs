@@ -41,6 +41,8 @@ vault: a password manager that keeps everything in one encrypted file.
 To use the same vault on several computers, through a server of your own:
   vault join                   Connect this vault to a server. Asks for the
                                invitation its administrator gave you
+  vault reconnect ADDRESS      After vault start --from: connect again with the
+                               recovery code
   vault sync                   Send and fetch changes. --server-was-restored
                                confirms that it lost some and sends them again
   vault pair ADDRESS           On a new computer: show a code and wait
@@ -576,6 +578,7 @@ fn start(a: &Args) -> Outcome {
             s.list().len(),
             path.display()
         );
+        println!("If they were on a server, connect to it again with: vault reconnect ADDRESS");
         return Ok(());
     }
     let p = new_passphrase()?;
@@ -645,6 +648,7 @@ fn run() -> Outcome {
             Ok(())
         }
         "join" => server::join(&mut unlock(&a)?),
+        "reconnect" => server::reconnect(&mut unlock(&a)?, &a, rest),
         "sync" => server::sync(&mut unlock(&a)?, a.restored),
         "pair" => server::pair(&a, rest),
         "allow" => server::allow(&mut unlock(&a)?, a.yes),

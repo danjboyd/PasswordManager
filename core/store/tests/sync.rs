@@ -324,6 +324,141 @@ fn a_restored_server_loses_nothing() {
     assert_eq!(picture(&d), picture(&b));
 }
 
+/// Bring a saved copy back with its recovery code, as a new device.
+fn bring_back(lab: &Lab, name: &str, file: &[u8], code: &[u8]) -> Session {
+    Session::restore_copy(&lab.path(name), file, code, PASS, name, COST).unwrap()
+}
+
+fn id_of(s: &Session, name: &str) -> vault_model::DeviceId {
+    let all = s.devices().unwrap();
+    all.iter().find(|(_, n)| n == name).unwrap().0.id
+}
+
+#[test]
+fn a_vault_brought_back_offline_can_sync_again() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mail = add(&mut a, "Mail", "One-1");
+    let code = a.add_recovery_code(Some(&mut lab.line())).unwrap();
+    let code = vault_store::session::read_recovery_code(&code).unwrap();
+    let code = code.as_slice();
+    lab.sync(&mut a);
+    let file = a.saved_copy().unwrap();
+    let go =
+        |s: &mut Session, c: &[u8]| s.reconnect(&mut lab.line(), "https://test", &[], c, false);
+
+    // Nothing changed on the server: what was added here is simply sent.
+    let mut b = bring_back(&lab, "b", &file, code);
+    set(&mut b, mail, "Two-2");
+    assert!(matches!(go(&mut b, &[7; 20]), Err(Error::WrongKey)));
+    go(&mut b, code).unwrap();
+    assert!(matches!(go(&mut b, code), Err(Error::Exists)));
+    lab.sync(&mut b);
+    lab.sync(&mut a);
+    assert_eq!(password(&a, mail), "Two-2");
+
+    // Brought back and forgotten twice, with edits each time, while the server's
+    // list both grew and lost a device, so every key moved on.
+    let c = bring_back(&lab, "c", &file, code);
+    let mut c = c;
+    let only_c = add(&mut c, "Only on C", "Three-3");
+    set(&mut c, only_c, "Three-4");
+    let c = c.lock().unwrap();
+    let (mut c, own) = {
+        let s = c.recover(code, PASS, "c again", COST).map_err(|e| e.1);
+        let s = s.unwrap();
+        let own = s.device_id().unwrap();
+        (s, own)
+    };
+    set(&mut c, only_c, "Three-5");
+    let only_c2 = add(&mut c, "Also on C", "Four-4");
+    drop(lab.pair(&mut a, "d"));
+    let b_id = id_of(&a, "b");
+    a.remove_devices(&[b_id], Some(&mut lab.line())).unwrap();
+    let after = add(&mut a, "Under the new key", "Five-5");
+    lab.sync(&mut a);
+
+    // A server that breaks the list changes nothing here, and it can be tried again.
+    let before = picture(&c);
+    lab.lie(|m, p, f| {
+        if m == "GET"
+            && p.contains("/users/")
+            && let Some(Value::Array(l)) = f.0.get_mut(&1)
+        {
+            l.remove(0);
+        }
+    });
+    assert!(matches!(go(&mut c, code), Err(Error::BadServer(_))));
+    assert_eq!(picture(&c), before);
+    assert!(c.link().unwrap().is_none());
+    // The connection fails after the server has the new devices, but before the rest.
+    lab.lie(|m, p, f| {
+        if m == "GET" && p.contains("/vaults/") {
+            f.0.clear();
+        }
+    });
+    assert!(matches!(go(&mut c, code), Err(Error::BadServer(_))));
+    assert_eq!(picture(&c), before);
+    assert!(c.link().unwrap().is_none());
+    lab.server.borrow_mut().lie = None;
+
+    go(&mut c, code).unwrap();
+    assert_eq!(c.device_id(), Some(own));
+    lab.sync(&mut c);
+    lab.sync(&mut a);
+    lab.sync(&mut c);
+    assert_eq!(picture(&a), picture(&c));
+    assert_eq!(password(&a, only_c), "Three-5");
+    assert_eq!(password(&a, only_c2), "Four-4");
+    assert_eq!(password(&c, after), "Five-5");
+    assert_eq!(password(&c, mail), "Two-2");
+    // The same file opens again, and a new device sees all of it.
+    let c = c.lock().unwrap().unlock(PASS).map_err(|e| e.1);
+    let mut c = c.unwrap();
+    lab.sync(&mut c);
+    let mut e = lab.pair(&mut c, "e");
+    lab.sync(&mut e);
+    assert_eq!(picture(&e), picture(&c));
+}
+
+#[test]
+fn a_removal_made_apart_is_never_dropped() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    add(&mut a, "Mail", "One-1");
+    let code = a.add_recovery_code(Some(&mut lab.line())).unwrap();
+    let code = vault_store::session::read_recovery_code(&code).unwrap();
+    lab.sync(&mut a);
+    let file = a.saved_copy().unwrap();
+    let go =
+        |s: &mut Session| s.reconnect(&mut lab.line(), "https://test", &[], code.as_slice(), false);
+
+    // With the server's list as it was, a removal made here is sent.
+    let old = id_of(&a, "Computer A");
+    let mut b = bring_back(&lab, "b", &file, code.as_slice());
+    b.remove_devices(&[old], None).unwrap();
+    let names: Vec<_> = b.devices().unwrap().into_iter().map(|d| d.1).collect();
+    assert!(names.contains(&"b".into()) && names.contains(&"Recovery code".into()));
+    let new = add(&mut b, "After", "Two-2");
+    go(&mut b).unwrap();
+    lab.sync(&mut b);
+    assert_eq!(password(&b, new), "Two-2");
+    assert!(a.sync(&mut lab.line()).is_err());
+
+    // The list there has changed since the copy, so this one can't be joined.
+    let mut c = bring_back(&lab, "c", &file, code.as_slice());
+    c.remove_devices(&[old], None).unwrap();
+    assert!(matches!(go(&mut c), Err(Error::Diverged)));
+    assert!(c.link().unwrap().is_none());
+
+    // Once the code is removed there, it adds nobody.
+    let recovery = id_of(&b, "Recovery code");
+    b.remove_devices(&[recovery], Some(&mut lab.line()))
+        .unwrap();
+    let mut d = bring_back(&lab, "d", &file, code.as_slice());
+    assert!(matches!(go(&mut d), Err(Error::Refused(c)) if c == "auth"));
+}
+
 #[test]
 fn a_server_that_lost_everything_gets_it_back() {
     let lab = Lab::new();
@@ -728,7 +863,8 @@ fn a_removed_device_cant_sign_for_a_newer_key() {
     };
     // While it belongs, and between its removal and the vault's new key: yes.
     vault.clone().apply(&change(&vault), &people, true).unwrap();
-    let (_, log, _) = keyring::remove_devices(&log, &one, &[removed]).unwrap();
+    let key = keyring::open_user_key(&log, &one).unwrap();
+    let (_, log, _) = keyring::remove_devices(&log, &one, &key, &[removed]).unwrap();
     people.insert(log.id, log);
     vault.clone().apply(&change(&vault), &people, true).unwrap();
     // After the vault's new key: never.

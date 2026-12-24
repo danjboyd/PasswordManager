@@ -48,7 +48,9 @@ typedef enum VaultStatus {
   VAULT_REFUSED = 17,      /* it said no */
   VAULT_RESTORED = 18,     /* it has less than before; an owner must confirm */
   VAULT_REMOVED = 19,      /* this device was removed from the list */
-  VAULT_NO_SERVER = 20     /* this needs a reachable server */
+  VAULT_NO_SERVER = 20,    /* this needs a reachable server */
+  VAULT_DIVERGED = 21      /* a device was removed here while the server's list
+                              changed too, so the two can't be joined */
 } VaultStatus;
 
 typedef struct VaultBytes {

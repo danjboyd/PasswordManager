@@ -182,8 +182,16 @@ each author's own. Nothing is built, and nothing needs it before M3.
 - **Only a person's own vaults** are fetched until sharing exists.
 - **The network client** is `ureq` over `rustls` with aws-lc-rs. It's in `core/sync`, so
   the rest of the core still has no network code.
-- **Known gap:** opening a vault with its recovery code while offline adds to the
-  person's list. If the server's list also changed meanwhile, syncing stops with a
-  fault and nothing resolves it yet.
+- **Back with the recovery code.** Opening a vault with its code makes a new device
+  and forgets the server. `vault reconnect` signs in with the code, which the server
+  already knows as a device, and adds the new one. Devices added on both sides are
+  joined. If a device was *removed* here while the server's list also changed, it
+  stops and says so, because dropping a removal in silence would let that device in.
+- **A server with its own certificate** can't be checked by a recovery code, so
+  `reconnect` shows the fingerprint and asks.
+- **Another device's unsent change** that no longer fits is put forward under this
+  device's name. That happens to edits made before the recovery code was used.
+- **Removing a device seals the other names again** (FORMAT.md section 6, key 11).
+  Until Dec 24 they were left under the old user key and showed as blank.
 - **Not built yet:** instant notices, the administrator's other commands, and
   installing. Until notices exist, syncing happens when asked.

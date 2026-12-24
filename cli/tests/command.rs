@@ -348,7 +348,45 @@ fn two_computers_and_a_server_at_the_command_line() {
     b.unlocked(&["sync"], "");
     a.unlocked(&["sync"], "");
     assert_eq!(a.unlocked(&["get", "Bank", "--show"], ""), "invented-2\n");
-    a.unlocked(&["recovery-code"], "");
+
+    // A third computer comes back from a saved copy, after the list of computers
+    // changed: the first one is removed by name.
+    let code = a.unlocked(&["recovery-code"], "");
+    let copy = a.0.path().join("c.vaultcopy");
+    a.unlocked(&["export", copy.to_str().unwrap()], "");
+    b.unlocked(&["sync"], "");
+    let names = b.unlocked(&["devices"], "");
+    let other = |l: &&str| l.starts_with('+') && !l.contains("(this") && !l.contains("Recovery");
+    let other = names.lines().find(other).unwrap();
+    let (other, name) = other.split_once("  ").unwrap();
+    let c = Vault(tempfile::tempdir().unwrap());
+    let (ok, why) = c.try_it(
+        &["start", "--from", copy.to_str().unwrap()],
+        &format!("{code}{PASS}\n"),
+    );
+    assert!(ok, "{why}");
+    c.unlocked(&["add", "Phone", "--password"], "invented-3\n");
+    // Both computers in this test have this machine's name.
+    let (ok, why) = b.try_it(&["remove-device", name], &format!("{PASS}\n"));
+    assert!(!ok && why.contains("2 are called"), "{why}");
+    b.unlocked(&["remove-device", other], "");
+    let names = b.unlocked(&["devices"], "");
+    assert!(names.contains("Recovery code") && names.contains(name));
+    assert!(!names.contains(other), "{names}");
+    let (ok, why) = c.try_it(
+        &["reconnect", &at],
+        &format!("{PASS}\n{}", "AAAA-".repeat(8)),
+    );
+    assert!(!ok && !why.contains("Connected"), "{why}");
+    assert!(
+        c.unlocked(&["reconnect", &at], &code)
+            .contains("Connected to")
+    );
+    b.unlocked(&["sync"], "");
+    assert_eq!(b.unlocked(&["get", "Phone", "--show"], ""), "invented-3\n");
+    assert_eq!(c.unlocked(&["get", "Bank", "--show"], ""), "invented-2\n");
+    let (ok, _) = a.try_it(&["sync"], &format!("{PASS}\n"));
+    assert!(!ok);
 
     // Offline, everything here still works.
     drop(server.stdin.take());
