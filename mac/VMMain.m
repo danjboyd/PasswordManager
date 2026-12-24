@@ -309,7 +309,7 @@
   [_card refreshCode];
   [self refreshVaults];
   [[self window] setSubtitle: [_vault showsDeleted] ? @"Recently deleted"
-    : [_vault mainServer].address != nil ? [_vault mainServer].title : @"This computer"];
+    : [_vault mainServer].address != nil ? [_vault mainServer].title : @"This " VK_HERE];
 }
 
 /* Rows are made anew only when something in the vault changed. */

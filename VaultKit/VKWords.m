@@ -9,7 +9,7 @@ VKWords(VaultStatus s)
       case VAULT_OK: return @"";
       case VAULT_PIN_OVER: return @"Type your passphrase this time. After that, the PIN works again.";
       case VAULT_TOO_SHORT: return @"A PIN has at least 6 numbers or letters.";
-      case VAULT_NO_CHIP: return @"This computer has no security chip that Vault can use.";
+      case VAULT_NO_CHIP: return @"This " VK_HERE @" has no security chip that Vault can use.";
       case VAULT_WRONG_KEY: return @"That isn’t the right passphrase.";
       case VAULT_NOT_FOUND: return @"It isn’t there any more.";
       case VAULT_EXISTS: return @"There is already a file with that name.";
@@ -19,7 +19,7 @@ VKWords(VaultStatus s)
       case VAULT_DAMAGED: return @"Something in this vault was damaged or changed from outside. Nothing was overwritten.";
       case VAULT_TOO_LARGE: return @"That’s too long. An entry holds up to 64 KB.";
       case VAULT_STORAGE: return @"The file couldn’t be read or written. Check that the disk isn’t full.";
-      case VAULT_CRYPTO: return @"This computer wouldn’t lock any more memory for secrets. Close something and try again.";
+      case VAULT_CRYPTO: return @"This " VK_HERE @" wouldn’t lock any more memory for secrets. Close something and try again.";
       case VAULT_BAD_ARGUMENT: return @"That can’t be used here.";
       case VAULT_UNREADABLE: return @"This file can’t be read. It may be damaged, or of a kind Vault doesn’t know.";
       case VAULT_NO_CLIPBOARD: return @"Nothing could be copied, because the clipboard isn’t available.";
@@ -27,9 +27,9 @@ VKWords(VaultStatus s)
       case VAULT_BAD_SERVER: return @"The server sent something that doesn’t check out. Nothing it sent was kept.";
       case VAULT_REFUSED: return @"The server refused.";
       case VAULT_RESTORED: return @"The server has lost some changes, as after a restored backup.";
-      case VAULT_REMOVED: return @"This computer was removed from the vault’s list of devices.";
+      case VAULT_REMOVED: return @"This " VK_HERE @" was removed from the vault’s list of devices.";
       case VAULT_NO_SERVER: return @"This needs a server that can be reached.";
-      case VAULT_DIVERGED: return @"A computer was removed here while the list on the server also changed, so they can’t be joined. Export this vault, pair this computer as a new one, and import the file there.";
+      case VAULT_DIVERGED: return @"A computer was removed here while the list on the server also changed, so they can’t be joined. Export this vault, pair this " VK_HERE @" as a new one, and import the file there.";
       case VAULT_NEW_DEVICES: return @"Your list of computers has just grown, so nothing was"
         @" removed. Look at it again: a lost computer may have let others in.";
       case VAULT_UNVOUCHED: return @"This recovery code can’t show that what the server has is"
@@ -172,13 +172,13 @@ VKServerError(VaultStatus s, NSString *reason)
   else if (s == VAULT_REFUSED && [reason isEqual: @"not-found"])
     say = @"No computer is waiting with that code. Check it, or start again there.";
   else if (s == VAULT_REFUSED && [reason isEqual: @"auth"])
-    say = @"The server doesn’t let this computer in.";
+    say = @"The server doesn’t let this " VK_HERE @" in.";
   else if (s == VAULT_REFUSED && [reason isEqual: @"busy"])
     say = @"The server has had too many tries. Wait a minute and try again.";
   else if (s == VAULT_OFFLINE)
     say = [reason rangeOfString: @"certificate"].location != NSNotFound
       ? @"The server’s certificate isn’t the one this vault trusts, so nothing was sent."
-      : @"The server can’t be reached. Check the address and this computer’s connection.";
+      : @"The server can’t be reached. Check the address and this " VK_HERE @"’s connection.";
   else if (s == VAULT_EXISTS)
     say = @"This vault has a server already.";
   return [NSError errorWithDomain: VKErrorDomain code: s

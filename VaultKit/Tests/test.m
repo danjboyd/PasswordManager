@@ -87,7 +87,7 @@ withServer(NSString *dir, NSString *tool)
 
   CHECK(await(^(VKDone k) { [a createWithPassphrase: @"one" done: k]; }) == nil);
   add(a, @{@(VKFieldTitle): @"Mail", @(VKFieldPassword): @"First-1"});
-  SAME(a.syncText, @"On this computer only");
+  SAME(a.syncText, @"On this " VK_HERE @" only");
   CHECK(a.serverAddress == nil && [a.devices count] == 1);
 
   /* An invitation works once. */
@@ -149,7 +149,7 @@ withServer(NSString *dir, NSString *tool)
   CHECK([a writeCopyTo: copy error: NULL]);
   CHECK(await(^(VKDone k) {
     [c restoreCopy: copy recoveryCode: paper passphrase: @"three" done: k]; }) == nil);
-  SAME(c.syncText, @"On this computer only");
+  SAME(c.syncText, @"On this " VK_HERE @" only");
   CHECK(await(^(VKDone k) {
     [c meetServer: address done: ^(NSString *p, NSError *why) { print = p; k(why); }]; }) == nil);
   SAME(print, @"");
@@ -235,7 +235,7 @@ withServers(NSString *dir, NSString *tool)
   CHECK(await(^(VKDone k) { [a createWithPassphrase: @"invented" done: k]; }) == nil);
   bank = add(a, @{@(VKFieldTitle): @"Bank", @(VKFieldPassword): @"b1"});
   CHECK([a.servers count] == 1 && a.mainServer.isMain);
-  SAME(a.mainServer.title, @"This computer");
+  SAME(a.mainServer.title, @"This " VK_HERE);
   CHECK(await(^(VKDone k) { [a joinWithInvitation: said(home) done: k]; }) == nil);
   used = said(work);
   e = await(^(VKDone k) { [a joinWithInvitation: used as: @" " done: k]; });
@@ -318,7 +318,7 @@ withServers(NSString *dir, NSString *tool)
   /* Leaving it, and coming back with the recovery code. */
   CHECK([serverNamed(b, @"Work") loss] == VKLossNone);
   CHECK([b removeServer: serverNamed(b, @"Work").key error: NULL]);
-  SAME(b.message, @"“Work” is off this computer.");
+  SAME(b.message, @"“Work” is off this " VK_HERE @".");
   SAME(titles(b), @"Bank");
   CHECK([b.servers[1] isElsewhere]);
   e = await(^(VKDone k) {

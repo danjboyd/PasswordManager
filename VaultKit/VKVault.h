@@ -9,6 +9,18 @@
  * Everything here is for the main thread. */
 #import <Foundation/Foundation.h>
 
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+/* What the thing it runs on is called, for sentences such as "On this Mac only". */
+#if defined(__APPLE__) && TARGET_OS_IPHONE
+#define VK_HERE @"iPhone"
+#elif defined(__APPLE__)
+#define VK_HERE @"Mac"
+#else
+#define VK_HERE @"computer"
+#endif
+
 NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(NSInteger, VKKind) {

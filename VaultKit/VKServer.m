@@ -35,8 +35,8 @@
   if (p.problem.length > 0)
     {
       _state = VKSyncStopped;
-      _problem = [NSString stringWithFormat: @"The file for “%@” on this computer doesn’t open."
-        @" Put it back from a backup of this computer, or remove it here and connect again.",
+      _problem = [NSString stringWithFormat: @"The file for “%@” on this " VK_HERE @" doesn’t open."
+        @" Put it back from a backup of this " VK_HERE @", or remove it here and connect again.",
         _name];
     }
   else if (_problem == nil)
@@ -58,7 +58,7 @@
 {
   if ([self hasName])
     return _name;
-  return _address == nil ? @"This computer" : [[NSURL URLWithString: _address] host] ?: _address;
+  return _address == nil ? @"This " VK_HERE : [[NSURL URLWithString: _address] host] ?: _address;
 }
 
 - (void) start
@@ -124,13 +124,13 @@
         if (_state == VKSyncSignIn)
           problem = @"Sign in at work again to keep syncing. Your passwords here still open.";
         if (_state == VKSyncStopped)
-          problem = @"The server no longer lets this computer in. Either it was removed from"
+          problem = @"The server no longer lets this " VK_HERE @" in. Either it was removed from"
             @" your list of computers, or the server’s administrator turned your account"
             @" off. Your passwords are still here.";
         break;
       case VAULT_REMOVED:
         _state = VKSyncStopped;
-        problem = @"This computer was removed from your list of computers, so it gets no more"
+        problem = @"This " VK_HERE @" was removed from your list of computers, so it gets no more"
           @" changes. What it already has is still here.";
         break;
       case VAULT_BAD_SERVER:
@@ -182,7 +182,7 @@
 {
   switch (_state)
     {
-      case VKSyncNone: return @"On this computer only";
+      case VKSyncNone: return @"On this " VK_HERE @" only";
       case VKSyncStarting: return @"Connecting…";
       case VKSyncDone: return @"Synced";
       case VKSyncWaiting:

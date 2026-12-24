@@ -1900,7 +1900,7 @@ nameError(VaultStatus s, NSError *otherwise)
   [self reload];
   [self wakeAll];
   [self say: [NSString stringWithFormat: v.isElsewhere ? @"“%@” is off your list."
-    : @"“%@” is off this computer.", title]];
+    : @"“%@” is off this " VK_HERE @".", title]];
   return YES;
 }
 
