@@ -84,3 +84,19 @@ pub fn derive(ikm: &[u8], label: &str, context: &[&[u8]], len: usize) -> Result<
 pub fn key_check(key: &[u8], label: &str) -> Result<[u8; 32]> {
     crypto::kcv::compute(key, label.as_bytes())
 }
+
+/// Zeroed locked memory.
+///
+/// # Errors
+/// [`Error::Memory`] if it runs out, or `len` is 0.
+pub fn locked(len: usize) -> Result<LockedBuf> {
+    Ok(LockedBuf::new(len)?)
+}
+
+/// A copy of `bytes` in locked memory. The caller wipes its own.
+///
+/// # Errors
+/// [`Error::Memory`] if it runs out, or `bytes` is empty.
+pub fn locked_copy(bytes: &[u8]) -> Result<LockedBuf> {
+    Ok(LockedBuf::from_slice(bytes)?)
+}

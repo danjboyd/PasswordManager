@@ -1,0 +1,1120 @@
+//! An open vault file: listing, reading, changing, undoing and checking.
+
+use crate::copy::{Copy, CopyKey, CopyVault, PassphraseBox, seal_user_key};
+use crate::db::{Db, Tx};
+use crate::keyring::{self, Signed, VaultKeys};
+use crate::{Error, Result, now, seal};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use vault_crypto::keys::{DeviceKeys, KemSecret};
+use vault_crypto::passphrase::{Cost, RECOVERY_LEN, from_code, stretch, to_code};
+use vault_crypto::{Key32, rng};
+use vault_model::entry::{Change, Dot, Editor};
+use vault_model::merge::{Merged, merge, merge_summaries};
+use vault_model::{
+    Blob, DeviceId, Entry, EntryId, RevisionId, Summary, UserId, Value, VaultId, field,
+};
+use vault_verify::vault::{Judge, People};
+use vault_verify::{Device, DeviceType, Fault, Header, Item, UserLog, VaultLog};
+
+/// Deleted entries stay in Recently deleted this long.
+pub const KEEP_DELETED: u64 = 30 * 24 * 60 * 60;
+/// What replaced revisions held is kept this long.
+pub const KEEP_REPLACED: u64 = 90 * 24 * 60 * 60;
+
+const LOCAL_KEY_LABEL: &[u8] = b"vault/local-key/v1";
+const DEVICE_LABEL: &[u8] = b"vault/device-keys/v1";
+const SETTING_LABEL: &[u8] = b"vault/setting/v1";
+const STRETCHED: &str = "stretched";
+
+#[derive(Debug)]
+struct VaultState {
+    /// The log, moved on past our own unsent items.
+    log: VaultLog,
+    keys: VaultKeys,
+}
+
+#[derive(Debug)]
+struct Head {
+    header: Header,
+    summary: Summary,
+}
+
+#[derive(Debug)]
+struct EntryState {
+    vault: VaultId,
+    heads: Vec<Head>,
+    /// Nothing, once deleted forever.
+    merged: Option<Summary>,
+}
+
+impl EntryState {
+    fn new(vault: VaultId, heads: Vec<Head>) -> Self {
+        let summaries: Vec<&Summary> = heads.iter().map(|h| &h.summary).collect();
+        let merged = match merge_summaries(&summaries) {
+            Merged::Here(s) => Some(s),
+            Merged::Gone => None,
+        };
+        Self {
+            vault,
+            heads,
+            merged,
+        }
+    }
+}
+
+/// A row for the list.
+#[derive(Debug, Clone, Copy)]
+pub struct Listed<'a> {
+    /// The entry.
+    pub id: EntryId,
+    /// Its vault.
+    pub vault: VaultId,
+    /// What the list shows and searches.
+    pub summary: &'a Summary,
+}
+
+/// A change that can be undone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Undo {
+    /// The entry it changed.
+    pub entry: EntryId,
+    /// The revision that changed it.
+    pub revision: RevisionId,
+}
+
+/// What [`Session::check`] found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Report {
+    /// Entries, including deleted ones.
+    pub entries: usize,
+    /// Revisions whose signatures and hashes were checked.
+    pub revisions: usize,
+    /// Statements about people, devices, members and keys.
+    pub statements: usize,
+    /// What's wrong, in plain words. Empty when all is well.
+    pub problems: Vec<String>,
+}
+
+/// A vault file that is open but locked.
+#[derive(Debug)]
+pub struct Locked {
+    db: Db,
+    user: UserId,
+    slot: PassphraseBox,
+}
+
+/// An unlocked vault. Dropping it wipes its keys and everything it opened.
+#[derive(Debug)]
+pub struct Session {
+    db: Db,
+    local: Option<Key32>,
+    device: Option<(DeviceId, DeviceKeys)>,
+    user: UserId,
+    user_key: KemSecret,
+    people: People,
+    vaults: BTreeMap<VaultId, VaultState>,
+    entries: BTreeMap<EntryId, EntryState>,
+    unreadable: Vec<EntryId>,
+}
+
+fn context(label: &[u8], user: UserId) -> Vec<u8> {
+    [label, &user.0].concat()
+}
+
+fn load_people(db: &Db) -> Result<People> {
+    let mut lists: BTreeMap<UserId, Vec<Signed>> = BTreeMap::new();
+    for (user, s, sig) in db.user_items()? {
+        lists.entry(UserId(user)).or_default().push((s, sig));
+    }
+    let mut people = People::new();
+    for (user, list) in lists {
+        let log = UserLog::replay(list.iter().map(|(s, sig)| (&s[..], &sig[..])))?;
+        if log.id != user {
+            return Err(Fault::Forged.into());
+        }
+        people.insert(user, log);
+    }
+    Ok(people)
+}
+
+/// A recovery code as typed, turned into its bytes.
+///
+/// # Errors
+/// [`Error::WrongKey`] if it isn't a recovery code.
+pub fn read_recovery_code(text: &str) -> Result<vault_crypto::LockedBuf> {
+    from_code(text, RECOVERY_LEN).map_err(|_| Error::WrongKey)
+}
+
+/// Write the parts of a new or replaced passphrase.
+fn store_passphrase(
+    tx: &Tx<'_>,
+    user: UserId,
+    user_key: &KemSecret,
+    local: &Key32,
+    passphrase: &[u8],
+    cost: Cost,
+) -> Result<PassphraseBox> {
+    let salt = rng::array();
+    let stretched = stretch(passphrase, &salt, cost)?;
+    let slot = PassphraseBox {
+        salt,
+        cost,
+        sealed: vault_crypto::seal(
+            stretched.as_slice(),
+            &context(LOCAL_KEY_LABEL, user),
+            local.expose(),
+        )?,
+    };
+    tx.set_meta("passphrase", &slot.to_value().encode())?;
+    // Kept so that a later saved copy can open with the same passphrase.
+    let aad = [SETTING_LABEL, STRETCHED.as_bytes()].concat();
+    let kept = vault_crypto::seal(local.expose(), &aad, stretched.as_slice())?;
+    tx.set_setting(STRETCHED, Some(&kept))?;
+    let copy = PassphraseBox {
+        sealed: seal_user_key(stretched.as_slice(), user, user_key)?,
+        ..slot.clone()
+    };
+    tx.set_meta("copy", &copy.to_value().encode())?;
+    Ok(slot)
+}
+
+fn store_device(tx: &Tx<'_>, user: UserId, local: &Key32, device: &DeviceKeys) -> Result<()> {
+    let seeds = device.to_seeds()?;
+    let sealed = vault_crypto::seal(
+        local.expose(),
+        &context(DEVICE_LABEL, user),
+        seeds.as_slice(),
+    )?;
+    tx.set_meta("user", &user.0)?;
+    tx.set_meta("device", &sealed)
+}
+
+fn store_user_item(tx: &Tx<'_>, log: &UserLog, signed: &Signed) -> Result<()> {
+    tx.add_user_item(&log.id.0, log.count, &signed.0, &signed.1)
+}
+
+impl Locked {
+    /// Open a vault file.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`], [`Error::InUse`] or [`Error::NotAVault`].
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::from_db(Db::open(path)?)
+    }
+
+    fn from_db(db: Db) -> Result<Self> {
+        let user = db.meta("user")?.ok_or(Error::NotAVault)?;
+        let slot = db.meta("passphrase")?.ok_or(Error::NotAVault)?;
+        Ok(Self {
+            user: UserId::try_from(&user[..])?,
+            slot: PassphraseBox::from_value(&Value::decode(&slot.into())?)?,
+            db,
+        })
+    }
+
+    /// Unlock with this device's passphrase. If it's wrong, the locked vault
+    /// comes back with the error.
+    ///
+    /// # Errors
+    /// [`Error::WrongKey`], or anything wrong with the file.
+    #[allow(clippy::result_large_err)]
+    pub fn unlock(self, passphrase: &[u8]) -> core::result::Result<Session, (Self, Error)> {
+        let keys = || -> Result<(Key32, DeviceKeys)> {
+            let stretched = stretch(passphrase, &self.slot.salt, self.slot.cost)?;
+            let local = vault_crypto::open(
+                stretched.as_slice(),
+                &context(LOCAL_KEY_LABEL, self.user),
+                &self.slot.sealed,
+            )
+            .map_err(|_| Error::WrongKey)?;
+            let local = Key32::from_slice(local.as_slice())?;
+            let sealed = self.db.meta("device")?.ok_or(Error::NotAVault)?;
+            let seeds =
+                vault_crypto::open(local.expose(), &context(DEVICE_LABEL, self.user), &sealed)?;
+            Ok((local, DeviceKeys::from_seeds(seeds.as_slice())?))
+        };
+        match keys() {
+            Ok((local, device)) => {
+                let Self { db, user, slot } = self;
+                Session::load(db, user, Some(local), device)
+                    .map_err(|(db, e)| (Self { db, user, slot }, e))
+            }
+            Err(e) => Err((self, e)),
+        }
+    }
+
+    /// Get back in with the recovery code. This makes new keys for this
+    /// device, adds them to the person's list, and sets a new passphrase.
+    /// Settings sealed under the old one are lost; entries are not.
+    ///
+    /// # Errors
+    /// [`Error::WrongKey`], or anything wrong with the file.
+    #[allow(clippy::result_large_err)]
+    pub fn recover(
+        mut self,
+        code: &[u8],
+        passphrase: &[u8],
+        device_name: &str,
+        cost: Cost,
+    ) -> core::result::Result<Session, (Self, Error)> {
+        let user = self.user;
+        match enlist(&mut self.db, user, code, passphrase, device_name, cost) {
+            Ok((local, device)) => {
+                let Self { db, user, slot } = self;
+                Session::load(db, user, Some(local), device)
+                    .map_err(|(db, e)| (Self { db, user, slot }, e))
+            }
+            Err(e) => Err((self, e)),
+        }
+    }
+}
+
+/// Use a recovery code to add a new device to the person in `db`.
+fn enlist(
+    db: &mut Db,
+    user: UserId,
+    code: &[u8],
+    passphrase: &[u8],
+    device_name: &str,
+    cost: Cost,
+) -> Result<(Key32, DeviceKeys)> {
+    let people = load_people(db)?;
+    let log = people.get(&user).ok_or(Error::NotAVault)?;
+    let recovery = DeviceKeys::from_recovery_code(code)?;
+    let user_key = keyring::open_user_key(log, &recovery)?;
+    let device = DeviceKeys::generate()?;
+    let described = keyring::describe(&device, DeviceType::App, device_name, &user_key)?;
+    let (signed, log) = keyring::add_device(log, &recovery, &user_key, described)?;
+    let local = Key32::generate()?;
+    let tx = db.begin()?;
+    tx.clear_settings()?;
+    store_user_item(&tx, &log, &signed)?;
+    store_device(&tx, user, &local, &device)?;
+    store_passphrase(&tx, user, &user_key, &local, passphrase, cost)?;
+    tx.commit()?;
+    Ok((local, device))
+}
+
+/// Fill an empty database from a saved copy, checking everything in it.
+fn fill(db: &mut Db, copy: &Copy, log: &UserLog) -> Result<()> {
+    let people = People::from([(log.id, log.clone())]);
+    let tx = db.begin()?;
+    tx.set_meta("user", &log.id.0)?;
+    for (n, (s, sig)) in (1u64..).zip(&copy.statements) {
+        tx.add_user_item(&log.id.0, n, s, sig)?;
+    }
+    for v in &copy.vaults {
+        let mut state = VaultLog::empty(v.id);
+        for item in &v.log {
+            state.apply(item, &people, Judge::History, true)?;
+            tx.add_item(v.id, item, Some((state.number, state.hash)))?;
+        }
+        for item in &v.unsent {
+            state.apply(item, &people, Judge::History, false)?;
+            tx.add_item(v.id, item, None)?;
+        }
+    }
+    tx.commit()
+}
+
+impl Session {
+    /// Start a new vault file, for someone with no other devices.
+    ///
+    /// # Errors
+    /// [`Error::Exists`], or if the file can't be written.
+    pub fn create(path: &Path, passphrase: &[u8], device_name: &str, cost: Cost) -> Result<Self> {
+        let device = DeviceKeys::generate()?;
+        let (signed, log, user_key) = keyring::create_user(&device, device_name)?;
+        let (first, vault, _) = keyring::create_vault(&log, &device)?;
+        let local = Key32::generate()?;
+        let made = Db::create(path);
+        let mut db = made?;
+        let mut write = || -> Result<()> {
+            let tx = db.begin()?;
+            store_user_item(&tx, &log, &signed)?;
+            store_device(&tx, log.id, &local, &device)?;
+            store_passphrase(&tx, log.id, &user_key, &local, passphrase, cost)?;
+            tx.add_item(vault, &first, None)?;
+            tx.commit()
+        };
+        if let Err(e) = write() {
+            drop(db);
+            // Ours, made a moment ago, and it holds nothing.
+            let _ = std::fs::remove_file(path);
+            return Err(e);
+        }
+        Self::load(db, log.id, Some(local), device).map_err(|(_, e)| e)
+    }
+
+    /// Read a saved copy without changing anything on disk.
+    ///
+    /// # Errors
+    /// [`Error::WrongKey`], [`Error::NotAVault`] or [`Error::Damaged`].
+    pub fn open_copy(file: &[u8], key: &CopyKey<'_>) -> Result<Self> {
+        let (copy, log, user_key) = Copy::open(file, key)?;
+        let mut db = Db::in_memory()?;
+        fill(&mut db, &copy, &log)?;
+        Self::with_user_key(db, log.id, None, None, user_key).map_err(|(_, e)| e)
+    }
+
+    /// Turn a saved copy back into a vault file on this device, with the
+    /// recovery code.
+    ///
+    /// # Errors
+    /// [`Error::Exists`], [`Error::WrongKey`] or [`Error::Damaged`].
+    pub fn restore_copy(
+        path: &Path,
+        file: &[u8],
+        code: &[u8],
+        passphrase: &[u8],
+        device_name: &str,
+        cost: Cost,
+    ) -> Result<Self> {
+        let (copy, log, _) = Copy::open(file, &CopyKey::Recovery(code))?;
+        let mut db = Db::create(path)?;
+        let done = fill(&mut db, &copy, &log)
+            .and_then(|()| enlist(&mut db, log.id, code, passphrase, device_name, cost));
+        match done {
+            Ok((local, device)) => Self::load(db, log.id, Some(local), device).map_err(|(_, e)| e),
+            Err(e) => {
+                drop(db);
+                let _ = std::fs::remove_file(path);
+                Err(e)
+            }
+        }
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn load(
+        db: Db,
+        user: UserId,
+        local: Option<Key32>,
+        device: DeviceKeys,
+    ) -> core::result::Result<Self, (Db, Error)> {
+        let keys = || -> Result<(DeviceId, KemSecret)> {
+            let people = load_people(&db)?;
+            let log = people.get(&user).ok_or(Error::NotAVault)?;
+            Ok((
+                keyring::device_id(&device)?,
+                keyring::open_user_key(log, &device)?,
+            ))
+        };
+        match keys() {
+            Ok((id, user_key)) => {
+                Self::with_user_key(db, user, local, Some((id, device)), user_key)
+            }
+            Err(e) => Err((db, e)),
+        }
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn with_user_key(
+        db: Db,
+        user: UserId,
+        local: Option<Key32>,
+        device: Option<(DeviceId, DeviceKeys)>,
+        user_key: KemSecret,
+    ) -> core::result::Result<Self, (Db, Error)> {
+        let mut s = Self {
+            db,
+            local,
+            device,
+            user,
+            user_key,
+            people: People::new(),
+            vaults: BTreeMap::new(),
+            entries: BTreeMap::new(),
+            unreadable: Vec::new(),
+        };
+        match s.reload() {
+            Ok(()) => Ok(s),
+            Err(e) => Err((s.db, e)),
+        }
+    }
+
+    /// Read everything from the file again.
+    fn reload(&mut self) -> Result<()> {
+        self.people = load_people(&self.db)?;
+        self.vaults.clear();
+        self.entries.clear();
+        self.unreadable.clear();
+        for id in self.db.vaults()? {
+            self.load_vault(id)?;
+        }
+        Ok(())
+    }
+
+    fn load_vault(&mut self, id: VaultId) -> Result<()> {
+        let mut log = VaultLog::empty(id);
+        for row in self.db.statements(id)? {
+            log.apply(&row.item, &self.people, Judge::History, false)?;
+        }
+        (log.number, log.hash) = self.db.log_end(id)?;
+        for bytes in self.db.last_headers(id)? {
+            let h = Header::decode(&bytes)?;
+            log.chains.insert(h.author, (h.count, Header::hash(&bytes)));
+        }
+        let keys = keyring::open_vault_keys(&log, self.user, &self.user_key)?;
+        let mut heads: BTreeMap<EntryId, Vec<Head>> = BTreeMap::new();
+        for (header, summary) in self.db.heads(id)? {
+            let header = Header::decode(&header)?;
+            let opened = keys
+                .get(header.key_number)
+                .ok_or(Error::Damaged(Fault::KeyNumber))
+                .and_then(|key| seal::open_summary(&header, key, &summary));
+            match opened {
+                Ok(summary) => heads
+                    .entry(header.entry)
+                    .or_default()
+                    .push(Head { header, summary }),
+                // One broken entry mustn't hide the others. `check` names it.
+                Err(_) => self.unreadable.push(header.entry),
+            }
+        }
+        for (entry, heads) in heads {
+            if !self.unreadable.contains(&entry) {
+                self.entries.insert(entry, EntryState::new(id, heads));
+            }
+        }
+        self.vaults.insert(id, VaultState { log, keys });
+        Ok(())
+    }
+
+    /// Lock: wipe every key and everything opened, and keep the file.
+    ///
+    /// # Errors
+    /// [`Error::ReadOnly`] for a saved copy, which has no passphrase of its own.
+    pub fn lock(self) -> Result<Locked> {
+        if self.local.is_none() {
+            return Err(Error::ReadOnly);
+        }
+        let Self { db, .. } = self;
+        Locked::from_db(db)
+    }
+
+    // ---- Reading -------------------------------------------------------
+
+    /// Every entry that isn't deleted, sorted by title.
+    #[must_use]
+    pub fn list(&self) -> Vec<Listed<'_>> {
+        self.listed(false)
+    }
+
+    /// What's in Recently deleted.
+    #[must_use]
+    pub fn deleted(&self) -> Vec<Listed<'_>> {
+        self.listed(true)
+    }
+
+    fn listed(&self, deleted: bool) -> Vec<Listed<'_>> {
+        let mut out: Vec<Listed<'_>> = self
+            .entries
+            .iter()
+            .filter_map(|(id, e)| {
+                let summary = e.merged.as_ref()?;
+                (summary.is_deleted() == deleted).then_some(Listed {
+                    id: *id,
+                    vault: e.vault,
+                    summary,
+                })
+            })
+            .collect();
+        out.sort_by_cached_key(|l| (l.summary.text(field::TITLE).to_lowercase(), l.id));
+        out
+    }
+
+    /// Entries whose contents couldn't be opened.
+    #[must_use]
+    pub fn unreadable(&self) -> &[EntryId] {
+        &self.unreadable
+    }
+
+    /// An entry's summary, deleted or not.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`].
+    pub fn summary(&self, id: EntryId) -> Result<&Summary> {
+        self.entries
+            .get(&id)
+            .and_then(|e| e.merged.as_ref())
+            .ok_or(Error::NotFound)
+    }
+
+    /// Open a whole entry, secrets included, in locked memory. Drop it soon.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`], or [`Error::Damaged`].
+    pub fn entry(&self, id: EntryId) -> Result<Entry> {
+        let state = self.entries.get(&id).ok_or(Error::NotFound)?;
+        let revisions: Vec<RevisionId> = state.heads.iter().map(|h| h.header.revision).collect();
+        match self.open_merged(state.vault, &revisions)? {
+            Merged::Here(e) => Ok(e),
+            Merged::Gone => Err(Error::NotFound),
+        }
+    }
+
+    fn open_merged(&self, vault: VaultId, revisions: &[RevisionId]) -> Result<Merged<Entry>> {
+        let opened = revisions
+            .iter()
+            .map(|r| self.open_revision(vault, *r))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(merge(&opened.iter().collect::<Vec<_>>()))
+    }
+
+    fn open_revision(&self, vault: VaultId, id: RevisionId) -> Result<Entry> {
+        let (header, parts) = self.db.revision(id)?;
+        let (summary, secrets) = parts.ok_or(Error::NotFound)?;
+        let h = Header::decode(&header)?;
+        let state = self.vaults.get(&vault).ok_or(Error::NotFound)?;
+        open_parts(&h, state, &summary, &secrets)
+    }
+
+    /// Whether devices set a password, card number or one-time code apart, so
+    /// the user must say which one works.
+    ///
+    /// # Errors
+    /// As [`Session::entry`].
+    pub fn needs_choice(&self, id: EntryId) -> Result<bool> {
+        let apart = self
+            .summary(id)?
+            .fields
+            .get(&field::CHANGED)
+            .is_some_and(|r| r.len() > 1);
+        if !apart && self.entries.get(&id).is_some_and(|e| e.heads.len() == 1) {
+            // One author wrote this version. Its password may still be undecided.
+            let marks = self.summary(id)?.fields.get(&field::PASSWORD_CHANGED);
+            if marks.is_none_or(|r| r.len() == 1) {
+                return Ok(false);
+            }
+        }
+        let e = self.entry(id)?;
+        Ok(e.secrets
+            .fields
+            .keys()
+            .any(|f| !e.secrets.choices(*f).is_empty()))
+    }
+
+    // ---- Changing ------------------------------------------------------
+
+    /// The vault new entries go into.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`] if there is none.
+    pub fn default_vault(&self) -> Result<VaultId> {
+        self.vaults.keys().next().copied().ok_or(Error::NotFound)
+    }
+
+    fn change(&self) -> Result<Change> {
+        let (device, _) = self.device.as_ref().ok_or(Error::ReadOnly)?;
+        Ok(Change {
+            device: *device,
+            time: now(),
+        })
+    }
+
+    /// Add an entry. `fill` sets its fields.
+    ///
+    /// # Errors
+    /// [`Error::ReadOnly`], [`Error::TooLarge`], or if it can't be written.
+    pub fn add(&mut self, vault: VaultId, fill: impl FnOnce(&mut Editor)) -> Result<Undo> {
+        let mut editor = Entry::default().change(self.change()?, &[])?;
+        fill(&mut editor);
+        let entry = editor.save()?.ok_or(Error::NotFound)?;
+        self.write(vault, EntryId(rng::array()), Vec::new(), &entry)
+    }
+
+    /// Change an entry. Nothing is written if nothing changed.
+    ///
+    /// # Errors
+    /// As [`Session::add`], or [`Error::NotFound`].
+    pub fn edit(&mut self, id: EntryId, change: impl FnOnce(&mut Editor)) -> Result<Option<Undo>> {
+        let mut editor = self.editor(id)?;
+        change(&mut editor);
+        match editor.save()? {
+            Some(e) => self.replace(id, &e).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// Move an entry to Recently deleted.
+    ///
+    /// # Errors
+    /// As [`Session::edit`].
+    pub fn delete(&mut self, id: EntryId) -> Result<Undo> {
+        let e = self.editor(id)?.delete()?;
+        self.replace(id, &e)
+    }
+
+    /// Bring an entry back from Recently deleted.
+    ///
+    /// # Errors
+    /// As [`Session::edit`].
+    pub fn restore(&mut self, id: EntryId) -> Result<Undo> {
+        let e = self.editor(id)?.restore()?;
+        self.replace(id, &e)
+    }
+
+    /// Delete an entry forever. This can't be undone.
+    ///
+    /// # Errors
+    /// As [`Session::edit`].
+    pub fn purge(&mut self, id: EntryId) -> Result<()> {
+        let e = self.editor(id)?.purge();
+        self.replace(id, &e).map(drop)
+    }
+
+    /// Undo a change. Later changes to other fields stay.
+    ///
+    /// # Errors
+    /// As [`Session::edit`].
+    pub fn undo(&mut self, undo: &Undo) -> Result<Undo> {
+        let vault = self.entries.get(&undo.entry).ok_or(Error::NotFound)?.vault;
+        let (header, _) = self.db.revision(undo.revision)?;
+        let header = Header::decode(&header)?;
+        if header.parents.is_empty() {
+            return self.delete(undo.entry);
+        }
+        let Merged::Here(before) = self.open_merged(vault, &header.parents)? else {
+            return Err(Error::NotFound);
+        };
+        let made = self.open_revision(vault, undo.revision)?;
+        let dot = Dot {
+            number: *made
+                .summary
+                .seen
+                .0
+                .get(&header.author)
+                .ok_or(Fault::Malformed)?,
+            device: header.author,
+        };
+        let mut editor = self.editor(undo.entry)?;
+        let current = editor.entry().clone();
+        let fields = |e: &Entry| {
+            let mut all = e.summary.fields.clone();
+            all.extend(e.secrets.fields.clone());
+            all
+        };
+        let old = fields(&before);
+        for (f, sets) in fields(&current) {
+            let own = [field::CHANGED, field::DELETED, field::PASSWORD_CHANGED].contains(&f);
+            if own || sets.first().is_none_or(|s| s.dot != dot) {
+                continue;
+            }
+            let was = old.get(&f).and_then(|r| r.first());
+            editor.at(was.map_or_else(now, |s| s.time));
+            editor.set(f, was.map_or(Value::Null, |s| s.value.clone()));
+        }
+        let e = if before.summary.is_deleted() {
+            editor.at(before.summary.time(field::DELETED).unwrap_or_else(now));
+            editor.delete()?
+        } else {
+            editor.at(before.summary.time(field::CHANGED).unwrap_or_else(now));
+            editor.restore()?
+        };
+        self.replace(undo.entry, &e)
+    }
+
+    fn editor(&self, id: EntryId) -> Result<Editor> {
+        let state = self.entries.get(&id).ok_or(Error::NotFound)?;
+        let summaries: Vec<&Summary> = state.heads.iter().map(|h| &h.summary).collect();
+        Ok(self.entry(id)?.change(self.change()?, &summaries)?)
+    }
+
+    fn replace(&mut self, id: EntryId, entry: &Entry) -> Result<Undo> {
+        let state = self.entries.get(&id).ok_or(Error::NotFound)?;
+        let mut parents: Vec<RevisionId> = state.heads.iter().map(|h| h.header.revision).collect();
+        parents.sort_unstable();
+        self.write(state.vault, id, parents, entry)
+    }
+
+    fn write(
+        &mut self,
+        vault: VaultId,
+        id: EntryId,
+        parents: Vec<RevisionId>,
+        entry: &Entry,
+    ) -> Result<Undo> {
+        let (device, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
+        let state = self.vaults.get(&vault).ok_or(Error::NotFound)?;
+        let key = state
+            .keys
+            .get(state.log.key_number)
+            .ok_or(Error::Damaged(Fault::KeyNumber))?;
+        let (count, previous) = state
+            .log
+            .chains
+            .get(device)
+            .copied()
+            .unwrap_or((0, vault_verify::NO_HASH));
+        let header = Header {
+            vault,
+            entry: id,
+            revision: RevisionId(rng::array()),
+            parents,
+            key_number: state.log.key_number,
+            author: *device,
+            count: count.saturating_add(1),
+            previous,
+            seen_number: state.log.number,
+            seen_hash: state.log.hash,
+            summary: (vault_verify::NO_HASH, 0),
+            secrets: (vault_verify::NO_HASH, 0),
+        };
+        let item = seal::seal_revision(header, entry, key, &keys.sign)?;
+        // Check our own work exactly as another device would.
+        let mut log = state.log.clone();
+        log.apply(&item, &self.people, Judge::New, false)?;
+        let Item::Revision { header, .. } = &item else {
+            return Err(Fault::Malformed.into());
+        };
+        let header = Header::decode(header)?;
+        let revision = header.revision;
+
+        let tx = self.db.begin()?;
+        tx.add_item(vault, &item, None)?;
+        if entry.summary.purged.is_some() {
+            tx.drop_contents(Some(id), u64::from(u32::MAX))?;
+        }
+        tx.commit()?;
+
+        if let Some(state) = self.vaults.get_mut(&vault) {
+            state.log = log;
+        }
+        let head = Head {
+            header,
+            summary: entry.summary.clone(),
+        };
+        self.entries.insert(id, EntryState::new(vault, vec![head]));
+        Ok(Undo {
+            entry: id,
+            revision,
+        })
+    }
+
+    /// Delete forever what has been in Recently deleted for 30 days, and drop
+    /// what revisions held that were replaced 90 days ago.
+    ///
+    /// # Errors
+    /// As [`Session::edit`].
+    pub fn tidy(&mut self) -> Result<usize> {
+        let old: Vec<EntryId> = self
+            .deleted()
+            .iter()
+            .filter(|l| {
+                l.summary
+                    .time(field::DELETED)
+                    .is_some_and(|t| t.saturating_add(KEEP_DELETED) < now())
+            })
+            .map(|l| l.id)
+            .collect();
+        for id in &old {
+            self.purge(*id)?;
+        }
+        let tx = self.db.begin()?;
+        tx.drop_contents(None, now().saturating_sub(KEEP_REPLACED))?;
+        tx.commit()?;
+        Ok(old.len())
+    }
+
+    // ---- This device ---------------------------------------------------
+
+    /// Replace this device's passphrase.
+    ///
+    /// # Errors
+    /// [`Error::ReadOnly`], or if it can't be written.
+    pub fn set_passphrase(&mut self, passphrase: &[u8], cost: Cost) -> Result<()> {
+        let local = self.local.as_ref().ok_or(Error::ReadOnly)?;
+        let tx = self.db.begin()?;
+        store_passphrase(&tx, self.user, &self.user_key, local, passphrase, cost)?;
+        tx.commit()
+    }
+
+    /// Whether a passphrase is this device's, for asking again.
+    ///
+    /// # Errors
+    /// [`Error::ReadOnly`].
+    pub fn is_passphrase(&self, passphrase: &[u8]) -> Result<bool> {
+        let local = self.local.as_ref().ok_or(Error::ReadOnly)?;
+        let slot = self.db.meta("passphrase")?.ok_or(Error::NotAVault)?;
+        let slot = PassphraseBox::from_value(&Value::decode(&slot.into())?)?;
+        let stretched = stretch(passphrase, &slot.salt, slot.cost)?;
+        let opened = vault_crypto::open(
+            stretched.as_slice(),
+            &context(LOCAL_KEY_LABEL, self.user),
+            &slot.sealed,
+        );
+        Ok(opened.is_ok_and(|k| vault_crypto::ct_eq(k.as_slice(), local.expose())))
+    }
+
+    /// A sealed setting.
+    ///
+    /// # Errors
+    /// [`Error::ReadOnly`] or [`Error::Damaged`].
+    pub fn setting(&self, key: &str) -> Result<Option<vault_crypto::LockedBuf>> {
+        let local = self.local.as_ref().ok_or(Error::ReadOnly)?;
+        let aad = [SETTING_LABEL, key.as_bytes()].concat();
+        match self.db.setting(key)? {
+            Some(v) => Ok(Some(vault_crypto::open(local.expose(), &aad, &v)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Store a setting, sealed, or remove it with nothing. The key's name isn't
+    /// sealed, so it must say nothing about the user.
+    ///
+    /// # Errors
+    /// [`Error::ReadOnly`], or if it can't be written.
+    pub fn set_setting(&mut self, key: &str, value: &[u8]) -> Result<()> {
+        let local = self.local.as_ref().ok_or(Error::ReadOnly)?;
+        let aad = [SETTING_LABEL, key.as_bytes()].concat();
+        let sealed = if value.is_empty() {
+            None
+        } else {
+            Some(vault_crypto::seal(local.expose(), &aad, value)?)
+        };
+        let tx = self.db.begin()?;
+        tx.set_setting(key, sealed.as_deref())?;
+        tx.commit()
+    }
+
+    fn person(&self) -> Result<&UserLog> {
+        self.people.get(&self.user).ok_or(Error::NotFound)
+    }
+
+    /// This person's devices and recovery codes: `(device, name)`.
+    ///
+    /// # Errors
+    /// [`Error::Damaged`].
+    pub fn devices(&self) -> Result<Vec<(&Device, String)>> {
+        Ok(self
+            .person()?
+            .devices
+            .values()
+            .map(|d| {
+                let name = keyring::device_name(d, &self.user_key).unwrap_or_default();
+                (d, name)
+            })
+            .collect())
+    }
+
+    /// Whether there is a recovery code.
+    #[must_use]
+    pub fn has_recovery_code(&self) -> bool {
+        self.person()
+            .is_ok_and(|p| p.devices.values().any(|d| d.kind == DeviceType::Recovery))
+    }
+
+    /// Make a recovery code to print. It isn't stored anywhere.
+    ///
+    /// # Errors
+    /// [`Error::ReadOnly`], or if it can't be written.
+    pub fn add_recovery_code(&mut self) -> Result<zeroize::Zeroizing<String>> {
+        let (_, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
+        let mut code = vault_crypto::locked(RECOVERY_LEN)?;
+        rng::fill(code.as_mut_slice());
+        let recovery = DeviceKeys::from_recovery_code(code.as_slice())?;
+        let device = keyring::describe(
+            &recovery,
+            DeviceType::Recovery,
+            "Recovery code",
+            &self.user_key,
+        )?;
+        let (signed, log) = keyring::add_device(self.person()?, keys, &self.user_key, device)?;
+        let tx = self.db.begin()?;
+        store_user_item(&tx, &log, &signed)?;
+        tx.commit()?;
+        self.people.insert(self.user, log);
+        Ok(zeroize::Zeroizing::new(to_code(code.as_slice())))
+    }
+
+    /// Remove devices or recovery codes. This person's vaults get new keys, so
+    /// nothing written afterwards can be opened with the removed ones.
+    ///
+    /// # Errors
+    /// [`Error::ReadOnly`], or if it can't be written.
+    pub fn remove_devices(&mut self, ids: &[DeviceId]) -> Result<()> {
+        let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
+        let local = self.local.as_ref().ok_or(Error::ReadOnly)?;
+        if ids.contains(own) {
+            return Err(Error::ReadOnly);
+        }
+        let (signed, log, user_key) = keyring::remove_devices(self.person()?, keys, ids)?;
+        let mut people = self.people.clone();
+        people.insert(self.user, log.clone());
+        let mut statements = Vec::new();
+        for (id, state) in &mut self.vaults {
+            // Only an owner may change keys; other vaults' owners must do theirs.
+            if state.log.members.get(&self.user) == Some(&vault_verify::Role::Owner) {
+                let item = keyring::new_vault_key(&state.log, &mut state.keys, &people, keys)?;
+                state.log.apply(&item, &people, Judge::New, false)?;
+                statements.push((*id, item));
+            }
+        }
+        // The saved-copy box holds the old user key.
+        let copy = match self.db.meta("copy")? {
+            Some(v) => {
+                let old = PassphraseBox::from_value(&Value::decode(&Blob::from(v))?)?;
+                let aad = [SETTING_LABEL, STRETCHED.as_bytes()].concat();
+                let kept = self.db.setting(STRETCHED)?.ok_or(Error::NotAVault)?;
+                let stretched = vault_crypto::open(local.expose(), &aad, &kept)?;
+                Some(PassphraseBox {
+                    sealed: seal_user_key(stretched.as_slice(), self.user, &user_key)?,
+                    ..old
+                })
+            }
+            None => None,
+        };
+        let tx = self.db.begin()?;
+        store_user_item(&tx, &log, &signed)?;
+        for (vault, item) in &statements {
+            tx.add_item(*vault, item, None)?;
+        }
+        if let Some(c) = copy {
+            tx.set_meta("copy", &c.to_value().encode())?;
+        }
+        tx.commit()?;
+        self.people = people;
+        self.user_key = user_key;
+        Ok(())
+    }
+
+    // ---- Copies and checks ----------------------------------------------
+
+    /// One encrypted file with everything in it.
+    ///
+    /// # Errors
+    /// If the vault can't be read.
+    pub fn saved_copy(&self) -> Result<Vec<u8>> {
+        let current: BTreeSet<RevisionId> = self
+            .entries
+            .values()
+            .flat_map(|e| e.heads.iter().map(|h| h.header.revision))
+            .collect();
+        let mut vaults = Vec::new();
+        for id in self.vaults.keys() {
+            let mut v = CopyVault {
+                id: *id,
+                log: Vec::new(),
+                unsent: Vec::new(),
+            };
+            for row in self.db.all(*id)? {
+                let mut item = row.item;
+                if let Item::Revision { header, parts, .. } = &mut item
+                    && !current.contains(&Header::decode(header)?.revision)
+                    && !self.unreadable.contains(&Header::decode(header)?.entry)
+                {
+                    *parts = None;
+                }
+                match row.number {
+                    Some(_) => v.log.push(item),
+                    None => v.unsent.push(item),
+                }
+            }
+            vaults.push(v);
+        }
+        let statements = self
+            .db
+            .user_items()?
+            .into_iter()
+            .filter(|(u, _, _)| *u == self.user.0)
+            .map(|(_, s, sig)| (s, sig))
+            .collect();
+        let passphrase = match self.db.meta("copy")? {
+            Some(v) => Some(PassphraseBox::from_value(&Value::decode(&Blob::from(v))?)?),
+            None => None,
+        };
+        Copy {
+            statements,
+            vaults,
+            passphrase,
+            time: now(),
+        }
+        .encode(&self.user_key)
+    }
+
+    /// Check every signature, hash and chain, and open everything.
+    ///
+    /// # Errors
+    /// Only if the file can't be read; what's wrong with it is in the report.
+    pub fn check(&self) -> Result<Report> {
+        let mut r = Report::default();
+        if !self.db.is_sound()? {
+            r.problems.push("The file itself is damaged.".into());
+        }
+        r.statements = self.db.user_items()?.len();
+        if let Err(e) = load_people(&self.db) {
+            r.problems.push(format!("The list of devices: {e}."));
+        }
+        for (id, state) in &self.vaults {
+            let mut log = VaultLog::empty(*id);
+            let mut seen: BTreeSet<EntryId> = BTreeSet::new();
+            let mut heads: BTreeSet<RevisionId> = BTreeSet::new();
+            for row in self.db.all(*id)? {
+                let place = row
+                    .number
+                    .map_or_else(|| "a change not yet sent".into(), |n| format!("change {n}"));
+                if let Err(e) = log.apply(
+                    &row.item,
+                    &self.people,
+                    Judge::History,
+                    row.number.is_some(),
+                ) {
+                    r.problems.push(format!("Vault {id}, {place}: {e}."));
+                    break;
+                }
+                let Item::Revision { header, parts, .. } = &row.item else {
+                    r.statements = r.statements.saturating_add(1);
+                    continue;
+                };
+                r.revisions = r.revisions.saturating_add(1);
+                let h = Header::decode(header)?;
+                seen.insert(h.entry);
+                if h.parents
+                    .iter()
+                    .any(|p| !heads.contains(p) && self.db.revision(*p).is_err())
+                {
+                    r.problems
+                        .push(format!("Entry {}: an earlier version is missing.", h.entry));
+                }
+                h.parents.iter().for_each(|p| {
+                    heads.remove(p);
+                });
+                heads.insert(h.revision);
+                let opened = parts.as_ref().map(|(a, b)| open_parts(&h, state, a, b));
+                if let Some(Err(e)) = opened {
+                    r.problems.push(format!("Entry {}: {e}.", h.entry));
+                }
+            }
+            r.entries = r.entries.saturating_add(seen.len());
+            if (log.number, log.hash) != self.db.log_end(*id)? {
+                r.problems.push(format!("Vault {id}: {}.", Fault::LogHash));
+            }
+            // Every current version must be here with its contents.
+            for (header, _) in self.db.heads(*id)? {
+                if !heads.remove(&Header::decode(&header)?.revision) {
+                    r.problems
+                        .push(format!("Vault {id}: a replaced version is marked current."));
+                }
+            }
+            if !heads.is_empty() {
+                r.problems.push(format!(
+                    "Vault {id}: {} current versions are missing.",
+                    heads.len()
+                ));
+            }
+        }
+        Ok(r)
+    }
+}
+
+fn open_parts(h: &Header, state: &VaultState, summary: &[u8], secrets: &[u8]) -> Result<Entry> {
+    let key = state
+        .keys
+        .get(h.key_number)
+        .ok_or(Error::Damaged(Fault::KeyNumber))?;
+    vault_verify::item::check_parts(h, summary, secrets)?;
+    let summary = seal::open_summary(h, key, summary)?;
+    let secrets = seal::open_secrets(h, key, &summary.seen, secrets)?;
+    Ok(Entry { summary, secrets })
+}

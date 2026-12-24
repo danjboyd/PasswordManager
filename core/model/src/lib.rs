@@ -7,6 +7,8 @@ pub mod entry;
 pub mod id;
 pub mod merge;
 pub mod pad;
+#[cfg(any(test, feature = "sim"))]
+pub mod sim;
 
 pub use blob::Blob;
 pub use cbor::Value;

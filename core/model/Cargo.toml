@@ -13,3 +13,7 @@ workspace = true
 
 [dependencies]
 zeroize.workspace = true
+
+[features]
+# Simulated devices, for tests and test vectors.
+sim = []

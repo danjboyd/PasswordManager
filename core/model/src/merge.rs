@@ -27,7 +27,11 @@ fn registers<'a>(heads: &[(&'a Seen, &'a Registers)]) -> Registers {
                 // One change can't set two values; if a broken or hostile
                 // device claims so, everyone keeps the same one.
                 sets.entry(s.dot)
-                    .and_modify(|old| *old = (*old).max(s))
+                    .and_modify(|old| {
+                        if *old != s && s.rank() > old.rank() {
+                            *old = s;
+                        }
+                    })
                     .or_insert(s);
             }
         }
@@ -39,7 +43,7 @@ fn registers<'a>(heads: &[(&'a Seen, &'a Registers)]) -> Registers {
                 .get(&f)
                 .is_some_and(|r| r.iter().any(|s| s.dot == dot))
         };
-        let mut kept: Register = sets
+        let kept: Register = sets
             .values()
             .rev()
             .filter(|s| {
@@ -49,11 +53,11 @@ fn registers<'a>(heads: &[(&'a Seen, &'a Registers)]) -> Registers {
             })
             .map(|s| (*s).clone())
             .collect();
-        // Honest devices never get here, but no value may simply vanish.
-        if kept.is_empty() {
-            kept.extend(sets.values().next_back().map(|s| (*s).clone()));
+        // Nothing is left of a field only if someone deleted the entry forever
+        // after seeing it, and the version that brought it back lacked it.
+        if !kept.is_empty() {
+            out.insert(f, kept);
         }
-        out.insert(f, kept);
     }
     out
 }
@@ -63,7 +67,7 @@ fn extras<'a>(maps: impl Iterator<Item = &'a BTreeMap<u64, Value>>) -> BTreeMap<
     for (k, v) in maps.flatten() {
         out.entry(*k)
             .and_modify(|old| {
-                if v > old {
+                if v != old && v.encode() > old.encode() {
                     *old = v.clone();
                 }
             })
@@ -158,11 +162,4 @@ pub fn merge(heads: &[&Entry]) -> Merged<Entry> {
         summary: join_summaries(&summaries),
         secrets,
     })
-}
-
-/// The highest change number any of these versions had seen, for
-/// [`Entry::change`].
-#[must_use]
-pub fn highest(heads: &[&Summary]) -> u64 {
-    heads.iter().map(|h| h.seen.highest()).max().unwrap_or(0)
 }

@@ -172,6 +172,14 @@ pub struct Set {
     pub value: Value,
 }
 
+impl Set {
+    /// Settles two sets that claim to be the same change, which only a broken
+    /// or hostile device makes. The higher `[time, value]`, encoded, wins.
+    pub(crate) fn rank(&self) -> Vec<u8> {
+        Value::Array(vec![Value::Uint(self.time), self.value.clone()]).encode()
+    }
+}
+
 /// A field's values, highest change first. More than one means devices set it
 /// apart and nobody has changed it since.
 pub type Register = Vec<Set>;
@@ -498,8 +506,11 @@ impl Secrets {
     }
 
     pub(crate) fn tidy(&mut self) {
-        self.history
-            .sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| b.cmp(a)));
+        self.history.sort_by(|a, b| {
+            order(a)
+                .cmp(&order(b))
+                .then_with(|| b.set.rank().cmp(&a.set.rank()))
+        });
         self.history.dedup_by(|b, a| order(a) == order(b));
         let (mut f, mut n) = (0, 0usize);
         self.history.retain(|p| {
@@ -533,15 +544,18 @@ pub struct Change {
 }
 
 impl Entry {
-    /// Start a revision that replaces everything in `self`, which is either a
-    /// new entry or the result of [`crate::merge::merge`]. `highest` is the
-    /// highest change number in any version this one replaces.
+    /// Start a revision that replaces `heads`, whose merged result is `self`.
+    /// For a new entry there are none.
     ///
     /// # Errors
     /// [`Error::Structure`] if change numbers have run out.
-    pub fn change(mut self, by: Change, highest: u64) -> Result<Editor> {
-        let number = highest
-            .max(self.summary.seen.highest())
+    pub fn change(mut self, by: Change, heads: &[&Summary]) -> Result<Editor> {
+        let purges = || heads.iter().filter(|h| h.purged.is_some());
+        purges().for_each(|h| self.summary.seen.absorb(&h.seen));
+        let number = self
+            .summary
+            .seen
+            .highest()
             .checked_add(1)
             .filter(|n| *n <= MAX_NUMBER)
             .ok_or(Error::Structure)?;
@@ -549,6 +563,37 @@ impl Entry {
             number,
             device: by.device,
         };
+        // Earlier values keep the change that first set them.
+        let before = self
+            .secrets
+            .fields
+            .iter()
+            .filter(|(f, _)| field::asks(**f))
+            .map(|(f, r)| (*f, r.clone()))
+            .collect();
+        // This brings back an entry that someone deleted forever. Having seen
+        // that, we now claim to have seen changes that we don't hold, so every
+        // field is set again by this change. A choice not yet made is settled
+        // for the higher change, and the other goes to history below.
+        if purges().next().is_some() {
+            let Self { summary, secrets } = &mut self;
+            for (f, r) in summary.fields.iter_mut().chain(&mut secrets.fields) {
+                let shown = r.first().map(|s| s.value.clone());
+                for lost in r.drain(1.min(r.len())..) {
+                    let own = matches!(
+                        *f,
+                        field::DELETED | field::CHANGED | field::PASSWORD_CHANGED
+                    );
+                    if !own && Some(&lost.value) != shown.as_ref() {
+                        secrets.history.push(Past {
+                            field: *f,
+                            set: lost,
+                        });
+                    }
+                }
+                r.iter_mut().for_each(|s| s.dot = dot);
+            }
+        }
         self.summary.seen.0.insert(by.device, number);
         // The edit that brought an entry back settles the delete.
         if self.summary.came_back()
@@ -581,6 +626,7 @@ impl Entry {
             }
         }
         Ok(Editor {
+            before,
             entry: self,
             dot,
             time: by.time,
@@ -601,6 +647,8 @@ impl Entry {
 #[derive(Debug)]
 pub struct Editor {
     entry: Entry,
+    /// The fields that keep every earlier value, as they were at the start.
+    before: Registers,
     dot: Dot,
     time: u64,
     changed: bool,
@@ -611,6 +659,11 @@ impl Editor {
     #[must_use]
     pub fn entry(&self) -> &Entry {
         &self.entry
+    }
+
+    /// Record what follows as made at another time, for undoing.
+    pub fn at(&mut self, time: u64) {
+        self.time = time;
     }
 
     /// Set a field, or clear it with [`Value::Null`]. Setting a field to what
@@ -636,15 +689,6 @@ impl Editor {
             time: self.time,
             value,
         };
-        // Passwords and the like always go to history; other fields only when
-        // two devices disagreed, which `change` has already dealt with.
-        if field::asks(f) {
-            for s in old {
-                if s.value != set.value {
-                    self.entry.secrets.remember(f, s);
-                }
-            }
-        }
         if f == field::PASSWORD {
             let mark = Set {
                 value: Value::Bool(true),
@@ -737,6 +781,23 @@ impl Editor {
     }
 
     fn finish(mut self, edited: bool) -> Result<Entry> {
+        // Compare with the start, not step by step, so a value typed over or
+        // picked and then replaced within this change is handled right. Other
+        // fields' losers went to history in `change`.
+        for (f, sets) in std::mem::take(&mut self.before) {
+            let now = self
+                .entry
+                .secrets
+                .fields
+                .get(&f)
+                .cloned()
+                .unwrap_or_default();
+            for old in sets {
+                if now.iter().all(|s| s.value != old.value) {
+                    self.entry.secrets.remember(f, old);
+                }
+            }
+        }
         if edited {
             // Editing an entry in Recently deleted brings it back.
             if self.entry.summary.is_deleted() {

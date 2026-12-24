@@ -112,3 +112,26 @@ open to change until the first release.
   values, and only ones that lost to another device's change.
 - **Argon2id and HMAC-SHA-512** sit in `core/crypto-use` as thin wrappers until
   OpenVault's crate has them (addition 5).
+
+## Measurements
+
+On iep-agent3 (8 cores, Debian 13, release build), with invented data in memory
+rather than on disk: `cargo run --release -p vault-store --example measure`.
+
+| What | Result |
+| --- | --- |
+| 5,000 entries, one revision each | 24 MB file |
+| 5,000 entries, ten revisions each | 239 MB file with old contents; 186 MB saved copy with every header and only current contents |
+| Unlock with those 50,000 revisions, after Argon2id | 0.09 s (goal: under 1 s) |
+| List, sort and search 5,000 entries | 3 ms (goal: under 50 ms) |
+| Check all 50,000 signatures | 6.4 s |
+
+The spec estimated 170 MB of headers. The real figure is about 180 MB, and 3,373
+bytes of each revision are its paired signature.
+
+**Can old headers be condensed?** Yes, and the format already allows for it, since
+no hash covers a signature. *Recommended, waiting for the owner:* an owner's device
+signs the log number and log hash from time to time, and signatures below that
+point may then be left out. The same vault would need about 21 MB. The cost is that
+a new device trusts that one signature for older history, where today it checks
+each author's own. Nothing is built, and nothing needs it before M3.

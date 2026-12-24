@@ -1,0 +1,67 @@
+{
+  "entries": [
+    {
+      "deleted": false,
+      "earlier_passwords": [],
+      "fields": {
+        "1": "Café über WLAN",
+        "2": 2,
+        "20": "pa$$wörd ☕",
+        "23": "WPA",
+        "6": "café-guest"
+      },
+      "id": "8134b607bbd4ab662869092b9d95492c"
+    },
+    {
+      "deleted": false,
+      "earlier_passwords": [],
+      "fields": {
+        "1": "Long note",
+        "2": 4,
+        "29": "A line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\nA line of an invented note.\n"
+      },
+      "id": "814ef15349bd0c02939e1c5fda940946"
+    },
+    {
+      "deleted": false,
+      "earlier_passwords": [
+        "Velvet-Summit-Raven-83"
+      ],
+      "fields": {
+        "1": "Mail",
+        "2": 1,
+        "20": "Copper-Harbor-Willow-41",
+        "3": "Home",
+        "4": "sam@example.test",
+        "5": [
+          "mail.example.test",
+          "example.test"
+        ]
+      },
+      "id": "e8665d340429fe24fc9ffa540bcf1acb"
+    },
+    {
+      "deleted": false,
+      "earlier_passwords": [],
+      "fields": {
+        "1": "Test card",
+        "2": 3,
+        "25": "4111111111111111",
+        "26": "2031-05",
+        "27": "123"
+      },
+      "id": "fbe97c3b4e4cd125f2714961d934e9ae"
+    },
+    {
+      "deleted": true,
+      "earlier_passwords": [],
+      "fields": {
+        "1": "In recently deleted",
+        "2": 1
+      },
+      "id": "5d869ebf07e3a8350fdf038e524f3a06"
+    }
+  ],
+  "passphrase": "an invented passphrase, ünïcode too",
+  "recovery_code": "6GDK-25VQ-60G7-J8FK-CD4N-VFFX-DQ45-GCCZ"
+}

@@ -1,0 +1,335 @@
+//! Making people, devices and vaults, and opening the keys sealed to them.
+//! See `format/FORMAT.md`, sections 6 and 7.
+
+use crate::{Error, Result};
+use std::collections::BTreeMap;
+use vault_crypto::keys::{DeviceKeys, KemSecret, seal_to};
+use vault_crypto::{
+    DualSigningKey, Key32, LockedBuf, derive, key_check, locked, open_unlocked, rng, seal,
+};
+use vault_model::{DeviceId, UserId, VaultId};
+use vault_verify::people::{self, USER_LABEL};
+use vault_verify::vault::{self, KEY_CHECK_LABEL, KeyWrap, VAULT_LABEL};
+use vault_verify::{
+    Device, DeviceType, Fault, Item, NO_HASH, Role, StatementType, UserLog, UserStatement,
+    VaultLog, VaultStatement,
+};
+
+/// A signed statement: its bytes and its signature.
+pub type Signed = (Vec<u8>, Vec<u8>);
+
+fn name_key(user_key: &KemSecret) -> Result<LockedBuf> {
+    Ok(derive(
+        user_key.expose_seed(),
+        "vault/device-name/v1",
+        &[],
+        32,
+    )?)
+}
+
+/// The public half of a device, with its name sealed under the user key.
+///
+/// # Errors
+/// If cryptography fails.
+pub fn describe(
+    keys: &DeviceKeys,
+    kind: DeviceType,
+    name: &str,
+    user_key: &KemSecret,
+) -> Result<Device> {
+    let signing = keys.sign.public().encode();
+    let opening = keys.kem.public()?;
+    let id = Device::id_for(&signing, &opening);
+    let name: String = name.chars().take(80).collect();
+    let name = seal(name_key(user_key)?.as_slice(), &id.0, name.as_bytes())?;
+    Ok(Device {
+        id,
+        signing,
+        opening,
+        kind,
+        name,
+    })
+}
+
+/// The ID a device's keys give it.
+///
+/// # Errors
+/// If the keys are unusable.
+pub fn device_id(keys: &DeviceKeys) -> Result<DeviceId> {
+    Ok(Device::id_for(
+        &keys.sign.public().encode(),
+        &keys.kem.public()?,
+    ))
+}
+
+/// A device's name, for people who hold the user key.
+///
+/// # Errors
+/// If the name was sealed under another key.
+pub fn device_name(device: &Device, user_key: &KemSecret) -> Result<String> {
+    let plain = open_unlocked(name_key(user_key)?.as_slice(), &device.id.0, &device.name)?;
+    Ok(String::from_utf8_lossy(&plain).into_owned())
+}
+
+fn sign_statement(s: &UserStatement, signer: &DualSigningKey) -> Result<Signed> {
+    let bytes = s.encode();
+    let signature = signer.sign(USER_LABEL, &bytes)?.encode();
+    Ok((bytes, signature))
+}
+
+fn wrap_user_key(
+    nonce: &[u8; 16],
+    number: u64,
+    device: &Device,
+    user_key: &KemSecret,
+) -> Result<Vec<u8>> {
+    let context = people::wrap_context(nonce, number, device.id);
+    Ok(seal_to(&device.opening, &context, user_key.expose_seed())?)
+}
+
+/// Create a person with one device.
+///
+/// # Errors
+/// If cryptography fails.
+pub fn create_user(keys: &DeviceKeys, device_name: &str) -> Result<(Signed, UserLog, KemSecret)> {
+    let user_key = KemSecret::generate()?;
+    let nonce = rng::array();
+    let device = describe(keys, DeviceType::App, device_name, &user_key)?;
+    let wrap = wrap_user_key(&nonce, 1, &device, &user_key)?;
+    let s = UserStatement {
+        number: 1,
+        previous: NO_HASH,
+        author: device.id,
+        nonce,
+        wraps: BTreeMap::from([(device.id, wrap)]),
+        added: vec![device],
+        removed: Vec::new(),
+        key_number: 1,
+        key_public: user_key.public()?,
+    };
+    let signed = sign_statement(&s, &keys.sign)?;
+    let log = UserLog::start(&signed.0, &signed.1)?;
+    Ok((signed, log, user_key))
+}
+
+/// Add a device, or a recovery code, to a person.
+///
+/// # Errors
+/// If cryptography fails, or `signer` isn't one of the person's devices.
+pub fn add_device(
+    log: &UserLog,
+    signer: &DeviceKeys,
+    user_key: &KemSecret,
+    device: Device,
+) -> Result<(Signed, UserLog)> {
+    let wrap = wrap_user_key(&log.nonce, log.key_number, &device, user_key)?;
+    let s = UserStatement {
+        number: log.count.saturating_add(1),
+        previous: log.last,
+        author: device_id(signer)?,
+        nonce: log.nonce,
+        wraps: BTreeMap::from([(device.id, wrap)]),
+        added: vec![device],
+        removed: Vec::new(),
+        key_number: log.key_number,
+        key_public: log.key_public.clone(),
+    };
+    let signed = sign_statement(&s, &signer.sign)?;
+    let after = log.after(&signed.0, &signed.1)?;
+    Ok((signed, after))
+}
+
+/// Remove devices, which makes a new user key. The caller then gives that
+/// person's vaults new keys too.
+///
+/// # Errors
+/// If cryptography fails, or `signer` isn't one of the person's devices.
+pub fn remove_devices(
+    log: &UserLog,
+    signer: &DeviceKeys,
+    remove: &[DeviceId],
+) -> Result<(Signed, UserLog, KemSecret)> {
+    let user_key = KemSecret::generate()?;
+    let number = log.key_number.saturating_add(1);
+    let mut removed = remove.to_vec();
+    removed.sort_unstable();
+    removed.dedup();
+    let mut wraps = BTreeMap::new();
+    for (id, d) in log.devices.iter().filter(|(id, _)| !removed.contains(id)) {
+        wraps.insert(*id, wrap_user_key(&log.nonce, number, d, &user_key)?);
+    }
+    let s = UserStatement {
+        number: log.count.saturating_add(1),
+        previous: log.last,
+        author: device_id(signer)?,
+        nonce: log.nonce,
+        added: Vec::new(),
+        removed,
+        key_number: number,
+        key_public: user_key.public()?,
+        wraps,
+    };
+    let signed = sign_statement(&s, &signer.sign)?;
+    let after = log.after(&signed.0, &signed.1)?;
+    Ok((signed, after, user_key))
+}
+
+/// Open the user key with a device's keys, or the recovery code's.
+///
+/// # Errors
+/// [`Error::WrongKey`] if these keys aren't on the person's list.
+pub fn open_user_key(log: &UserLog, keys: &DeviceKeys) -> Result<KemSecret> {
+    let id = device_id(keys)?;
+    let wrap = log.wraps.get(&id).ok_or(Error::WrongKey)?;
+    let context = people::wrap_context(&log.nonce, log.key_number, id);
+    let user_key = KemSecret::from_seed(keys.kem.open(&context, wrap)?.as_slice())?;
+    // The statement's author may have sealed something other than it claims.
+    if user_key.public()? == log.key_public {
+        Ok(user_key)
+    } else {
+        Err(Fault::Forged.into())
+    }
+}
+
+/// Every key a vault has had, the first at index 0.
+#[derive(Debug, Default)]
+pub struct VaultKeys(Vec<Key32>);
+
+impl VaultKeys {
+    /// The key with this number, counted from 1.
+    #[must_use]
+    pub fn get(&self, number: u64) -> Option<&[u8]> {
+        let i = usize::try_from(number.checked_sub(1)?).ok()?;
+        self.0.get(i).map(Key32::expose)
+    }
+
+    fn joined(&self) -> Result<LockedBuf> {
+        let mut out = locked(self.0.len().saturating_mul(32))?;
+        for (dst, k) in out
+            .as_mut_slice()
+            .as_chunks_mut::<32>()
+            .0
+            .iter_mut()
+            .zip(&self.0)
+        {
+            dst.copy_from_slice(k.expose());
+        }
+        Ok(out)
+    }
+
+    /// Add a new key.
+    ///
+    /// # Errors
+    /// If locked memory runs out.
+    pub fn grow(&mut self) -> Result<()> {
+        self.0.push(Key32::generate()?);
+        Ok(())
+    }
+}
+
+fn wrap_vault_keys(
+    vault: VaultId,
+    number: u64,
+    keys: &VaultKeys,
+    user: &UserLog,
+) -> Result<KeyWrap> {
+    let context = vault::wrap_context(vault, number, user.id);
+    Ok(KeyWrap {
+        user_key_number: user.key_number,
+        sealed: seal_to(&user.key_public, &context, keys.joined()?.as_slice())?,
+    })
+}
+
+/// Create a vault with one owner.
+///
+/// # Errors
+/// If cryptography fails.
+pub fn create_vault(owner: &UserLog, signer: &DeviceKeys) -> Result<(Item, VaultId, VaultKeys)> {
+    let mut keys = VaultKeys::default();
+    keys.grow()?;
+    let check = key_check(keys.get(1).ok_or(Error::NotFound)?, KEY_CHECK_LABEL)?;
+    let nonce = rng::array();
+    let author = device_id(signer)?;
+    let id = vault::vault_id(&nonce, author, &check);
+    let s = VaultStatement {
+        kind: StatementType::Create,
+        vault: id,
+        previous: NO_HASH,
+        author,
+        key_number: 1,
+        key_check: check,
+        members: BTreeMap::from([(owner.id, Role::Owner)]),
+        keys: BTreeMap::from([(owner.id, wrap_vault_keys(id, 1, &keys, owner)?)]),
+        nonce: Some(nonce),
+        restored: None,
+    };
+    Ok((sign_vault_statement(&s, signer)?, id, keys))
+}
+
+/// Give a vault a new key, sealed to everyone in it.
+///
+/// # Errors
+/// If cryptography fails, or a member's devices aren't known.
+pub fn new_vault_key(
+    log: &VaultLog,
+    keys: &mut VaultKeys,
+    people: &vault::People,
+    signer: &DeviceKeys,
+) -> Result<Item> {
+    keys.grow()?;
+    let number = log.key_number.saturating_add(1);
+    let check = key_check(keys.get(number).ok_or(Error::NotFound)?, KEY_CHECK_LABEL)?;
+    let mut wraps = BTreeMap::new();
+    for user in log.members.keys() {
+        let person = people.get(user).ok_or(Error::NotFound)?;
+        wraps.insert(*user, wrap_vault_keys(log.id, number, keys, person)?);
+    }
+    let s = VaultStatement {
+        kind: StatementType::Change,
+        vault: log.id,
+        previous: log.last_statement,
+        author: device_id(signer)?,
+        key_number: number,
+        key_check: check,
+        members: log.members.clone(),
+        keys: wraps,
+        nonce: None,
+        restored: None,
+    };
+    sign_vault_statement(&s, signer)
+}
+
+fn sign_vault_statement(s: &VaultStatement, signer: &DeviceKeys) -> Result<Item> {
+    let statement = s.encode();
+    let signature = signer.sign.sign(VAULT_LABEL, &statement)?.encode();
+    Ok(Item::Statement {
+        statement,
+        signature,
+    })
+}
+
+/// Open the vault keys sealed to a person.
+///
+/// # Errors
+/// [`Error::NotFound`] if they aren't a member, or [`Error::Damaged`].
+pub fn open_vault_keys(log: &VaultLog, user: UserId, user_key: &KemSecret) -> Result<VaultKeys> {
+    let (number, wrap) = log.keys.get(&user).ok_or(Error::NotFound)?;
+    let context = vault::wrap_context(log.id, *number, user);
+    let plain = user_key.open(&context, &wrap.sealed)?;
+    if plain.len() as u64 != number.saturating_mul(32) {
+        return Err(Fault::Malformed.into());
+    }
+    let keys = plain
+        .as_slice()
+        .as_chunks::<32>()
+        .0
+        .iter()
+        .map(|k| Key32::from_slice(k))
+        .collect::<vault_crypto::Result<Vec<_>>>()
+        .map(VaultKeys)?;
+    let newest = keys.get(*number).ok_or(Fault::Malformed)?;
+    if *number == log.key_number && key_check(newest, KEY_CHECK_LABEL)? != log.key_check {
+        return Err(Fault::Forged.into());
+    }
+    Ok(keys)
+}

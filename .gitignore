@@ -3,3 +3,4 @@
 obj/
 *.app/
 __pycache__/
+*.vault

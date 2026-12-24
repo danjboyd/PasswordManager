@@ -99,10 +99,11 @@ directly or through others. To merge the heads:
    is gone.
 2. *Each field.* Take every value in any head. Drop a value if some head's Seen
    covers its change but that head doesn't hold it, because that device saw it
-   and replaced it. If nothing is left, which honest devices never cause, keep the
-   highest. If one change claims two values, keep the one that sorts highest.
-3. *Seen.* The highest number for each device. Seen from the heads set aside in
-   step 1 is **not** included, or it would hide edits that the purge had seen.
+   and replaced it. A field with nothing left is gone: that happens only after
+   step 1's edit, below. If one change claims two values, keep the one whose
+   encoded `[time, value]` sorts highest.
+3. *Seen.* The highest number for each device, leaving out the heads set aside in
+   step 1.
 4. *Earlier values.* All of them, once each. Keep the 20 highest changes for
    fields 20, 21 and 25, and 5 for each other field.
 
@@ -113,6 +114,11 @@ Changed value is covered by the Seen list inside some Deleted value.
 A device shows a merged result but doesn't write it. The next edit does: it names
 every head as a parent. When it's written, a field that doesn't ask keeps its
 highest value and moves the others to earlier values.
+
+If heads were set aside in step 1, the edit brings the entry back, and its author
+has now seen changes it doesn't hold. So it adds those heads' Seen to its own and
+sets **every** field again under its own change, keeping each value and time. An
+open choice then takes the highest value and the other goes to earlier values.
 
 When a field that asks is changed, its old values go to earlier values. If an
 entry outgrows its limit, the oldest earlier values go first, passwords last.
