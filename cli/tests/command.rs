@@ -10,6 +10,8 @@
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use vault_model::Value;
+use vault_store::session::sync::Wire;
 
 const PASS: &str = "invented passphrase";
 
@@ -577,4 +579,45 @@ exec curl -s --noproxy '*' "$back&code=0000-0000-0000-0000-0000"
     assert!(!ok && said.contains("Leave out the address"), "{said}");
     let (ok, said) = go(&[], "yes");
     assert!(ok && said.contains("Signed in."), "{said}");
+}
+
+#[test]
+fn sending_a_password_to_another_computer() {
+    let Some(server) = Serving::start(4000) else {
+        return;
+    };
+    let v = Vault::new();
+    v.unlocked(&["add", "Example Bank", "--username", "ada"], "");
+    v.unlocked(&["join"], &format!("{}\n", server.invite()));
+    let mut w = vault_sync::Https::new(&server.at, &[]).unwrap();
+    let mut ask = |path: &str, value: Value| {
+        let body = Value::Map([(1, value)].into());
+        let r = w.send("POST", path, None, Some(&body)).unwrap();
+        assert_eq!(r.status, 200);
+        let m = Value::decode(&vault_model::Blob::from(r.body)).unwrap();
+        vault_model::cbor::Fields::from_value(m).unwrap()
+    };
+    let page = vault_send::Page::new().unwrap();
+    let mut m = ask("/v1/sends", Value::bytes(page.key()));
+    let code = page.code(&server.at, m.array(1).unwrap());
+    let text = code.text();
+    let (ok, said) = v.try_it(&["send", "bank", &text], &format!("{PASS}\nn\n"));
+    assert!(
+        !ok && said.contains(&code.words()) && said.contains("nothing was sent"),
+        "{said}"
+    );
+    let said = v.unlocked(&["send", "bank", &text, "--yes"], "");
+    assert!(said.contains("Sent."), "{said}");
+    let id: String = code.id.iter().map(|b| format!("{b:02x}")).collect();
+    let sealed = ask(&format!("/v1/sends/{id}"), m.take(2).unwrap())
+        .bytes(1)
+        .unwrap();
+    let shown = page.open(&code, &sealed).unwrap();
+    assert_eq!(shown.username(), "ada");
+    let kept = v.unlocked(&["get", "bank", "--show"], "");
+    assert_eq!(shown.password(), kept.trim());
+    let (ok, said) = v.try_it(&["send", "bank", &text, "--yes"], &format!("{PASS}\n"));
+    assert!(!ok && said.contains("Load the page again"), "{said}");
+    let (ok, said) = v.try_it(&["send", "bank", "hello", "--yes"], &format!("{PASS}\n"));
+    assert!(!ok && said.contains("isn't a code"), "{said}");
 }

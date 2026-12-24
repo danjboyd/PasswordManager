@@ -75,7 +75,7 @@ struct Page {
     items: Vec<(Hash, Item)>,
 }
 
-fn bad() -> Error {
+pub(super) fn bad() -> Error {
     Error::BadServer(Fault::Malformed)
 }
 
@@ -705,7 +705,7 @@ impl Session {
     }
 
     /// Prove to the server which device this is, for 15 minutes.
-    fn sign_in(&mut self, wire: &mut dyn Wire) -> Result<[u8; 32]> {
+    pub(super) fn sign_in(&mut self, wire: &mut dyn Wire) -> Result<[u8; 32]> {
         if let Some(t) = &self.token {
             return Ok(*t.0);
         }

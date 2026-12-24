@@ -1,6 +1,7 @@
 //! An open vault file: listing, reading, changing, undoing and checking.
 
 pub mod relay;
+pub mod send;
 pub mod shared;
 pub mod sync;
 

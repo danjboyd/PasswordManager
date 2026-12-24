@@ -169,15 +169,40 @@ Notices aren't kept. A device syncs once after connecting, and tries again if it
 nothing for 40 seconds. One person can have 32 of these connections. The token is checked on connecting. After that, the server
 looks every 15 seconds whether the device still belongs, and hangs up if not.
 
-## 6. Limits
+## 6. Send to computer
+
+Shows one password in a browser on a computer that isn't the person's. The page there
+isn't a device and can't sign in.
+
+1. The page makes a one-time X-Wing key and sends `POST /sends` with `1` the public key. It
+   gets `1` an ID of 16 bytes and `2` a secret of 32.
+2. It shows a link whose part after `#` is `address/ID.HASH`: the server's address without
+   `https://`, the ID, and `H("vault/send-key/v1" || key)`, both in hexadecimal. It also
+   shows two words: with the hash's bytes as numbers, word `(b0·256 + b1) mod 2048` of
+   `core/store/src/words.txt`, counted from 0, and `(b2·256 + b3) mod 90 + 10`.
+3. The person's device refuses a link from any server but its own. It fetches the key with
+   `GET /sends/{ID}`, checks its hash, shows the words and asks.
+4. It sends `PUT /sends/{ID}` with `1` the username and password, sealed to that key as in
+   FORMAT.md, with the context `"vault/send/v1" || ID || HASH`. The plaintext is the
+   username's length in two bytes, big-endian, the username, the password, and padding as
+   for entries. The two together are at most 2,048 bytes.
+5. The page asks with `POST /sends/{ID}` and `1` its secret. It gets an empty map while
+   nothing is there, and then `1` the sealed message, which the server deletes.
+
+Only people with a device on the server can do steps 3 and 4. A send takes one message and
+ends 2 minutes after step 1. After that, or with a wrong secret, everything is `not-found`.
+The server could replace the page itself and read what's sent through it, but nothing else.
+
+## 7. Limits
 
 A request may hold at most 20,000 CBOR values, and a device reads at most 4,000,000 in
-one reply. Asking to join, sign in or use a work account is limited by address, taking an IPv6 /64 as one.
+one reply. Asking to join, sign in or use a work account, and opening a page that waits for a password, are limited by address, taking an IPv6 /64 as one.
 So the TLS proxy must set `X-Forwarded-For`.
 
-## 7. What the server keeps
+## 8. What the server keeps
 
 - Invitations, challenges and tokens only as hashes.
+- A sealed password on its way to a page, for 2 minutes at most.
 - For rate limits, a hash of the address, the kind of request and the time slot, until
   that slot ends.
 - For the administrator: who joined and whose devices changed, by ID, and any name

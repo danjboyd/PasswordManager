@@ -1,9 +1,9 @@
 //! The commands that use a server.
 
-use crate::{Args, Failure, Outcome, ask, computer_name, new_passphrase, vault_file};
+use crate::{Args, Failure, Outcome, ask, computer_name, new_passphrase, pick, plain, vault_file};
 use std::time::{Duration, Instant};
 use vault_crypto::passphrase::Cost;
-use vault_model::DeviceId;
+use vault_model::{DeviceId, field};
 use vault_store::pairing::Pairing;
 use vault_store::session::sync::{Synced, Wire};
 use vault_store::{Error, Session};
@@ -240,6 +240,38 @@ pub fn allow(s: &mut Session, yes: bool) -> Outcome {
     s.accept(&mut w, &asking)?;
     s.sync(&mut w)?;
     println!("“{}” is in.", asking.name);
+    Ok(())
+}
+
+/// Show one password on a computer that isn't this person's.
+pub fn send(s: &mut Session, yes: bool, words: &[String]) -> Outcome {
+    let id = pick(&s.list(), words)?;
+    let code = words
+        .get(1)
+        .ok_or("give the code from the other computer too. It's on your server's own page there")?;
+    let code = vault_send::Code::read(code)?;
+    let mut w = need(s)?;
+    let to = s.look_at_send(&mut w, &code).map_err(|e| match e {
+        Error::Refused(c) if c == "not-found" => {
+            "that code has been used or is over two minutes old. Load the page again".into()
+        }
+        e => Failure::from(e),
+    })?;
+    let name = s.summary(id)?.text(field::TITLE);
+    eprintln!("The other computer should show: {}", to.words());
+    eprintln!(
+        "It will show the username and password of “{}”.",
+        plain(name)
+    );
+    eprintln!("If you can't see that computer yourself, stop: someone may have sent you the code.");
+    if !yes && !ask::yes("Send it?")? {
+        return Err("nothing was sent".into());
+    }
+    s.send_to(&mut w, &to, id).map_err(|e| match e {
+        Error::NotFound => "that entry has no password".into(),
+        e => Failure::from(e),
+    })?;
+    println!("Sent. That computer has seen it, so change the password when you can.");
     Ok(())
 }
 

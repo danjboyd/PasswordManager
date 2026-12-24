@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 vault-crypto.workspace = true
 vault-model.workspace = true
+vault-send.workspace = true
 vault-verify.workspace = true
 zeroize.workspace = true
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }

@@ -27,6 +27,10 @@ static const Route routes[] = {
   { "POST", "/v1/pairings/:id", "offer", 16384 },
   { "GET", "/v1/pairings/:id", "pairing", 0 },
   { "PUT", "/v1/pairings/:id", "answer", 16384 },
+  { "POST", "/v1/sends", "startSend", 2048 },
+  { "GET", "/v1/sends/:id", "sendKey", 0 },
+  { "PUT", "/v1/sends/:id", "fillSend", 8192 },
+  { "POST", "/v1/sends/:id", "collectSend", 256 },
 };
 
 @implementation VSController
@@ -397,6 +401,56 @@ static NSString *const cookie = @"__Host-vault-sign-in";
   NSDictionary *m = pairing == nil ? nil : [self body];
   VSRefusal *no = _no;
   BOOL ok = m != nil && [store answer: m pairing: pairing refusal: &no];
+
+  _no = no;
+  return [self reply: ok ? @{} : nil];
+}
+
+/* The page isn't anyone's device, so it needs no session. Whoever sends does. */
+
+- (id) startSend: (ALNContext *)ctx
+{
+  (void)ctx;
+  NSDictionary *m = [self allow: @"send" most: 30] ? [self body] : nil;
+  VSRefusal *no = _no;
+  NSDictionary *made = m == nil ? nil : [store startSend: m refusal: &no];
+
+  _no = no;
+  return [self reply: made];
+}
+
+- (id) collectSend: (ALNContext *)ctx
+{
+  (void)ctx;
+  NSData *send = [self allow: @"collect" most: 1200] ? [self idOfLength: 16] : nil;
+  NSDictionary *m = send == nil ? nil : [self body];
+  VSRefusal *no = _no;
+  NSDictionary *sent = m == nil ? nil : [store collectSend: send with: m refusal: &no];
+
+  _no = no;
+  return [self reply: sent];
+}
+
+- (id) sendKey: (ALNContext *)ctx
+{
+  (void)ctx;
+  VSCaller *who = [self caller];
+  NSData *send = who == nil ? nil : [self idOfLength: 16];
+  VSRefusal *no = _no;
+  NSDictionary *m = send == nil ? nil : [store keyOfSend: send refusal: &no];
+
+  _no = no;
+  return [self reply: m];
+}
+
+- (id) fillSend: (ALNContext *)ctx
+{
+  (void)ctx;
+  VSCaller *who = [self caller];
+  NSData *send = who == nil ? nil : [self idOfLength: 16];
+  NSDictionary *m = send == nil ? nil : [self body];
+  VSRefusal *no = _no;
+  BOOL ok = m != nil && [store fillSend: send with: m refusal: &no];
 
   _no = no;
   return [self reply: ok ? @{} : nil];

@@ -17,6 +17,7 @@ use support::provider::{CLIENT, Provider, Says};
 use vault_crypto::passphrase::Cost;
 use vault_model::entry::Editor;
 use vault_model::{EntryId, Kind, Value, field};
+use vault_send::{Code, Page};
 use vault_store::pairing::Pairing;
 use vault_store::seal::secret_text;
 use vault_store::session::sync::Wire;
@@ -1390,4 +1391,119 @@ fn people_join_with_a_work_account_and_sign_in_again_each_month() {
     ] {
         assert!(!log.contains(word), "the log has {word}: {log}");
     }
+}
+
+/// What the page in the browser does, until there is one.
+struct Browser {
+    page: Page,
+    code: Code,
+    secret: Value,
+}
+
+impl Browser {
+    fn open(w: &mut Https, at: &str) -> vault_store::Result<Self> {
+        let page = Page::new().unwrap();
+        let m = ask(w, "POST", "/v1/sends", &[(1, Value::bytes(page.key()))])?;
+        let id = m[&1].as_bytes().unwrap().try_into().unwrap();
+        Ok(Self {
+            code: page.code(at, id),
+            secret: m[&2].clone(),
+            page,
+        })
+    }
+    fn path(&self) -> String {
+        let id: String = self.code.id.iter().map(|b| format!("{b:02x}")).collect();
+        format!("/v1/sends/{id}")
+    }
+    /// What has arrived, if anything has.
+    fn look(&self, w: &mut Https) -> vault_store::Result<Option<Vec<u8>>> {
+        let m = ask(w, "POST", &self.path(), &[(1, self.secret.clone())])?;
+        Ok(m.get(&1).map(|v| v.as_bytes().unwrap().to_vec()))
+    }
+}
+
+fn ask(
+    w: &mut Https,
+    method: &str,
+    path: &str,
+    body: &[(u64, Value)],
+) -> vault_store::Result<std::collections::BTreeMap<u64, Value>> {
+    let body = Value::Map(body.iter().cloned().collect());
+    let r = w.send(method, path, None, Some(&body))?;
+    let Value::Map(m) = Value::decode(&vault_model::Blob::from(r.body)).unwrap() else {
+        panic!("not a map");
+    };
+    if r.status == 200 {
+        return Ok(m);
+    }
+    Err(Error::Refused(m[&1].as_text().unwrap().to_owned()))
+}
+
+#[test]
+fn one_password_reaches_a_page_and_then_its_gone() {
+    let Some(s) = Server::start() else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = s.first(&dir.path().join("a"));
+    let id = add(&mut a, "Invented Bank");
+    let at = s.proxy.address.clone();
+    let (mut w, mut page) = (s.line(), s.line());
+
+    let b = Browser::open(&mut page, &at).unwrap();
+    assert!(b.look(&mut page).unwrap().is_none());
+    let code = Code::read(&format!("https://app.example/send#{}", b.code.text())).unwrap();
+    let to = a.look_at_send(&mut w, &code).unwrap();
+    assert_eq!(to.words(), b.code.words());
+    a.send_to(&mut w, &to, id).unwrap();
+    // One password for one page, and nobody else's page.
+    refused(a.look_at_send(&mut w, &code), "not-found");
+    refused(a.send_to(&mut w, &to, id), "not-found");
+    let zeros = Value::bytes(&[0; 32]);
+    refused(
+        ask(&mut page, "POST", &b.path(), &[(1, zeros)]),
+        "not-found",
+    );
+    // What the server holds meanwhile is sealed.
+    let held = s.sql("SELECT encode(sealed, 'escape') FROM sends");
+    assert!(
+        !held.trim().is_empty() && !held.contains("invented"),
+        "{held}"
+    );
+    let sealed = b.look(&mut page).unwrap().unwrap();
+    refused(b.look(&mut page), "not-found");
+    assert_eq!(s.sql("SELECT count(*) FROM sends").trim(), "0");
+    let want = a.entry(id).unwrap();
+    let want = want
+        .secrets
+        .get(field::PASSWORD)
+        .unwrap()
+        .as_text()
+        .unwrap();
+    let shown = b.page.open(&b.code, &sealed).unwrap();
+    assert_eq!(shown.password(), want);
+
+    // A server that puts its own key in the page's place gets nothing.
+    let b = Browser::open(&mut page, &at).unwrap();
+    let own = Page::new().unwrap();
+    let hex: String = own.key().iter().map(|b| format!("{b:02x}")).collect();
+    s.sql(&format!("UPDATE sends SET key = '\\x{hex}'"));
+    refused(a.look_at_send(&mut w, &b.code), "send-key");
+    // Nor does a server this vault doesn't use.
+    let elsewhere = b.page.code("https://other.example", b.code.id);
+    refused(a.look_at_send(&mut w, &elsewhere), "send-elsewhere");
+
+    // Two minutes, and no longer.
+    let b = Browser::open(&mut page, &at).unwrap();
+    let to = a.look_at_send(&mut w, &b.code).unwrap();
+    s.sql("UPDATE sends SET expires = now()");
+    refused(a.send_to(&mut w, &to, id), "not-found");
+    refused(b.look(&mut page), "not-found");
+
+    // Only people of this server can send, and pages can't be made without end.
+    refused(ask(&mut page, "GET", &b.path(), &[]), "auth");
+    refused(
+        ask(&mut page, "PUT", &b.path(), &[(1, Value::bytes(b"x"))]),
+        "auth",
+    );
+    let end = (0..40).find_map(|_| Browser::open(&mut page, &at).err());
+    refused(Err::<(), _>(end.unwrap()), "busy");
 }

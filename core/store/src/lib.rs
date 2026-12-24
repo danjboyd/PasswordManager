@@ -93,6 +93,15 @@ impl core::fmt::Display for Error {
             Self::Refused(code) if code == "sign-in-admission-denied" => {
                 f.write_str("the server doesn't accept that account")
             }
+            Self::Refused(code) if code == "send-elsewhere" => f.write_str(
+                "that code is from another server than this vault's, so nothing was sent",
+            ),
+            Self::Refused(code) if code == "send-key" => {
+                write!(f, "{}", vault_send::Error::WrongKey)
+            }
+            Self::Refused(code) if code == "send-choice" => {
+                f.write_str("two devices changed this password. Choose one first, then send it")
+            }
             Self::Refused(code) => write!(f, "the server refused: {code}"),
             Self::Restored(n) => write!(
                 f,

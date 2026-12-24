@@ -241,6 +241,18 @@ In the server and the command. The apps have no screens for it yet.
   `doctor` says so.
 - **Not tried:** Entra or any other real provider. The tests use a stand-in.
 
+## Send to computer (Dec 24, 2026)
+
+The server's relay, the sealing (`core/send`) and `vault send` are built and tested. **The
+page itself isn't**, so nobody can use this yet. In the tests, a program stands in for it.
+
+- **The page waits for OpenVault.** Its encryption must be the core's, compiled to
+  WebAssembly. OpenVault's crypto crate uses aws-lc-rs for HKDF and hashing, which
+  doesn't build for WebAssembly. A second provider there is agreed but not written.
+- **Collecting is a `POST` with the page's own secret,** where the spec had `DELETE`, so
+  that nobody who only photographs the code can take or spoil the message.
+- **The link's own domain isn't chosen.** The core reads only what follows `#`.
+
 ## Sharing (Dec 24, 2026)
 
 In the core, the server and the command. The apps have no screens for it yet: the spec

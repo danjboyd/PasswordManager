@@ -52,6 +52,8 @@ To use the same vault on several computers, through a server of your own:
   vault allow                  On a computer with the vault: type that code
   vault devices                List computers and recovery codes
   vault remove-device NAME     Shut one out. Change the passwords it knew
+  vault send NAME CODE         Show a password on a computer that isn't yours. The
+                               code is on that computer, on your server's own page
 
 To share with other people on that server:
   vault me                     Show your code. Others need it to share with you
@@ -690,6 +692,7 @@ fn run() -> Outcome {
         "pair" => server::pair(&a, rest),
         "allow" => server::allow(&mut unlock(&a)?, a.yes),
         "devices" => server::devices(&unlock(&a)?),
+        "send" => server::send(&mut unlock(&a)?, a.yes, rest),
         "me" => shared::me(&unlock(&a)?),
         "vaults" => shared::vaults(&unlock(&a)?),
         "new-vault" => shared::new(&mut unlock(&a)?, rest),

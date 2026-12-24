@@ -2180,6 +2180,7 @@ dependencies = [
  "vault-convert",
  "vault-crypto",
  "vault-model",
+ "vault-send",
  "vault-store",
  "vault-sync",
  "vault-verify",
@@ -2255,6 +2256,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vault-send"
+version = "0.0.1"
+dependencies = [
+ "vault-crypto",
+ "vault-model",
+ "zeroize",
+]
+
+[[package]]
 name = "vault-server-check"
 version = "0.0.1"
 dependencies = [
@@ -2272,6 +2282,7 @@ dependencies = [
  "tempfile",
  "vault-crypto",
  "vault-model",
+ "vault-send",
  "vault-verify",
  "zeroize",
 ]
@@ -2288,6 +2299,7 @@ dependencies = [
  "ureq",
  "vault-crypto",
  "vault-model",
+ "vault-send",
  "vault-store",
  "vault-verify",
  "zeroize",

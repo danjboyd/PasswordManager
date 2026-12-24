@@ -1,0 +1,17 @@
+[package]
+name = "vault-send"
+description = "Shows one password on a computer that is not yours: its one-time key, the code that names it, and the sealing."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vault-crypto.workspace = true
+vault-model.workspace = true
+zeroize.workspace = true

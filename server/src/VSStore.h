@@ -67,6 +67,13 @@
 - (NSDictionary *) pairing: (NSData *)pairing refusal: (VSRefusal **)no;
 - (BOOL) answer: (NSDictionary *)request pairing: (NSData *)pairing refusal: (VSRefusal **)no;
 
+/// Send to computer. A page gives its one-time key and gets 1 an ID and 2 a secret.
+- (NSDictionary *) startSend: (NSDictionary *)request refusal: (VSRefusal **)no;
+- (NSDictionary *) keyOfSend: (NSData *)send refusal: (VSRefusal **)no;
+- (BOOL) fillSend: (NSData *)send with: (NSDictionary *)request refusal: (VSRefusal **)no;
+/// What was sent, which is deleted, or nothing yet.
+- (NSDictionary *) collectSend: (NSData *)send with: (NSDictionary *)request refusal: (VSRefusal **)no;
+
 /// Count one more use of something, and refuse if that's more than `most` in
 /// this stretch of `seconds`.
 - (BOOL) allow: (NSString *)what from: (NSString *)who most: (long long)most

@@ -849,6 +849,58 @@ column(NSArray *found, NSString *name)
   } refusal: no] boolValue];
 }
 
+/* ---- Send to computer ---- */
+
+- (NSDictionary *) startSend: (NSDictionary *)m refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    /* An X-Wing public key. Whoever sends checks it against the page's code. */
+    NSData *key = need(m, 1, 1216), *send = VSRandom(16), *secret = VSRandom(32);
+
+    run(c, @"DELETE FROM sends WHERE expires < now()", @[]);
+    run(c, @"INSERT INTO sends (id, key, page, expires)"
+           @" VALUES ($1, $2, $3, now() + interval '2 minutes')", @[ send, key, VSHash(secret) ]);
+    return @{ @1: send, @2: secret };
+  } refusal: no];
+}
+
+- (NSDictionary *) keyOfSend: (NSData *)send refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSData *key = [rows(c, @"SELECT key FROM sends WHERE id = $1 AND expires > now()"
+                           @" AND sealed IS NULL", @[ send ]) firstObject][@"key"];
+
+    if (key == nil)
+      refuse(@"not-found", 404);
+    return @{ @1: key };
+  } refusal: no];
+}
+
+- (BOOL) fillSend: (NSData *)send with: (NSDictionary *)m refusal: (VSRefusal **)no
+{
+  return [[self transaction: ^id(ALNPgConnection *c) {
+    if (run(c, @"UPDATE sends SET sealed = $2 WHERE id = $1 AND expires > now() AND sealed IS NULL",
+            @[ send, need(m, 1, 0) ]) != 1)
+      refuse(@"not-found", 404);
+    return @YES;
+  } refusal: no] boolValue];
+}
+
+- (NSDictionary *) collectSend: (NSData *)send with: (NSDictionary *)m refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSArray *which = @[ send, VSHash(need(m, 1, 32)) ];
+    NSData *sealed = some([rows(c, @"DELETE FROM sends WHERE id = $1 AND page = $2 AND expires > now()"
+                                   @" AND sealed IS NOT NULL RETURNING sealed", which) firstObject][@"sealed"]);
+
+    if (sealed != nil)
+      return @{ @1: sealed };
+    if ([rows(c, @"SELECT 1 FROM sends WHERE id = $1 AND page = $2 AND expires > now()", which) count] == 0)
+      refuse(@"not-found", 404);
+    return @{};
+  } refusal: no];
+}
+
 /* ---- Limits ---- */
 
 - (BOOL) allow: (NSString *)what from: (NSString *)who most: (long long)most
