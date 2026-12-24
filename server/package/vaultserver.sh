@@ -18,7 +18,8 @@ die() { echo "vaultserver: $*" >&2; exit 1; }
 # As the server's own user, if this is root.
 run() {
   if [ "$(id -u)" = 0 ]; then
-    HOME=/var/lib/vaultserver setpriv --reuid "$user" --regid "$user" --init-groups --no-new-privs -- "$@"
+    # From a folder it can read: whoever runs sudo may be in their own.
+    HOME=/var/lib/vaultserver env -C /var/lib/vaultserver setpriv --reuid "$user" --regid "$user" --init-groups --no-new-privs -- "$@"
   else
     "$@"
   fi
@@ -285,4 +286,44 @@ if [ "$1" = setup ]; then
   exit
 fi
 [ "$(id -u)" = 0 ] || [ "$(id -un)" = "$user" ] || die "run it with sudo"
+
+# The server's own user can't reach files in people's folders, so root carries
+# them. They're encrypted, but nobody else needs them.
+if [ "$(id -u)" = 0 ] && [ $# -gt 1 ]; then
+  case $1 in backup|restore) carry=$(run mktemp -d /var/lib/vaultserver/carry.XXXXXX)
+    trap 'rm -rf "${carry:?}"' EXIT;; esac
+  case $1 in
+    backup)
+      to=$2
+      [ -d "$to" ] || die "there is no folder $to"
+      run "$lib/vaultserver" backup "$carry" >/dev/null
+      for f in "$carry"/*; do
+        new=$to/$(basename "$f")
+        [ ! -e "$new" ] && [ ! -L "$new" ] || die "$new is already there"
+        cp "$f" "$new"
+        chmod 600 "$new"
+        chown "${SUDO_UID:-0}:${SUDO_GID:-0}" "$new"
+        echo "Backed up to $new"
+      done
+      exit;;
+    restore)
+      shift
+      n=$#
+      while [ "$n" -gt 0 ]; do
+        case $1 in
+          -*) set -- "$@" "$1";;
+          *)
+            [ -f "$1" ] || die "there is no file $1"
+            into=$carry/$(basename "$1")
+            cp "$1" "$into"
+            chown "$user:$user" "$into"
+            set -- "$@" "$into";;
+        esac
+        shift
+        n=$((n - 1))
+      done
+      run "$lib/vaultserver" restore "$@"
+      exit;;
+  esac
+fi
 run "$lib/vaultserver" "$@"
