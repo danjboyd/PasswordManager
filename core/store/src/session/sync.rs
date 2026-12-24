@@ -3,6 +3,7 @@
 //! See `format/SERVER.md`.
 
 use super::*;
+use std::time::{Duration, SystemTime};
 use vault_model::cbor::Fields;
 use vault_verify::session::{JOIN_LABEL, SESSION_LABEL, join_message, session_message};
 use vault_verify::vault::VAULT_LABEL;
@@ -706,7 +707,11 @@ impl Session {
 
     /// Prove to the server which device this is, for 15 minutes.
     pub(super) fn sign_in(&mut self, wire: &mut dyn Wire) -> Result<[u8; 32]> {
-        if let Some(t) = &self.token {
+        if let Some(t) = self
+            .token
+            .as_ref()
+            .filter(|t| t.is_fresh(SystemTime::now()))
+        {
             return Ok(*t.0);
         }
         let link = self.link()?.ok_or(Error::NoServer)?;
@@ -1290,13 +1295,34 @@ pub(crate) fn meet(wire: &mut dyn Wire, address: &str, pin: &[u8]) -> Result<Lin
     })
 }
 
+/// The server ends a session after 15 minutes. It isn't used for the last few,
+/// so that it can't end between two requests that belong together.
+const FRESH: Duration = Duration::from_secs(12 * 60);
+
 /// A session token, which is never printed and is wiped when dropped.
-pub(super) struct Token(Zeroizing<[u8; 32]>);
+pub(super) struct Token(Zeroizing<[u8; 32]>, SystemTime);
 
 impl Token {
     fn new(t: [u8; 32]) -> Self {
-        Self(Zeroizing::new(t))
+        Self(Zeroizing::new(t), SystemTime::now())
     }
+
+    /// Whether it's young enough to use. The computer's clock may have been
+    /// changed, or have run on while it slept. If in doubt, sign in again.
+    fn is_fresh(&self, now: SystemTime) -> bool {
+        now.duration_since(self.1).is_ok_and(|age| age < FRESH)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_session_is_left_before_the_server_ends_it() {
+    let t = Token::new([1; 32]);
+    let minutes = |n: u64| Duration::from_secs(n * 60);
+    assert!(t.is_fresh(t.1) && t.is_fresh(t.1 + minutes(11)));
+    assert!(!t.is_fresh(t.1 + minutes(12)));
+    // The clock was put back.
+    assert!(!t.is_fresh(t.1 - minutes(1)));
 }
 
 impl core::fmt::Debug for Token {
