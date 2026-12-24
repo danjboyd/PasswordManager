@@ -30,11 +30,12 @@ A finding is useful even if it only says that the table claims too much.
 | 3 | Sync: what a server can hide, repeat or reorder | `core/store/src/session/sync.rs` | 1,300 |
 | 4 | Sharing, and company recovery | `core/store/src/session/shared.rs`, `company.rs` | 530 |
 | 5 | Keys: making, wrapping and replacing them | `core/store/src/keyring.rs`, `seal.rs`, `core/crypto-use` | 1,100 |
-| 6 | Unlocking, saved copies and the recovery code | `core/store/src/session.rs`, `copy.rs` | 1,700 |
-| 7 | Sending one password to a browser | `core/send`, `core/store/src/session/send.rs` | 460 |
-| 8 | Work accounts, over Arlen's OpenID Connect client | `core/sync/src/signin.rs`, `server/src/VSSignIn.m` | 480 |
-| 9 | The server's own checks and its limits | `server/` | 2,900 |
-| 10 | The C interface, the only `unsafe` code besides the server's | `core/ffi` | 2,000 |
+| 6 | Several servers beside each other | `core/store/src/session/together.rs` | 900 |
+| 7 | Unlocking, saved copies and the recovery code | `core/store/src/session.rs`, `copy.rs` | 1,700 |
+| 8 | Sending one password to a browser | `core/send`, `core/store/src/session/send.rs` | 460 |
+| 9 | Work accounts, over Arlen's OpenID Connect client | `core/sync/src/signin.rs`, `server/src/VSSignIn.m` | 480 |
+| 10 | The server's own checks and its limits | `server/` | 2,900 |
+| 11 | The C interface, the only `unsafe` code besides the server's | `core/ffi` | 2,600 |
 
 Encryption, signatures and locked memory come from
 [OpenVault](https://github.com/danjboyd/OpenVault) at a fixed commit, over aws-lc-rs
@@ -69,6 +70,16 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
    so the app has to ask plainly. Is there more it should do?
 10. **What the server learns** from sizes and times. Is the table honest about it?
 
+11. **Whose recovery code is it?** A code now signs for the person it belongs to, so a server
+   can't answer with somebody else's list of devices (`Session::from_server`). A code made
+   before that is refused. Is there another way to hand a returning person a false past?
+12. **Several servers.** Each has its own account and file. The main file seals the list of
+   the others under a key made from the user key (`core/store/src/session/together.rs`).
+   Can one server, or two together, learn of the others beyond sizes and times? Someone's
+   computers do connect to all of them from the same address.
+13. **Only one page on the internet.** Setup can keep all but the Send to computer page to
+   private networks, by the caller's address behind Caddy. Is that a fence worth having?
+
 ## What we've done ourselves
 
 - A simulator has merged over 50 million random histories on several devices.
@@ -84,8 +95,8 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 
 ## What isn't there yet
 
-Screens for sharing, work accounts and sending, the page that receives a password, unlocking with hardware, the phone and Mac apps, and signed
-releases. A review now would cover the core before those are built on it. They'd need
+The page that receives a password, unlocking with hardware, the phone and Mac apps, and
+signed releases. A review now would cover the core before those are built on it. They'd need
 their own.
 
 ## Practical matters

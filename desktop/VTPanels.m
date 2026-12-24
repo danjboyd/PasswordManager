@@ -1,6 +1,17 @@
 /* The cards for the server and computers, for locking, and for Health. */
 #import "VTMainPrivate.h"
 
+/* What's in a field, which is then emptied. */
+static NSString *
+take(NSTextField *f)
+{
+  NSString *s = [[f stringValue] stringByTrimmingCharactersInSet:
+    [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+
+  [f setStringValue: @""];
+  return s;
+}
+
 @implementation VTMain (Panels)
 
 - (NSView *) sentence: (NSString *)words
@@ -36,6 +47,10 @@
 {
   if ([_panel isEqual: @"server"])
     [self buildServer];
+  else if ([_panel isEqual: @"servers"])
+    [self buildServers];
+  else if ([_panel isEqual: @"add-server"])
+    [self buildAddServer];
   else if ([_panel isEqual: @"locking"])
     [self buildLocking];
   else if ([_panel isEqual: @"vaults"])
@@ -50,42 +65,144 @@
 
 /* ---- The server and the computers ---- */
 
-- (void) buildServer
+/* The one that the card is about. */
+- (VKServer *) server
 {
-  NSView *card = [self cardTitled: @"Server" kind: VKKindLogin], *foot;
-  TRBoxView *lines = VTFind(card, @"lines");
-  NSString *address = [_vault serverAddress];
-  NSArray *all = [_vault devices];
-  BOOL restored = [_vault syncState] == VKSyncRestored;
-  BOOL work = [_vault syncState] == VKSyncSignIn;
-  /* The server has to hear of a removal. Without one, nobody has to. */
-  BOOL works = address == nil || [_vault syncState] == VKSyncDone;
+  VKServer *v = [_vault serverForKey: _panelServer ?: @""];
+
+  return v ?: [_vault mainServer];
+}
+
+- (void) showServerWithKey: (NSString *)key
+{
+  _panelServer = [key copy];
+  [self showPanel: @"server"];
+}
+
+- (IBAction) allServers: (id)sender
+{
+  _panelServer = nil;
+  [self showPanel: [[_vault servers] count] > 1 ? @"servers" : @"server"];
+}
+
+/* The one a line's button is about, on the card with all of them. */
+- (VKServer *) serverOf: (id)sender
+{
+  NSArray *all = [_vault servers];
+  NSUInteger i = (NSUInteger)[sender tag];
+
+  return i < [all count] ? all[i] : nil;
+}
+
+- (IBAction) openServer: (id)sender
+{
+  VKServer *v = [self serverOf: sender];
+
+  if (v == nil)
+    return;
+  if (!v.isElsewhere)
+    {
+      [self showServerWithKey: v.key];
+      return;
+    }
+  _newName = v.title;
+  _newAddress = v.address;
+  [self showPanel: @"add-server"];
+}
+
+/* All of them, for someone with several. */
+- (void) buildServers
+{
+  NSView *card, *foot, *l;
+  TRBoxView *lines;
+  NSArray *all = [_vault servers];
+  BOOL brings = [_vault bringsServers];
   NSInteger n = 0;
 
-  if (address == nil)
+  if ([all count] < 2)
+    {
+      _panel = @"server";
+      _panelServer = nil;
+      [self buildServer];
+      return;
+    }
+  card = [self cardTitled: @"Servers" kind: VKKindLogin];
+  lines = VTFind(card, @"lines");
+  for (VKServer *v in all)
+    {
+      NSString *host = [[NSURL URLWithString: v.address ?: @""] host] ?: @"";
+      NSString *state = v.isElsewhere ? @"Only on your other computers" : v.stateText;
+
+      l = [self person: v.title under: [host length] == 0 || [host isEqual: v.title] ? state
+        : [NSString stringWithFormat: @"%@. %@", state, host]];
+      [self on: l button: @"first" title: v.isElsewhere ? @"Connect…" : @"Open"
+        action: @selector(openServer:) tag: n];
+      if (v.isElsewhere)
+        [self on: l button: @"second" title: @"Remove…" action: @selector(removeServer:) tag: n];
+      [lines addSubview: l];
+      n++;
+    }
+  l = [self person: @"Bring my servers with me" under: brings
+    ? @"On. Your other computers know this list" : @"Off. Only this computer knows this list"];
+  [self on: l button: @"first" title: brings ? @"Turn off" : @"Turn on"
+    action: @selector(bringServers:) tag: brings ? 0 : 1];
+  [lines addSubview: l];
+  foot = [self make: @"servers-foot"];
+  VTAim(foot, self, 0);
+  [VTFind(card, @"foot") addSubview: foot];
+}
+
+- (IBAction) bringServers: (id)sender
+{
+  NSError *error = nil;
+
+  (void)[self check: [_vault bringServers: [sender tag] == 1 error: &error] error: error];
+  [self rebuildLater];
+}
+
+- (void) buildServer
+{
+  VKServer *server = [self server];
+  BOOL several = [[_vault servers] count] > 1;
+  NSView *card = [self cardTitled: several ? server.title : @"Server" kind: VKKindLogin], *foot;
+  TRBoxView *lines = VTFind(card, @"lines");
+  NSString *address = server.address;
+  NSArray *all = server.devices;
+  BOOL restored = server.state == VKSyncRestored;
+  BOOL work = server.state == VKSyncSignIn;
+  /* The server has to hear of a removal. Without one, nobody has to. */
+  BOOL works = address == nil || server.state == VKSyncDone;
+  NSInteger n = 0;
+
+  if (address == nil && [server.problem length] == 0)
     {
       NSView *l;
 
       [VTFind(card, @"where") setStringValue: @"Not connected"];
       [lines addSubview: [self sentence: @"With a server, your passwords are on all your computers,"
         @" and you can share some of them. It can’t read any."]];
-      l = [self person: @"I have an invitation" under: @"A link from whoever runs the server"];
-      [self on: l button: @"first" title: @"Use it…" action: @selector(useInvitation:) tag: 0];
-      [lines addSubview: l];
-      l = [self person: @"I have a work account" under: @"Your company’s own sign-in, in your browser"];
-      [[self on: l button: @"first" title: @"Sign in…" action: @selector(connectWork:) tag: 0]
-        setEnabled: ![_vault isSigningIn]];
-      [lines addSubview: l];
+      [self addWaysTo: lines];
       l = [self person: @"I had this vault on a server before" under: @"With your recovery code"];
       [self on: l button: @"first" title: @"Connect again…" action: @selector(connectAgain:) tag: 0];
       [lines addSubview: l];
     }
   else
     {
-      [lines addSubview: [self fact: @"Address" value: address button: nil action: NULL tag: 0]];
-      [lines addSubview: [self fact: @"State" value: [_vault syncText] button: nil action: NULL tag: 0]];
-      if ([[_vault syncProblem] length] > 0)
-        [lines addSubview: [self sentence: [_vault syncProblem]]];
+      if (several)
+        [lines addSubview: [self fact: @"Name" value: server.title button: @"Rename…"
+                               action: @selector(renameServer:) tag: 0]];
+      if (address != nil)
+        [lines addSubview: [self fact: @"Address" value: address button: nil action: NULL tag: 0]];
+      [lines addSubview: [self fact: @"State" value: server.stateText button: nil action: NULL tag: 0]];
+      if ([server.problem length] > 0)
+        [lines addSubview: [self sentence: server.problem]];
+    }
+  if (several && address != nil)
+    {
+      [lines addSubview: [self fact: @"Your code" value: @"For others here to add you"
+                             button: @"Show…" action: @selector(serverCode:) tag: 0]];
+      [lines addSubview: [self fact: @"Recovery code" value: server.hasRecoveryCode ? @"You have one"
+                             : @"None yet" button: @"New code…" action: @selector(makeRecoveryCode:) tag: 0]];
     }
   for (VKDevice *d in all)
     {
@@ -101,10 +218,22 @@
         }
       n++;
     }
+  if (address != nil && !several)
+    {
+      NSView *l = [self person: @"Another server" under: @"Such as one at work beside one at home"];
+
+      [self on: l button: @"first" title: @"Add…" action: @selector(addServer:) tag: 0];
+      [lines addSubview: l];
+    }
+  if (several && !server.isMain)
+    [lines addSubview: [self fact: @"This server" value: @"Take it off this computer" button: @"Remove…"
+                           action: @selector(removeServer:)
+                              tag: (NSInteger)[[_vault servers] indexOfObject: server]]];
   foot = [self make: address == nil ? @"alone-foot" : @"server-foot"];
   VTAim(foot, self, 0);
   if (address != nil)
     {
+      VTHide(foot, @"allButton", !several);
       VTHide(foot, @"letInButton", restored || work);
       VTHide(foot, @"sendBackButton", !restored);
       VTHide(foot, @"workButton", !work);
@@ -114,28 +243,227 @@
   [VTFind(card, @"foot") addSubview: foot];
 }
 
+- (void) addWaysTo: (TRBoxView *)lines
+{
+  NSView *l = [self person: @"I have an invitation" under: @"A link from whoever runs the server"];
+
+  [self on: l button: @"first" title: @"Use it…" action: @selector(useInvitation:) tag: 0];
+  [lines addSubview: l];
+  l = [self person: @"I have a work account" under: @"Your company’s own sign-in, in your browser"];
+  [[self on: l button: @"first" title: @"Sign in…" action: @selector(connectWork:) tag: 0]
+    setEnabled: ![_vault isSigningIn]];
+  [lines addSubview: l];
+}
+
+/* ---- One more server ---- */
+
+- (IBAction) addServer: (id)sender
+{
+  [self.serverNameField setStringValue: @""];
+  [[self.serverName.buttons lastObject] setTitle: @"Go on"];
+  [self.serverName setTitle: @"Add another server"];
+  [self.serverName setText: @"What do you call it? The name is shown under the passwords that are"
+    @" there."];
+  [self ask: self.serverName first: self.serverNameField then: ^{
+    NSString *name = take(self.serverNameField);
+
+    for (VKServer *v in [self->_vault servers])
+      if ([v.title caseInsensitiveCompare: name] == NSOrderedSame)
+        {
+          [self->_vault say: @"You call another server that. Give it a different name."];
+          return;
+        }
+    if ([name length] == 0)
+      {
+        [self->_vault say: @"Give it a name of up to 80 letters, such as Work."];
+        return;
+      }
+    self->_newName = name;
+    self->_newAddress = nil;
+    [self showPanel: @"add-server"];
+  }];
+}
+
+- (void) buildAddServer
+{
+  NSView *card = [self cardTitled: _newName ?: @"" kind: VKKindLogin], *foot, *l;
+  TRBoxView *lines = VTFind(card, @"lines");
+
+  [VTFind(card, @"where") setStringValue: @"Not connected"];
+  if (_newAddress == nil)
+    {
+      [lines addSubview: [self sentence: @"Your passwords stay where they are. You can move some to"
+        @" this server afterwards."]];
+      [self addWaysTo: lines];
+    }
+  else
+    [lines addSubview: [self sentence: [NSString stringWithFormat: @"Your other computers use it, at %@.",
+      _newAddress]]];
+  l = [self person: @"Another computer of mine uses it" under: @"You type a code there"];
+  [self on: l button: @"first" title: @"Get a code…" action: @selector(pairNew:) tag: 0];
+  [lines addSubview: l];
+  l = [self person: @"I have its recovery code" under: @"If you have no such computer any more"];
+  [self on: l button: @"first" title: @"Use it…" action: @selector(recoverNew:) tag: 0];
+  [lines addSubview: l];
+  foot = [self make: @"add-server-foot"];
+  VTAim(foot, self, 0);
+  [VTFind(card, @"foot") addSubview: foot];
+}
+
+/* Whether what's asked is about a server that isn't there yet. */
+- (BOOL) isAdding
+{
+  return [_panel isEqual: @"add-server"] && _newName != nil;
+}
+
+/* It's there, or it isn't. */
+- (void) added: (NSString *)name error: (NSError *)error
+{
+  if (![_vault isUnlocked] || [_window screenOwner] != self)
+    return;
+  if (![self check: error == nil error: error])
+    {
+      [self rebuildLater];
+      return;
+    }
+  [_vault say: [NSString stringWithFormat: @"Connected to %@.", name]];
+  _newName = _newAddress = nil;
+  if ([_panel isEqual: @"add-server"])
+    for (VKServer *v in [_vault servers])
+      if ([v.title isEqual: name])
+        {
+          [self showServerWithKey: v.key];
+          return;
+        }
+  [self rebuildLater];
+}
+
+- (IBAction) pairNew: (id)sender
+{
+  NSString *name = _newName;
+
+  [self askAddress: @"Get a code" text: @"The server’s address. It’s on your other computer, under"
+    @" Server and computers." then: ^(NSString *address) {
+    __block BOOL stopped = NO;
+
+    [self->_vault pairWithServer: address as: name showCode: ^(NSString *code) {
+      if (![self->_vault isUnlocked] || [self->_window screenOwner] != self)
+        return;
+      [self.pairCodeText setStringValue: code];
+      [self.pairCode beginForWindow: self->_window completion: ^(NSButton *pressed) {
+        stopped = pressed != nil;
+        [self.pairCodeText setStringValue: @""];
+        if (stopped)
+          [self->_vault stopPairing];
+      }];
+    } done: ^(NSError *error) {
+      if ([self.pairCode isShown])
+        [self.pairCode end];
+      if (stopped && error != nil)
+        {
+          [self->_vault say: @"Nothing was changed."];
+          [self rebuildLater];
+        }
+      else
+        [self added: name error: error];
+    }];
+  }];
+}
+
+- (IBAction) recoverNew: (id)sender
+{
+  NSString *name = _newName;
+
+  [self askRecoveryAt: _newAddress title: @"Use its recovery code"
+                 text: @"The one you made for this server, not another’s."
+                 then: ^(NSString *address, NSString *print, NSString *code) {
+    [self->_vault say: @"Fetching your passwords…"];
+    [self inBrowser: ^(void (^open)(NSString *), VKDone done) {
+      [self->_vault recoverFromServer: address fingerprint: print recoveryCode: code as: name
+                                 open: open done: done];
+    } done: ^(NSError *error) { [self added: name error: error]; }];
+  }];
+}
+
+- (IBAction) renameServer: (id)sender
+{
+  VKServer *v = [self server];
+
+  [self.serverNameField setStringValue: v.hasName ? v.title : @""];
+  [[self.serverName.buttons lastObject] setTitle: @"Rename"];
+  [self.serverName setTitle: @"Rename the server"];
+  [self.serverName setText: @"Only you see it, on all your computers."];
+  [self ask: self.serverName first: self.serverNameField then: ^{
+    NSError *error = nil;
+
+    (void)[self check: [self->_vault callServer: v.key name: take(self.serverNameField) error: &error]
+                error: error];
+    [self rebuildLater];
+  }];
+}
+
+- (IBAction) removeServer: (id)sender
+{
+  VKServer *v = [self serverOf: sender];
+  NSString *text;
+
+  if (v == nil || v.isMain)
+    return;
+  if (v.isElsewhere)
+    text = @"It goes off the list on all your computers. Those that use it go on doing so.";
+  else
+    switch (v.loss)
+      {
+      case VKLossUnsent:
+        text = @"Some changes haven’t been sent there yet. They would be lost.";
+        break;
+      case VKLossAlone:
+        text = @"No other computer of yours uses it and there’s no recovery code for it. You could"
+          @" never open the passwords there again.";
+        break;
+      case VKLossClosed:
+        text = @"Its file on this computer doesn’t open, so nobody can tell whether something in it"
+          @" hasn’t been sent.";
+        break;
+      default:
+        text = @"Its passwords leave this computer. They stay on the server and on your other"
+          @" computers. To come back you need one of those, or its recovery code.";
+        break;
+      }
+  [self.removeServerDialog setTitle: [NSString stringWithFormat: @"Remove “%@”?", v.title]];
+  [self.removeServerDialog setText: text];
+  [self ask: self.removeServerDialog then: ^{
+    NSError *error = nil;
+
+    if ([self check: [self->_vault removeServer: v.key error: &error] error: error])
+      [self allServers: nil];
+  }];
+}
+
+- (IBAction) serverCode: (id)sender { [self showCodeOn: [self server]]; }
+
+/* ---- Questions ---- */
+
 - (void) ask: (TRDialog *)d first: (NSView *)field then: (void (^)(void))act
 {
   [self ask: d then: act];
   [[field window] makeFirstResponder: field];
 }
 
-/* What's in a field, which is then emptied. */
-static NSString *
-take(NSTextField *f)
-{
-  NSString *s = [[f stringValue] stringByTrimmingCharactersInSet:
-    [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-
-  [f setStringValue: @""];
-  return s;
-}
-
 - (IBAction) useInvitation: (id)sender
 {
+  NSString *name = [self isAdding] ? _newName : nil;
+  VKServer *server = [self server];
+
   [self.invitationField setStringValue: @""];
   [self ask: self.invitation first: self.invitationField then: ^{
-    [self->_vault joinWithInvitation: take(self.invitationField) done: ^(NSError *error) {
+    if (name != nil)
+      {
+        [self->_vault joinWithInvitation: take(self.invitationField) as: name
+                                    done: ^(NSError *error) { [self added: name error: error]; }];
+        return;
+      }
+    [server joinWithInvitation: take(self.invitationField) done: ^(NSError *error) {
       if ([self check: error == nil error: error])
         [self->_vault say: @"Connected. Your passwords are being sent, encrypted."];
       [self rebuildLater];
@@ -143,68 +471,118 @@ take(NSTextField *f)
   }];
 }
 
-- (IBAction) connectAgain: (id)sender
+/* Look at a server first. Someone compares its certificate if it's its own. */
+- (void) meet: (NSString *)address words: (NSString *)words then: (void (^)(NSString *print))then
 {
-  [self.recoveryField setStringValue: @""];
-  [self ask: self.reconnect first: self.addressField then: ^{
-    NSString *address = [self.addressField stringValue], *code = take(self.recoveryField);
-
-    [self->_vault meetServer: address done: ^(NSString *print, NSError *error) {
-      if (![self check: print != nil error: error])
+  [_vault meetServer: address done: ^(NSString *print, NSError *error) {
+    if (![self check: print != nil error: error])
+      return;
+    if ([print length] == 0)
+      {
+        then(print);
         return;
-      if ([print length] == 0)
-        {
-          [self reconnectTo: address fingerprint: print code: code];
-          return;
-        }
-      [self.fingerprint setText: [NSString stringWithFormat: @"Its certificate is its own, so"
-        @" compare it. An invitation from its administrator ends with this:\n\n%@", VTGrouped(print)]];
-      [self ask: self.fingerprint then: ^{
-        [self reconnectTo: address fingerprint: print code: code];
-      }];
-    }];
+      }
+    [self.fingerprint setText: [NSString stringWithFormat: @"Its certificate is its own, so"
+      @" compare it. %@:\n\n%@", words, VTGrouped(print)]];
+    [self ask: self.fingerprint then: ^{ then(print); }];
   }];
 }
 
-- (void) reconnectTo: (NSString *)address fingerprint: (NSString *)print code: (NSString *)code
+- (void) askAddress: (NSString *)title text: (NSString *)text then: (void (^)(NSString *address))then
 {
-  [_vault reconnectTo: address fingerprint: print recoveryCode: code done: ^(NSError *error) {
-    if ([self check: error == nil error: error])
-      [self->_vault say: @"Connected again."];
-    [self rebuildLater];
+  [self.workAddress setTitle: title];
+  [self.workAddress setText: text];
+  [self.workAddressField setStringValue: _newAddress ?: @""];
+  [self ask: self.workAddress first: self.workAddressField then: ^{
+    then([self.workAddressField stringValue]);
+  }];
+}
+
+- (void) askRecoveryAt: (NSString *)address title: (NSString *)title text: (NSString *)text
+                  then: (void (^)(NSString *address, NSString *print, NSString *code))then
+{
+  [self.reconnect setTitle: title];
+  [self.reconnect setText: text];
+  [self.recoveryField setStringValue: @""];
+  if (address != nil)
+    [self.addressField setStringValue: address];
+  [self ask: self.reconnect first: address != nil ? self.recoveryField : self.addressField then: ^{
+    NSString *at = [self.addressField stringValue], *code = take(self.recoveryField);
+
+    [self meet: at words: @"An invitation from its administrator ends with this"
+          then: ^(NSString *print) { then(at, print, code); }];
+  }];
+}
+
+- (IBAction) connectAgain: (id)sender
+{
+  VKServer *server = [self server];
+
+  [self askRecoveryAt: nil title: @"Connect again" text: @"For passwords you brought back with a"
+    @" recovery code. The server knows them by that code."
+                 then: ^(NSString *address, NSString *print, NSString *code) {
+    [server reconnectTo: address fingerprint: print recoveryCode: code done: ^(NSError *error) {
+      if ([self check: error == nil error: error])
+        [self->_vault say: @"Connected again."];
+      [self rebuildLater];
+    }];
   }];
 }
 
 - (IBAction) syncNow: (id)sender
 {
-  [_vault syncNow];
+  [[self server] syncNow];
 }
 
 - (IBAction) sendBack: (id)sender
 {
-  [self ask: self.putBack then: ^{ [self->_vault confirmRestoredServer]; }];
+  VKServer *server = [self server];
+
+  [self ask: self.putBack then: ^{ [server confirmRestored]; }];
 }
 
-- (IBAction) signInAtWork: (id)sender { [self signInTo: nil fingerprint: @""]; }
+/* The one that wants it: the card's, or whichever does. */
+- (IBAction) signInAtWork: (id)sender
+{
+  VKServer *server = [self server];
 
-/* Connect this vault to a server with a work account. */
+  if (server.state != VKSyncSignIn)
+    for (VKServer *v in [_vault servers])
+      if (v.state == VKSyncSignIn)
+        server = v;
+  [self inBrowser: ^(void (^open)(NSString *), VKDone done) {
+    [server signInTo: nil fingerprint: @"" open: open done: done];
+  } done: ^(NSError *error) {
+    if ([self check: error == nil error: error])
+      [self->_vault say: @"Signed in."];
+    [self rebuildLater];
+  }];
+}
+
+/* Connect to a server with a work account. */
 - (IBAction) connectWork: (id)sender
 {
-  [self.workAddressField setStringValue: @""];
-  [self ask: self.workAddress first: self.workAddressField then: ^{
-    NSString *address = [self.workAddressField stringValue];
+  NSString *name = [self isAdding] ? _newName : nil;
+  VKServer *server = [self server];
 
-    [self->_vault meetServer: address done: ^(NSString *print, NSError *error) {
-      if (![self check: print != nil error: error])
-        return;
-      if ([print length] == 0)
-        {
-          [self signInTo: address fingerprint: print];
-          return;
-        }
-      [self.fingerprint setText: [NSString stringWithFormat: @"Its certificate is its own, so"
-        @" compare it. Your administrator can read you this:\n\n%@", VTGrouped(print)]];
-      [self ask: self.fingerprint then: ^{ [self signInTo: address fingerprint: print]; }];
+  [self askAddress: @"Sign in at work" text: @"Your company’s own page opens in your browser. Ask your"
+    @" administrator for the server’s address." then: ^(NSString *address) {
+    [self meet: address words: @"Your administrator can read you this" then: ^(NSString *print) {
+      [self inBrowser: ^(void (^open)(NSString *), VKDone done) {
+        if (name != nil)
+          [self->_vault signInTo: address fingerprint: print as: name open: open done: done];
+        else
+          [server signInTo: address fingerprint: print open: open done: done];
+      } done: ^(NSError *error) {
+        if (name != nil)
+          {
+            [self added: name error: error];
+            return;
+          }
+        if ([self check: error == nil error: error])
+          [self->_vault say: @"Connected. Your passwords are being sent, encrypted."];
+        [self rebuildLater];
+      }];
     }];
   }];
 }
@@ -217,11 +595,13 @@ take(NSTextField *f)
   });
 }
 
-- (void) signInTo: (NSString *)address fingerprint: (NSString *)print
+/* Do what may need a sign-in at work, with a dialog while that's awaited.
+ * `done` isn't called once the vault is locked. */
+- (void) inBrowser: (void (^)(void (^open)(NSString *url), VKDone done))act done: (VKDone)done
 {
   __block BOOL opened = YES, stopped = NO;
 
-  [_vault signInTo: address fingerprint: print open: ^(NSString *url) {
+  act(^(NSString *url) {
     self->_page = url;
     [self.browserDialog beginForWindow: self->_window completion: ^(NSButton *pressed) {
       /* It also ends when the sign-in does, with no button. */
@@ -233,33 +613,35 @@ take(NSTextField *f)
       opened = NO;
       [self->_vault stopSignIn];
     });
-  } done: ^(NSError *error) {
+  }, ^(NSError *error) {
     self->_page = nil;
     if ([self.browserDialog isShown])
       [self.browserDialog end];
     if (![self->_vault isUnlocked] || [self->_window screenOwner] != self)
       return;
-    if (stopped)
-      [self->_vault say: @"The sign-in was stopped. Nothing was changed."];
-    else if (!opened)
-      [self->_vault say: @"No browser could be opened to sign in with."];
-    else if ([self check: error == nil error: error])
-      [self->_vault say: address == nil ? @"Signed in." : @"Connected. Your passwords are being"
-        @" sent, encrypted."];
+    if (error == nil || (opened && !stopped))
+      {
+        done(error);
+        return;
+      }
+    [self->_vault say: stopped ? @"The sign-in was stopped. Nothing was changed."
+      : @"No browser could be opened to sign in with."];
     [self rebuildLater];
-  }];
+  });
 }
 
 - (IBAction) letInComputer: (id)sender
 {
+  VKServer *server = [self server];
+
   [self.letInField setStringValue: @""];
   [self ask: self.letIn first: self.letInField then: ^{
-    [self->_vault findComputerWithCode: take(self.letInField) done: ^(VKAsking *c, NSError *error) {
+    [server findComputerWithCode: take(self.letInField) done: ^(VKAsking *c, NSError *error) {
       if (![self check: c != nil error: error])
         return;
       [self.letInAsk setTitle: [NSString stringWithFormat: @"Let “%@” in?", c.name]];
       [self ask: self.letInAsk then: ^{
-        [self->_vault letIn: c done: ^(NSError *why) {
+        [server letIn: c done: ^(NSError *why) {
           if ([self check: why == nil error: why])
             [self->_vault say: [NSString stringWithFormat: @"“%@” is in.", c.name]];
           [self rebuildLater];
@@ -271,7 +653,8 @@ take(NSTextField *f)
 
 - (IBAction) removeComputer: (id)sender
 {
-  NSArray *all = [_vault devices];
+  VKServer *server = [self server];
+  NSArray *all = server.devices;
   NSUInteger i = (NSUInteger)[sender tag];
   VKDevice *d = i < [all count] ? all[i] : nil;
 
@@ -287,7 +670,7 @@ take(NSTextField *f)
       @" It let in “%@”. If you don’t know that one, remove it too.",
       [d.letIn componentsJoinedByString: @"” and “"]]];
   [self ask: self.removeComputer then: ^{
-    [self->_vault removeDevice: d.key done: ^(NSError *error) {
+    [server removeDevice: d.key done: ^(NSError *error) {
       if ([self check: error == nil error: error])
         [self->_vault say: [NSString stringWithFormat: @"Removed “%@”.", d.name]];
       [self rebuildLater];

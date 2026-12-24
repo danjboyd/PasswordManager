@@ -55,6 +55,11 @@ An entry's contents have two parts.
 | `2` | Fields: field number to values |
 | `4` | Earlier values: `[[field, device, number, time, value], …]`, by rising field, then falling change. Absent if empty. |
 
+Kind 5 is one of this person's servers, and only counts in their private vault. Apps
+leave it out of every list, search, count and export. Its title is what they call the
+server, its site is the address, and field 29 is the fingerprint of the server's own
+certificate as hex, if it has one. It lets their other computers offer that server.
+
 A field's values are `[[device, number, time, value], …]`, highest change first.
 There is more than one only while devices disagree. `device` is a position in
 the summary's Seen list, counted from 0, and the change MUST be covered by it.
@@ -63,7 +68,7 @@ Times are seconds since 1970 and are only for display. Null means cleared.
 | Field | Part | Value |
 | --- | --- | --- |
 | 1 Title | Summary | Text |
-| 2 Kind | Summary | 1 login, 2 Wi-Fi, 3 card, 4 note. Others show as a note. |
+| 2 Kind | Summary | 1 login, 2 Wi-Fi, 3 card, 4 note, 5 server. Others show as a note. |
 | 3 Category | Summary | Text |
 | 4 Username | Summary | Text |
 | 5 Sites | Summary | Array of text |
@@ -311,6 +316,9 @@ and `2` its signature.
 | `5` | Optional: the same as `1` for each other person who was ever in one of the vaults |
 
 `box = SEAL(STRETCH(passphrase), "vault/copy-passphrase/v1" || user ID, user key seed)`.
+
+A copy holds one server's vaults. Someone with several servers has an account of its own
+on each, with other keys, so they get one copy for each.
 
 With the recovery code, open the user key from the statements instead. A copy
 holds no device's private keys. Contents of replaced revisions may be left out,

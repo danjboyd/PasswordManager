@@ -534,6 +534,8 @@ def main():
     except (Bad, KeyError, IndexError, ValueError, TypeError) as e:
         sys.exit(f"This copy can't be opened: {e}")
     for _, e in entries:
+        if e.fields.get(2) and e.fields[2][0][2] == 5:
+            continue  # one of this person's servers, not an entry of theirs
         fields = {NAMES[f]: s[0][2] for f, s in sorted(e.fields.items()) if f in NAMES}
         if not show:
             fields = {k: v for k, v in fields.items() if k in list(NAMES.values())[:6]}

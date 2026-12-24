@@ -234,7 +234,8 @@ each author's own. Nothing is built, and nothing needs it before M3.
 ## Installing the server (Dec 24, 2026)
 
 - **A Debian package first,** in `server/package`. `sudo vaultserver setup` then asks for an
-  address and does the rest. Containers come later.
+  address and does the rest. `server/package` also has containers for people who prefer
+  Docker: the server, its database and Caddy.
 - **The proxy is Debian's Caddy.** It gets and renews public certificates by itself. Setup
   replaces its settings only if they're as Debian shipped them or setup wrote them.
   Otherwise it says what to add. Caddy's error log is off, since it names callers.
@@ -256,13 +257,15 @@ each author's own. Nothing is built, and nothing needs it before M3.
   defeats that, so keep the server's name out of public DNS too. Home computers that reach
   the server by a public IPv6 address are refused, and need its IPv4 address.
   Setup asks about this once the page is part of the package.
-- **Not done:** trying it on a clean machine, a real public certificate, ARM and containers.
-  `server/package/test.sh` runs setup in throwaway folders, with
+- **Tried on clean machines:** the Debian package on Debian 13, and it and the containers
+  on Ubuntu 24.04. `server/package/test.sh` also runs setup in throwaway folders, with
   stand-ins for systemd and separate users.
+- **Not done:** a real public certificate, a real router and ARM.
 
 ## Work accounts (Dec 24, 2026)
 
-In the server and the command. The apps have no screens for it yet.
+In the server, the command and the desktop app. Only tried with a stand-in for a sign-in
+provider so far.
 
 - **Arlen's provider client, without its accounts.** The spec names Arlen's auth module.
   The server uses that module's OpenID Connect class, which does the talking and all the
@@ -324,6 +327,32 @@ What sharing can't do:
 - A server can hide from others that someone removed a device a moment ago. New changes
   then go on being readable by that device until the news arrives.
 - After removing a device, a person can no longer open vaults they had left before.
+
+## Several servers (Dec 24, 2026)
+
+In the core, the command and the desktop app.
+
+- **Each server gets an account of its own,** with other keys, in a file of its own beside
+  the main one. Two servers that compare notes can't tell that they know the same person.
+  It also keeps every rule about logs, removal and restoring as it was: a file still has
+  one server.
+- **The first server holds the main file.** It keeps a sealed list of the others: a random
+  name, a random key that opens each file, and what the person calls it. The list is
+  sealed with a key made from the user key, so it outlives a changed or forgotten
+  passphrase and is sealed again whenever the user key changes.
+- **The list is written before a file is made.** What was never finished is removed the
+  next time the vault opens, so stopping halfway leaves nothing behind.
+- **Bring my servers with me** is a hidden entry for each server in the private vault, so
+  the main server only ever sees one more encrypted entry. It holds the name, address and
+  certificate, but no key: a new computer still pairs with each server, or uses that
+  server's recovery code.
+- **So there's a recovery code and a saved copy for each server.** One code for all would
+  have to be stored on one of them, which would then hold the others' keys. We may offer
+  that later as a choice.
+- **Moving an entry** adds it there and then deletes it here. Undo puts back the old one
+  and deletes the new one for good, unless somebody changed it meanwhile. Earlier
+  passwords stay behind, and leaving a shared vault lists the password as seen.
+- **At most 16 servers.**
 
 ## What our own security review found (Dec 24, 2026)
 

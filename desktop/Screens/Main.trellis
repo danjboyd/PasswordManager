@@ -116,13 +116,15 @@
     <button kind="primary" action="noop:">Change it</button>
   </dialog>
   <dialog id="makeVaultDialog" title="New shared vault" text="You choose who’s in it, one by one. A name everyone will understand helps.">
-    <field id="vaultNameField" a11y-label="Name" placeholder="Family" style="width: 340px; height: 36px"/>
+    <column><field id="vaultNameField" a11y-label="Name" placeholder="Family" style="width: 340px; height: 36px"/>
+    <column id="vaultServerRow" hidden="yes"><label class="form">On</label>
+    <popup id="vaultServerChooser" a11y-label="Server" style="width: 340px; height: 32px"/></column></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Make it</button>
   </dialog>
   <dialog id="myCode" title="Your code" text="Read it out to someone who wants to share with you, on the phone or face to face. It isn’t secret.">
     <row><label id="myCodeText" selectable="yes" style="width: 440px; font-size: 24px; font-weight: 500; text-align: center"/></row>
-    <button kind="secondary" action="copyMyCode:">Copy</button>
+    <button id="myCodeCopier" kind="secondary" action="copyMyCode:">Copy</button>
     <button kind="primary" action="noop:">Done</button>
   </dialog>
   <dialog id="addSomeone" title="Add someone" text="">
@@ -163,6 +165,19 @@
   <dialog id="browserDialog" title="Finish in your browser" text="Your company’s sign-in page is open there. Vault goes on by itself when you’re done. Your company never learns your passphrase, and signing in doesn’t open your vault.">
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="openPageAgain:">Open it again</button>
+  </dialog>
+  <dialog id="serverName" title="Add another server" text="">
+    <field id="serverNameField" a11y-label="Name" placeholder="Work" style="width: 340px; height: 36px"/>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Go on</button>
+  </dialog>
+  <dialog id="pairCode" title="Type this on your other computer" text="There, choose Server and computers, open this server, then Let in a computer. This goes on by itself.">
+    <row><label id="pairCodeText" selectable="yes" style="width: 440px; font-size: 24px; font-weight: 500; text-align: center"/></row>
+    <button kind="secondary">Stop</button>
+  </dialog>
+  <dialog id="removeServerDialog" title="Remove it?" text="">
+    <button kind="secondary">Cancel</button>
+    <button kind="destructive" action="noop:">Remove</button>
   </dialog>
 </column>
 
@@ -289,8 +304,23 @@
   </row>
 </template>
 
+<template id="servers-foot">
+  <row class="foot-row">
+    <spacer/>
+    <button class="big-button" kind="primary" action="addServer:">Add another server…</button>
+  </row>
+</template>
+
+<template id="add-server-foot">
+  <row class="foot-row">
+    <label class="quiet grow" wraps="yes">Each server knows you by a different name, so two can’t tell you’re the same person.</label>
+    <button class="big-button" action="allServers:">Not now</button>
+  </row>
+</template>
+
 <template id="server-foot">
   <row class="foot-row">
+    <button id="allButton" class="big-button" action="allServers:" hidden="yes">All servers</button>
     <button class="big-button" action="syncNow:">Sync now</button>
     <spacer/>
     <button id="letInButton" class="big-button" kind="primary" action="letInComputer:">Let in a computer…</button>

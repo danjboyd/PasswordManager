@@ -26,9 +26,12 @@ NS_ASSUME_NONNULL_BEGIN
   BOOL _showsEarlier;
   BOOL _narrow, _cardInFront; /* when narrow, list and card take turns */
   BOOL _building;
-  /* "server", "locking", "health", "vaults", "people", "seen", or nil */
+  /* "server", "servers", "add-server", "locking", "health", "vaults", "people",
+   * "seen", or nil */
   NSString *_panel;
   NSString *_panelVault;      /* whose people "people" shows */
+  NSString *_panelServer;     /* which one "server" shows; nil is the main one */
+  NSString *_newName, *_newAddress;   /* the server that "add-server" adds */
   NSArray *_shownVaults, *_shownPeople, *_draftVaults;   /* what the buttons' tags count */
   NSArray *_seen;             /* keys of what someone who left could see */
   NSString *_seenBy;
@@ -39,7 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 }
 @property (nonatomic, strong) TRWindowHeader *header;
 @property (nonatomic, strong) NSTextField *searchField, *messageLabel, *reminderLabel, *nothing;
-@property (nonatomic, strong) NSButton *addButton, *undoButton, *listButton, *whyButton, *printButton;
+@property (nonatomic, strong) NSButton *addButton, *undoButton, *listButton, *whyButton, *printButton, *myCodeCopier;
 @property (nonatomic, strong) TRBoxView *body, *side, *cardHolder;
 @property (nonatomic, strong) NSScrollView *cardScroll;
 @property (nonatomic, strong) TRVirtualBox *list;
@@ -50,12 +53,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSTextField *filePasswordField, *exportPasswordField, *exportAgainField;
 @property (nonatomic, strong) NSTextField *codeText;
 @property (nonatomic, strong) TRBoxView *chooserRow;
-@property (nonatomic, strong) NSPopUpButton *vaultChooser, *moveChooser;
+@property (nonatomic, strong) NSPopUpButton *vaultChooser, *moveChooser, *vaultServerChooser;
+@property (nonatomic, strong) TRBoxView *vaultServerRow;
 @property (nonatomic, strong) NSButton *noticeButton;
 @property (nonatomic, strong) TRDialog *makeVaultDialog, *myCode, *addSomeone, *renameDialog, *namePersonDialog;
-@property (nonatomic, strong) TRDialog *removeDialog, *moveDialog, *workAddress, *browserDialog;
+@property (nonatomic, strong) TRDialog *removeDialog, *moveDialog, *workAddress, *browserDialog, *serverName, *pairCode, *removeServerDialog;
 @property (nonatomic, strong) NSTextField *vaultNameField, *myCodeText, *theirCodeField, *theirNameField;
-@property (nonatomic, strong) NSTextField *renameField, *personNameField, *workAddressField;
+@property (nonatomic, strong) NSTextField *renameField, *personNameField, *workAddressField, *serverNameField, *pairCodeText;
 @property (nonatomic, strong) NSSegmentedControl *theirRole;
 - (IBAction) showList: (nullable id)sender;
 - (IBAction) cancelEdit: (nullable id)sender;
@@ -105,6 +109,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) useInvitation: (nullable id)sender;
 - (IBAction) connectAgain: (nullable id)sender;
 - (IBAction) syncNow: (nullable id)sender;
+- (IBAction) openServer: (nullable id)sender;
+- (IBAction) addServer: (nullable id)sender;
+- (IBAction) removeServer: (nullable id)sender;
+- (IBAction) renameServer: (nullable id)sender;
+- (IBAction) bringServers: (nullable id)sender;
+- (IBAction) pairNew: (nullable id)sender;
+- (IBAction) recoverNew: (nullable id)sender;
+- (IBAction) serverCode: (nullable id)sender;
+- (IBAction) allServers: (nullable id)sender;
+- (void) showServerWithKey: (nullable NSString *)key;
 - (IBAction) sendBack: (nullable id)sender;
 - (IBAction) signInAtWork: (nullable id)sender;
 - (IBAction) letInComputer: (nullable id)sender;
@@ -114,6 +128,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) connectWork: (nullable id)sender;
 - (IBAction) openPageAgain: (nullable id)sender;
 - (NSView *) sentence: (NSString *)words;
+- (NSView *) fact: (NSString *)key value: (NSString *)value button: (nullable NSString *)title
+           action: (nullable SEL)action tag: (NSInteger)tag;
 /* A question with a field, and the keyboard in the field. */
 - (void) ask: (TRDialog *)d first: (NSView *)field then: (void (^)(void))act;
 @end
@@ -137,6 +153,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) makeVault: (nullable id)sender;
 - (IBAction) showMyCode: (nullable id)sender;
 - (IBAction) copyMyCode: (nullable id)sender;
+- (void) showCodeOn: (VKServer *)server;
+- (void) fill: (NSPopUpButton *)p titles: (NSArray<NSString *> *)titles;
 - (IBAction) knowWhy: (nullable id)sender;
 - (IBAction) namePerson: (nullable id)sender;
 - (IBAction) letSomeoneIn: (nullable id)sender;

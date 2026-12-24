@@ -65,7 +65,7 @@ static NSString *const draftKey = @"draft";
   _generated = nil;
   _selected = nil;
   _reportLines = nil;
-  _panel = _panelVault = _seenBy = _page = nil;
+  _panel = _panelVault = _panelServer = _seenBy = _page = _newName = _newAddress = nil;
   _shownVaults = _shownPeople = _draftVaults = _seen = nil;
   _replaced = nil;
   _fromSeen = NO;
@@ -88,7 +88,8 @@ static NSString *const draftKey = @"draft";
 - (void) clearPanelFields
 {
   for (NSTextField *f in @[_vaultNameField, _myCodeText, _theirCodeField, _theirNameField,
-                           _renameField, _personNameField, _workAddressField])
+                           _renameField, _personNameField, _workAddressField, _serverNameField,
+                           _pairCodeText])
     [f setStringValue: @""];
   [_invitationField setStringValue: @""];
   [_recoveryField setStringValue: @""];
@@ -509,7 +510,7 @@ planeOfKind(VKKind kind)
   if (![_vault isWorking])
     [self refreshCode];
   /* Another computer may have changed what's on the card, or deleted it. */
-  if ((_shownRows != before || [@[@"server", @"vaults", @"people"] containsObject: _panel ?: @""]) && ![_vault isWorking])
+  if ((_shownRows != before || [@[@"server", @"servers", @"vaults", @"people"] containsObject: _panel ?: @""]) && ![_vault isWorking])
     {
       [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(catchUp) object: nil];
       [self performSelector: @selector(catchUp) withObject: nil afterDelay: 0];
@@ -532,7 +533,8 @@ planeOfKind(VKKind kind)
 {
   TRBoxView *bar = (TRBoxView *)[_undoButton superview];
   NSString *title, *button = @"", *notice = nil;
-  BOOL signIn = [_vault syncState] == VKSyncSignIn;
+  VKServer *ill = [_vault troubledServer];
+  NSArray *servers = [_vault servers];
 
   if ([[_vault message] length] == 0)
     notice = [self noticeWithButton: &button];
@@ -543,14 +545,20 @@ planeOfKind(VKKind kind)
       [_noticeButton setTitle: button];
       [bar invalidateSubview: _noticeButton];
     }
-  [_reminderLabel setStringValue: notice != nil && signIn && ![_vault isWorking] ? @"" : [_vault reminder]];
+  [_reminderLabel setStringValue: notice != nil && ill.state == VKSyncSignIn && ![_vault isWorking] ? @"" : [_vault reminder]];
   /* A label that grows isn't always measured again by itself. */
   [bar invalidateSubview: _messageLabel];
   [bar invalidateSubview: _reminderLabel];
   [bar setHidden: ![_vault messageHasUndo] forSubview: _undoButton];
-  [bar setHidden: ![_vault isUnlocked] || [[_vault syncProblem] length] == 0
+  [bar setHidden: ![_vault isUnlocked] || [ill.problem length] == 0
        || notice != nil forSubview: _whyButton];
-  title = [[NSURL URLWithString: [_vault serverAddress] ?: @""] host];
+  servers = [servers filteredArrayUsingPredicate: [NSPredicate predicateWithFormat: @"isElsewhere == NO"]];
+  if ([servers count] < 2)
+    title = [[NSURL URLWithString: [_vault serverAddress] ?: @""] host];
+  else if ([servers count] == 2)
+    title = [[servers valueForKey: @"title"] componentsJoinedByString: @" and "];
+  else
+    title = [NSString stringWithFormat: @"%lu servers", (unsigned long)[servers count]];
   if ([_vault showsDeleted])
     title = @"Recently deleted";
   else if ([title length] == 0)
@@ -1483,7 +1491,15 @@ textIn(id input)
   [self buildCard];
 }
 
-- (IBAction) showServer: (id)sender { [self showPanel: @"server"]; }
+/* "See why" leads to the one that's ill. */
+- (IBAction) showServer: (id)sender
+{
+  if (sender == _whyButton && [_vault troubledServer] != nil)
+    [self showServerWithKey: [_vault troubledServer].key];
+  else
+    [self allServers: sender];
+}
+
 - (IBAction) showVaults: (id)sender { [self showPanel: @"vaults"]; }
 - (IBAction) moveEntry: (id)sender { [self next: @selector(moveEntryNow)]; }
 - (IBAction) showLocking: (id)sender { [self showPanel: @"locking"]; }
@@ -1643,8 +1659,9 @@ textIn(id input)
 - (void) makeRecoveryCodeNow
 {
   __weak VTMain *weak = self;
+  VKServer *server = [_panel isEqual: @"server"] ? [_vault serverForKey: _panelServer ?: @""] : nil;
 
-  [_vault addRecoveryCode: ^(NSString *code, NSError *error) {
+  [server ?: [_vault mainServer] addRecoveryCode: ^(NSString *code, NSError *error) {
     [weak showCode: code error: error];
   }];
 }
@@ -1666,6 +1683,8 @@ textIn(id input)
       [self showCodeDialog: code];
     });
   }];
+  /* It's only shown once, so Escape does nothing here, and doesn't print. */
+  [_printButton setKeyEquivalent: @""];
 }
 
 - (void) showCode: (NSString *)code error: (NSError *)error

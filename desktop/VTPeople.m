@@ -119,9 +119,12 @@ people(VKVaultInfo *v)
 {
   NSView *card = [self cardTitled: @"Vaults" kind: VKKindLogin], *foot;
   TRBoxView *lines = VTFind(card, @"lines");
-  BOOL server = [_vault serverAddress] != nil;
+  BOOL server = NO;
   NSInteger n = 0;
 
+  for (VKServer *v in [_vault servers])
+    if (v.address != nil && !v.isElsewhere)
+      server = YES;
   _shownVaults = [_vault vaults];
   for (VKVaultInfo *v in _shownVaults)
     {
@@ -167,10 +170,23 @@ people(VKVaultInfo *v)
 
 - (IBAction) makeVault: (id)sender
 {
+  /* The servers it could be on, starting with that of the vault that's shown. */
+  NSArray *all = [[_vault servers] filteredArrayUsingPredicate:
+    [NSPredicate predicateWithFormat: @"isElsewhere == NO AND address != nil"]];
+  NSUInteger at = [all indexOfObject: [_vault serverForKey:
+    [_vault vaultForKey: [_vault shownVault] ?: @""].serverKey ?: @""]];
+
+  [self fill: self.vaultServerChooser titles: [all valueForKey: @"title"]];
+  if (at != NSNotFound)
+    [self.vaultServerChooser selectItemAtIndex: (NSInteger)at];
+  [(TRBoxView *)[self.vaultServerRow superview] setHidden: [all count] < 2 forSubview: self.vaultServerRow];
   [self.vaultNameField setStringValue: @""];
   [self ask: self.makeVaultDialog first: self.vaultNameField then: ^{
     NSError *error = nil;
-    NSString *key = [self->_vault makeVault: [self.vaultNameField stringValue] error: &error];
+    NSInteger i = [self.vaultServerChooser indexOfSelectedItem];
+    VKServer *on = i > 0 && i < (NSInteger)[all count] ? all[(NSUInteger)i] : [all firstObject];
+    NSString *key = [self->_vault makeVault: [self.vaultNameField stringValue]
+                                         on: on ?: [self->_vault mainServer] error: &error];
 
     [self.vaultNameField setStringValue: @""];
     if ([self check: key != nil error: error])
@@ -180,14 +196,28 @@ people(VKVaultInfo *v)
 
 - (IBAction) showMyCode: (id)sender
 {
-  [self.myCodeText setStringValue: [_vault personCode]];
+  if ([[_vault servers] count] < 2)
+    {
+      [self showCodeOn: [_vault mainServer]];
+      return;
+    }
+  [_vault say: @"You have a code on each server. Open the one that both of you use."];
+  [self allServers: nil];
+}
+
+- (void) showCodeOn: (VKServer *)server
+{
+  [self.myCodeText setStringValue: server.personCode];
   [self.myCode beginForWindow: _window completion: nil];
+  /* Escape would press this one, for want of a Cancel. */
+  [self.myCodeCopier setKeyEquivalent: @""];
+  [[self.myCode.buttons lastObject] setKeyEquivalent: @"\e"];
 }
 
 - (IBAction) copyMyCode: (id)sender
 {
   [[TRDialog dialogForButton: sender] keepOpen];
-  (void)[self copyWords: [_vault personCode]];
+  (void)[self copyWords: [self.myCodeText stringValue]];
 }
 
 /* ---- Who's in one ---- */
@@ -195,7 +225,7 @@ people(VKVaultInfo *v)
 - (void) buildPeople
 {
   VKVaultInfo *v = [_vault vaultForKey: _panelVault ?: @""];
-  BOOL server = [_vault syncState] == VKSyncDone;
+  BOOL server = [_vault serverForKey: v.serverKey ?: @""].state == VKSyncDone;
   NSView *card, *foot, *l;
   TRBoxView *lines;
   NSMutableArray *shown;
@@ -498,12 +528,23 @@ static NSString *const askForCode = @"Ask them to choose Vaults, then Your code,
 
 - (void) fill: (NSPopUpButton *)p with: (NSArray *)vaults
 {
+  NSMutableArray *titles = [NSMutableArray array];
+
+  for (VKVaultInfo *v in vaults)
+    [titles addObject: v.isPrivate ? v.name
+      : [NSString stringWithFormat: @"%@ (%@)", v.name, people(v)]];
+  [self fill: p titles: titles];
+}
+
+- (void) fill: (NSPopUpButton *)p titles: (NSArray *)titles
+{
   [VTChooser adopt: p];
   [p removeAllItems];
-  for (VKVaultInfo *v in vaults)
-    [[p menu] addItemWithTitle: v.isPrivate ? v.name
-      : [NSString stringWithFormat: @"%@ (%@)", v.name, people(v)] action: NULL keyEquivalent: @""];
-  [p selectItemAtIndex: 0];
+  /* Two may be the same, which -addItemWithTitle: won't have. */
+  for (NSString *t in titles)
+    [[p menu] addItemWithTitle: t action: NULL keyEquivalent: @""];
+  if ([titles count] > 0)
+    [p selectItemAtIndex: 0];
 }
 
 - (void) moveEntryNow
@@ -517,11 +558,19 @@ static NSString *const askForCode = @"Ask them to choose Vaults, then Your code,
     return;
   if (_editing != 0)
     [self commitEdit];
-  [self.moveDialog setTitle: [NSString stringWithFormat: from.isPrivate ? @"Move %@ to a shared vault"
-    : @"Move %@ to another vault", r.title]];
-  [self.moveDialog setText: from.isPrivate ? @"Everyone in that vault will be able to see and change it."
-    : [NSString stringWithFormat: @"Everyone in that vault will be able to see and change it. People in"
-        @" %@ may still know it.", from.name]];
+  /* Another server's private vault may be among them. */
+  BOOL alone = NO;
+  NSString *seen = @"Everyone in that vault will be able to see and change it.";
+
+  for (VKVaultInfo *v in to)
+    alone = alone || v.isPrivate;
+  if (alone)
+    seen = [to count] == 1 ? @"Only you will see it there."
+      : @"Everyone in that vault will be able to see and change it, if it’s a shared one.";
+  [self.moveDialog setTitle: [NSString stringWithFormat: from.isPrivate && !alone
+    ? @"Move %@ to a shared vault" : @"Move %@ to another vault", r.title]];
+  [self.moveDialog setText: from.isPrivate ? seen
+    : [seen stringByAppendingFormat: @" People in %@ may still know it.", from.name]];
   [self fill: self.moveChooser with: to];
   [self ask: self.moveDialog first: (id)self.moveChooser then: ^{
     NSInteger i = [self.moveChooser indexOfSelectedItem];
@@ -583,11 +632,16 @@ static NSString *const askForCode = @"Ask them to choose Vaults, then Your code,
         *title = @"See who";
         return [NSString stringWithFormat: @"Recovery was used on %@.", v.name];
       }
-  if ([_vault syncState] == VKSyncSignIn && ![_vault isSigningIn])
-    {
-      *title = @"Sign in…";
-      return @"Sign in at work again to keep syncing. Everything here still opens.";
-    }
+  if (![_vault isSigningIn])
+    for (VKServer *v in [_vault servers])
+      if (v.state == VKSyncSignIn)
+        {
+          *title = @"Sign in…";
+          return [[_vault servers] count] < 2
+            ? @"Sign in at work again to keep syncing. Everything here still opens."
+            : [NSString stringWithFormat: @"Sign in to %@ again to keep syncing. Everything here"
+                @" still opens.", v.title];
+        }
   return nil;
 }
 
@@ -599,8 +653,13 @@ static NSString *const askForCode = @"Ask them to choose Vaults, then Your code,
         [self showPeopleOf: v.key];
         return;
       }
-  if ([_vault syncState] == VKSyncSignIn)
-    [self signInAtWork: nil];
+  for (VKServer *v in [_vault servers])
+    if (v.state == VKSyncSignIn)
+      {
+        _panelServer = v.key;
+        [self signInAtWork: nil];
+        return;
+      }
 }
 
 @end
