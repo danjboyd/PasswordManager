@@ -131,6 +131,7 @@
   <row class="line choice">
     <label id="key" class="k"/>
     <row class="value"><label id="value" class="v" wraps="yes"/></row>
+    <button id="copy" class="icon" bordered="no" icon="vault-copy" a11y-label="Copy" action="copyChoice:"/>
     <button id="keep" class="small" action="keepChoice:">Keep this one</button>
   </row>
 </template>

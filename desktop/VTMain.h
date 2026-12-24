@@ -13,6 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) showDeleted: (nullable id)sender;
 - (IBAction) focusSearch: (nullable id)sender;
 - (IBAction) addEntry: (nullable id)sender;
+/// Copy some of the text in a field. It leaves the clipboard like a password.
+- (BOOL) copyWords: (NSString *)words;
 - (IBAction) copyMain: (nullable id)sender;
 - (IBAction) copyUsername: (nullable id)sender;
 - (IBAction) copyCode: (nullable id)sender;

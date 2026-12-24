@@ -55,6 +55,12 @@ group(NSMenu *menu, NSString *title)
   add(m, @"Bring in a file…", @selector(bringIn:), @"", 0, _main);
   add(m, @"Export to KeePass…", @selector(exportKeePass:), @"", 0, _main);
   add(m, @"Export to CSV…", @selector(exportCSV:), @"", 0, _main);
+  /* Without this menu, none of these keys work in a text field. */
+  m = group(menu, @"Edit");
+  add(m, @"Cut", @selector(cutText:), @"x", NSControlKeyMask, self);
+  add(m, @"Copy", @selector(copyText:), @"c", NSControlKeyMask, self);
+  add(m, @"Paste", @selector(paste:), @"v", NSControlKeyMask, nil);
+  add(m, @"Select all", @selector(selectAll:), @"a", NSControlKeyMask, nil);
   m = group(menu, @"Settings");
   add(m, @"New recovery code…", @selector(makeRecoveryCode:), @"", 0, _main);
   add(m, @"Save a copy…", @selector(saveCopy:), @"", 0, _main);
@@ -112,6 +118,32 @@ group(NSMenu *menu, NSString *title)
   [_vault tick];
 }
 
+/* Text that is copied from a field can be a password, so it goes the same way
+ * as one and leaves the clipboard after 30 seconds. With no text selected,
+ * Copy means the entry's password. */
+- (IBAction) copyText: (id)sender
+{
+  NSText *t = (NSText *)[_window firstResponder];
+
+  if (![_vault isUnlocked])
+    return;
+  if ([t isKindOfClass: [NSText class]] && [t selectedRange].length > 0)
+    [_main copyWords: [[t string] substringWithRange: [t selectedRange]]];
+  else
+    [_main copyMain: sender];
+}
+
+- (IBAction) cutText: (id)sender
+{
+  NSText *t = (NSText *)[_window firstResponder];
+
+  if (![_vault isUnlocked] || ![t isKindOfClass: [NSText class]] || ![t isEditable]
+      || [t selectedRange].length == 0)
+    return;
+  if ([_main copyWords: [[t string] substringWithRange: [t selectedRange]]])
+    [t delete: sender];
+}
+
 - (IBAction) lock: (id)sender
 {
   [_vault lock];
@@ -124,7 +156,10 @@ group(NSMenu *menu, NSString *title)
 
 - (BOOL) validateMenuItem: (NSMenuItem *)item
 {
-  return [item action] != @selector(lock:) || [_vault isUnlocked];
+  SEL a = [item action];
+
+  return (a != @selector(lock:) && a != @selector(copyText:) && a != @selector(cutText:))
+    || [_vault isUnlocked];
 }
 
 - (BOOL) applicationShouldTerminateAfterLastWindowClosed: (NSApplication *)a

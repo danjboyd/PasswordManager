@@ -30,6 +30,7 @@ static NSString *const draftKey = @"draft";
 - (IBAction) copyEarlier: (id)sender;
 - (IBAction) restoreEarlier: (id)sender;
 - (IBAction) keepChoice: (id)sender;
+- (IBAction) copyChoice: (id)sender;
 - (IBAction) openSite: (id)sender;
 - (IBAction) restoreEntry: (id)sender;
 - (IBAction) purgeEntry: (id)sender;
@@ -307,6 +308,7 @@ isTyping(id responder)
     }
   [_nothing setStringValue: words];
   [_side setHidden: [words length] == 0 forSubview: _nothing];
+  [_side setHidden: [words length] > 0 forSubview: _list];
 }
 
 - (NSInteger) numberOfItemsInVirtualBox: (TRVirtualBox *)box
@@ -641,7 +643,9 @@ hide(NSView *line, NSString *name, BOOL hidden)
       [VTFind(f, @"unchanged") setStringValue: e.changedText];
       hide(f, @"changed", !more);
       hide(f, @"unchanged", more);
-      hide(f, @"copyBar", ![e hasField: VKMainSecretOfKind(e.kind)]);
+      /* With two values waiting, each has its own button. */
+      hide(f, @"copyBar", ![e hasField: VKMainSecretOfKind(e.kind)]
+           || [[e choicesForField: VKMainSecretOfKind(e.kind)] count] > 1);
       if (e.kind != VKKindLogin && e.kind != VKKindWiFi)
         [copy setLabel: e.kind == VKKindCard ? @"Copy number" : @"Copy note" forSegment: 0];
     }
@@ -1139,11 +1143,22 @@ textIn(id input)
 - (IBAction) copyUsername: (id)sender { [self copyFieldNumber: VKFieldUsername]; }
 - (IBAction) copyCode: (id)sender { [self copyFieldNumber: VKFieldOneTimeCode]; }
 
+- (BOOL) copyWords: (NSString *)words
+{
+  NSError *error = nil;
+
+  return [self check: [_vault copyText: words named: @"Text" error: &error] error: error];
+}
+
 - (IBAction) copyMain: (id)sender
 {
   VKRow *r = _selected != nil ? [_vault rowForKey: _selected] : nil;
 
-  if (r != nil && ![r isDraft])
+  if (r == nil || [r isDraft])
+    return;
+  if ([[[_vault entryForKey: _selected] choicesForField: VKMainSecretOfKind(r.kind)] count] > 1)
+    NSBeep();
+  else
     [self copyFieldNumber: VKMainSecretOfKind(r.kind)];
 }
 
@@ -1165,6 +1180,15 @@ textIn(id input)
       _showsEarlier = NO;
       [self rebuildLater];
     }
+}
+
+- (IBAction) copyChoice: (id)sender
+{
+  NSError *error = nil;
+
+  (void)[self check: [_vault copyChoice: (NSUInteger)([sender tag] % 100)
+                                  field: [sender tag] / 100 ofKey: _selected error: &error]
+              error: error];
 }
 
 - (IBAction) keepChoice: (id)sender

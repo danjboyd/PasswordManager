@@ -19,19 +19,31 @@ fn offline(why: impl Into<String>) -> Error {
     Error::Offline(why.into())
 }
 
+/// What's wrong with something a person typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mistyped(pub &'static str);
+
+impl core::fmt::Display for Mistyped {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for Mistyped {}
+
 /// Check an address and put it in one form: `https://host` or
 /// `https://host:port`. Only this computer may be reached without encryption.
 ///
 /// # Errors
-/// [`Error::Offline`] saying what's wrong with it.
-pub fn address(text: &str) -> Result<String> {
+/// [`Mistyped`], saying what's wrong with it.
+pub fn address(text: &str) -> core::result::Result<String, Mistyped> {
     let text = text.trim().trim_end_matches('/');
     let full = if text.contains("://") {
         text.to_owned()
     } else {
         format!("https://{text}")
     };
-    let wrong = || offline("that isn't a server address, such as https://passwords.example");
+    let wrong = || Mistyped("that isn't a server address, such as https://passwords.example");
     let uri: ureq::http::Uri = full.parse().map_err(|_| wrong())?;
     let host = uri.host().filter(|h| !h.is_empty()).ok_or_else(wrong)?;
     let here = ["localhost", "127.0.0.1", "[::1]"].contains(&host);
@@ -43,7 +55,7 @@ pub fn address(text: &str) -> Result<String> {
     match uri.scheme_str() {
         Some("https") => Ok(format!("https://{}", name.to_lowercase())),
         Some("http") if here => Ok(format!("http://{name}")),
-        Some("http") => Err(offline("the address must start with https://")),
+        Some("http") => Err(Mistyped("the address must start with https://")),
         _ => Err(wrong()),
     }
 }
@@ -71,9 +83,9 @@ impl Invitation {
     /// Read one.
     ///
     /// # Errors
-    /// [`Error::Offline`] saying what's wrong with it.
-    pub fn read(text: &str) -> Result<Self> {
-        let wrong = || offline("that isn't an invitation. It looks like https://address#CODE");
+    /// [`Mistyped`], saying what's wrong with it.
+    pub fn read(text: &str) -> core::result::Result<Self, Mistyped> {
+        let wrong = || Mistyped("that isn't an invitation. It looks like https://address#CODE");
         let (at, rest) = text.trim().split_once('#').ok_or_else(wrong)?;
         let (code, pin) = rest.split_once('.').unwrap_or((rest, ""));
         let pin = if pin.is_empty() {
@@ -127,7 +139,7 @@ impl Https {
         let seen = Arc::new(Seen::default());
         let tls = Tls::new(pin, &seen).map_err(|e| offline(e.to_string()))?;
         Ok(Self {
-            address: address(at)?,
+            address: address(at).map_err(|e| offline(e.0))?,
             agent: ureq::Agent::with_parts(
                 config,
                 ().chain(TcpConnector::default()).chain(tls),

@@ -161,6 +161,9 @@ typedef void (^VKDone)(NSError *_Nullable error);
 /* ---- Copying ---- */
 
 - (BOOL) copyField: (VKField)field ofKey: (NSString *)key error: (NSError **)error;
+/// One of the values that two devices set apart.
+- (BOOL) copyChoice: (NSUInteger)index field: (VKField)field ofKey: (NSString *)key
+              error: (NSError **)error;
 - (BOOL) copyEarlier: (NSInteger)index ofKey: (NSString *)key error: (NSError **)error;
 - (BOOL) copyText: (NSString *)text named: (NSString *)name error: (NSError **)error;
 

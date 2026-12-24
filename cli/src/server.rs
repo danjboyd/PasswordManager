@@ -82,7 +82,7 @@ pub fn pair(a: &Args, words: &[String]) -> Outcome {
     let at = words
         .first()
         .ok_or("which server? Give its address, as shown by the other computer")?;
-    let (mut w, pin) = Https::meet(at)?;
+    let (mut w, pin) = Https::meet(&vault_sync::address(at)?)?;
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }

@@ -1138,6 +1138,17 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   return [self copyBytes: [e bytesForField: f] named: VKFieldLabel(f) error: error];
 }
 
+- (BOOL) copyChoice: (NSUInteger)index field: (VKField)field ofKey: (NSString *)key
+              error: (NSError **)error
+{
+  VKEntry *e = [self entryForKey: key];
+
+  if (e == nil || index >= vault_entry_choice_count(e->_entry, field))
+    return check(VAULT_NOT_FOUND, error);
+  return [self copyBytes: vault_entry_choice(e->_entry, field, index, NULL)
+                   named: VKFieldLabel(field) error: error];
+}
+
 - (BOOL) copyEarlier: (NSInteger)index ofKey: (NSString *)key error: (NSError **)error
 {
   VKEntry *e = [self entryForKey: key];
