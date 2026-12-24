@@ -37,7 +37,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q clang lld make curl postgresql libpq-dev libssl-dev \
             libcurl4-openssl-dev libcurl3t64-gnutls libgnutls28-dev libicu-dev libxml2-dev \
-            libxslt1-dev libffi-dev libzstd-dev libgmp-dev libavahi-client-dev >/dev/null
+            libxslt1-dev libffi-dev libzstd-dev libgmp-dev libavahi-client-dev keepassxc >/dev/null
           f=gnustep-toolchain-linux-ubuntu2404-${{ matrix.arch }}-clang-0.1.16.tar.gz
           curl -sSfLO "$GNUSTEP/$f"
           echo "${{ matrix.sha256 }}  $f" | sha256sum -c
@@ -63,7 +63,8 @@ jobs:
       - name: Its tests
         run: |
           . "$HOME/env.sh"
+          set -o pipefail
           VAULT_SERVER_TEST=$PWD/server/test-server.sh \
-            cargo test --locked -p vault-sync -p vault -- --nocapture 2>&1 | tee log | grep -E '^test |test result|SKIPPED|panicked' || true
-          ! grep -E 'SKIPPED|FAILED|^error' log
-          grep -q 'test result: ok' log
+            cargo test --locked --no-fail-fast -p vault-sync -p vault -- --nocapture 2>&1 | tee log
+          # A test that has no server says so and passes, which isn't enough here.
+          if grep SKIPPED log; then exit 1; fi
