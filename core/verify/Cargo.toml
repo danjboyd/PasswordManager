@@ -1,0 +1,15 @@
+[package]
+name = "vault-verify"
+description = "Signature, chain and membership checks, for the apps and the server. Contains no code that opens entries."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+[lints]
+workspace = true
+
+[dependencies]
+vault-crypto.workspace = true
+vault-model.workspace = true

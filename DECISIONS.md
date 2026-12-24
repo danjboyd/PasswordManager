@@ -89,4 +89,26 @@ decides. The numbers match the spec's Open table.
 
 ## M0 proofs
 
-None run yet.
+| Assumption | Result |
+| --- | --- |
+| `crypto` builds for Linux | **Yes.** OpenVault 83af9b7 with Rust 1.98.1 on Debian 13: `crypto` and `memlock` build and pass their tests. |
+| Its needed parts build for WebAssembly | **Not as it stands.** `aws-lc-rs` needs a C library that `wasm32-unknown-unknown` doesn't have. X-Wing, XChaCha20-Poly1305, HKDF-SHA-512 and SHA-512/256 do compile there from the RustCrypto crates (compiled only, not run). Fallback: the spec's second provider, asked of OpenVault, needed by M4. |
+| `crypto` builds for iOS | **Not known.** `aws-lc-sys` needs Apple's `xcrun`, so this waits for a Mac. |
+| The other M0 proofs | Not run yet. They need Windows, a Mac, an iPhone or a server. |
+
+## Choices made while building
+
+These go beyond the spec's text. Each is in [the format](format/FORMAT.md) and
+open to change until the first release.
+
+- **Device and vault IDs** are the start of a hash, not random: a device's of its
+  public keys, a vault's of its creating statement. Nobody can then claim another's
+  ID. Entry and revision IDs are random, as the spec says.
+- **A header's hash leaves out its signature,** so old signatures could be dropped
+  later without breaking the chains.
+- **An entry's Seen list is inside its encrypted summary,** so the server can't
+  tell which device changed which field.
+- **Fields other than passwords, card numbers and one-time codes** keep 5 earlier
+  values, and only ones that lost to another device's change.
+- **Argon2id and HMAC-SHA-512** sit in `core/crypto-use` as thin wrappers until
+  OpenVault's crate has them (addition 5).

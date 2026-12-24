@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["core/crypto-use", "core/model", "core/verify", "core/store", "cli"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+license = "ISC"
+repository = "https://github.com/danjboyd/PasswordManager"
+rust-version = "1.98"
+publish = false
+
+[workspace.dependencies]
+# OpenVault's crates, pinned to one commit (spec, Architecture).
+crypto = { package = "openvault-crypto", git = "https://github.com/danjboyd/OpenVault", rev = "83af9b74204693ece874d1d817b804d12accaf88" }
+memlock = { package = "openvault-memlock", git = "https://github.com/danjboyd/OpenVault", rev = "83af9b74204693ece874d1d817b804d12accaf88" }
+vault-crypto = { path = "core/crypto-use" }
+vault-model = { path = "core/model" }
+vault-verify = { path = "core/verify" }
+vault-store = { path = "core/store" }
+zeroize = "1.9.2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+
+[profile.release]
+debug = 1            # line tables, for Performance Dashboard
+overflow-checks = true
+
+[profile.dev.package."*"]
+opt-level = 2        # Argon2 and the signatures are unusably slow without it

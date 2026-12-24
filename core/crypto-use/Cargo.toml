@@ -1,0 +1,20 @@
+[package]
+name = "vault-crypto"
+description = "The only crate that calls a cryptographic library. It adds no constructions of its own."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+crypto.workspace = true
+memlock.workspace = true
+zeroize.workspace = true
+# These two move into OpenVault's crypto crate (DECISIONS.md, addition 5).
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+aws-lc-rs = "1.19.0"

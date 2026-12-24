@@ -1,0 +1,5 @@
+/target
+/build
+obj/
+*.app/
+__pycache__/
