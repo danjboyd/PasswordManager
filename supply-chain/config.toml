@@ -16,6 +16,10 @@ criteria = "safe-to-deploy"
 version = "0.9.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.aho-corasick]]
+version = "1.1.5"
+criteria = "safe-to-deploy"
+
 [[exemptions.android_system_properties]]
 version = "0.1.7"
 criteria = "safe-to-deploy"
@@ -70,6 +74,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.base64ct]]
 version = "1.8.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.bit-set]]
+version = "0.8.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.bit-vec]]
+version = "0.8.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.bit-vec]]
@@ -234,7 +246,7 @@ criteria = "safe-to-run"
 
 [[exemptions.deranged]]
 version = "0.5.9"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
 
 [[exemptions.digest]]
 version = "0.11.3"
@@ -254,6 +266,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.dunce]]
 version = "1.0.5"
+criteria = "safe-to-deploy"
+
+[[exemptions.either]]
+version = "1.19.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.elliptic-curve]]
@@ -282,6 +298,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.fallible-streaming-iterator]]
 version = "0.1.9"
+criteria = "safe-to-deploy"
+
+[[exemptions.fancy-regex]]
+version = "0.20.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.fastrand]]
@@ -400,6 +420,10 @@ criteria = "safe-to-deploy"
 version = "0.2.6"
 criteria = "safe-to-deploy"
 
+[[exemptions.itertools]]
+version = "0.15.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.itoa]]
 version = "1.0.19"
 criteria = "safe-to-deploy"
@@ -442,7 +466,7 @@ criteria = "safe-to-deploy"
 
 [[exemptions.lazy_static]]
 version = "1.5.1"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
 
 [[exemptions.lexopt]]
 version = "0.3.2"
@@ -506,7 +530,7 @@ criteria = "safe-to-deploy"
 
 [[exemptions.num-conv]]
 version = "0.2.2"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
 
 [[exemptions.num-integer]]
 version = "0.1.47"
@@ -602,7 +626,7 @@ criteria = "safe-to-deploy"
 
 [[exemptions.powerfmt]]
 version = "0.2.1"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
 
 [[exemptions.proc-macro2]]
 version = "1.0.107"
@@ -634,6 +658,18 @@ criteria = "safe-to-run"
 
 [[exemptions.redox_syscall]]
 version = "0.5.18"
+criteria = "safe-to-deploy"
+
+[[exemptions.regex]]
+version = "1.13.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.regex-automata]]
+version = "0.4.19"
+criteria = "safe-to-deploy"
+
+[[exemptions.regex-syntax]]
+version = "0.8.12"
 criteria = "safe-to-deploy"
 
 [[exemptions.ring]]
@@ -822,15 +858,15 @@ criteria = "safe-to-deploy"
 
 [[exemptions.time]]
 version = "0.3.55"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
 
 [[exemptions.time-core]]
 version = "0.1.9"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
 
 [[exemptions.time-macros]]
 version = "0.2.32"
-criteria = "safe-to-run"
+criteria = "safe-to-deploy"
 
 [[exemptions.tree_magic_mini]]
 version = "3.2.2"
@@ -930,6 +966,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.wayland-sys]]
 version = "0.31.11"
+criteria = "safe-to-deploy"
+
+[[exemptions.web-sys]]
+version = "0.3.107"
 criteria = "safe-to-deploy"
 
 [[exemptions.webpki-root-certs]]
@@ -1051,3 +1091,7 @@ criteria = "safe-to-deploy"
 [[exemptions.zmij]]
 version = "1.0.23"
 criteria = "safe-to-run"
+
+[[exemptions.zxcvbn]]
+version = "3.1.2"
+criteria = "safe-to-deploy"

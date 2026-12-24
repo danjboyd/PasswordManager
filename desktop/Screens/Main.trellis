@@ -38,6 +38,7 @@
     <label id="messageLabel" class="message" wraps="no"/>
     <button id="undoButton" class="small" action="undo:" hidden="yes">Undo</button>
     <spacer/>
+    <button id="whyButton" class="small" action="showServer:" hidden="yes">See why</button>
     <label id="reminderLabel" class="reminder" wraps="no"/>
   </row>
 
@@ -47,8 +48,10 @@
     <button kind="primary" action="noop:">Bring in</button>
   </dialog>
   <dialog id="exportPassword" title="Choose a password for the file" text="Anyone with the file and this password can read everything in your vault.">
-    <column><field id="exportPasswordField" secure="yes" a11y-label="Password" style="width: 300px; height: 36px"/>
-    <field id="exportAgainField" secure="yes" a11y-label="The same again" placeholder="The same again" style="width: 300px; height: 36px; margin-top: 8px"/></column>
+    <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Password</label>
+    <field id="exportPasswordField" secure="yes" a11y-label="Password" style="width: 300px; height: 36px"/>
+    <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">The same again</label>
+    <field id="exportAgainField" secure="yes" a11y-label="The same again" style="width: 300px; height: 36px"/></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Export</button>
   </dialog>
@@ -63,6 +66,51 @@
   <dialog id="codeDialog" title="Your recovery code" text="Write it on paper and keep it somewhere safe. It opens your vault without the passphrase, and it’s only shown once.">
     <row><label id="codeText" selectable="yes" wraps="yes" style="width: 500px; font-size: 19px; font-weight: 500; text-align: center"/></row>
     <button kind="primary" action="noop:">I’ve written it down</button>
+  </dialog>
+  <dialog id="invitation" title="Use an invitation" text="Paste all of it. It starts with https:// and works once.">
+    <field id="invitationField" a11y-label="Invitation" style="width: 420px; height: 36px"/>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Connect</button>
+  </dialog>
+  <dialog id="reconnect" title="Connect again" text="For passwords you brought back with a recovery code. The server knows them by that code.">
+    <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Server address</label>
+    <field id="addressField" a11y-label="Server address" placeholder="https://passwords.example" style="width: 420px; height: 36px"/>
+    <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">Recovery code</label>
+    <field id="recoveryField" a11y-label="Recovery code" style="width: 420px; height: 36px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Connect</button>
+  </dialog>
+  <dialog id="fingerprint" title="Is this the right server?" text="">
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">It matches</button>
+  </dialog>
+  <dialog id="letIn" title="Let in a computer" text="On the new computer, choose Join my other computer. Then type the code it shows.">
+    <field id="letInField" a11y-label="Code on the new computer" style="width: 420px; height: 36px"/>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Go on</button>
+  </dialog>
+  <dialog id="letInAsk" title="Let it in?" text="It will be able to open everything in your vault.">
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Let it in</button>
+  </dialog>
+  <dialog id="removeComputer" title="Remove it?" text="">
+    <button kind="secondary">Cancel</button>
+    <button kind="destructive" action="noop:">Remove</button>
+  </dialog>
+  <dialog id="putBack" title="Send back what it lost?" text="Only if the server’s administrator told you that they put back a backup.">
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Send it back</button>
+  </dialog>
+  <dialog id="passphrase" title="Change your passphrase" text="Only this computer uses it. Your other computers keep their own.">
+    <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Passphrase now</label>
+    <field id="currentField" secure="yes" a11y-label="Passphrase now" style="width: 340px; height: 36px"/>
+    <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">New passphrase</label>
+    <field id="changedField" secure="yes" a11y-label="New passphrase" style="width: 340px; height: 36px"/>
+    <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">The same again</label>
+    <field id="changedAgainField" secure="yes" a11y-label="The same again" style="width: 340px; height: 36px"/>
+    <label id="changedAdvice" style="height: 24px; margin-top: 8px; font-size: 15px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Change it</button>
   </dialog>
 </column>
 
@@ -104,6 +152,51 @@
 <template id="hint"><column><text id="reuse" class="hint"/></column></template>
 
 <template id="report-line"><column class="report"><text id="words" class="report-words"/></column></template>
+
+<!-- The cards for the server, locking and Health. -->
+<template id="fact">
+  <row class="line">
+    <label id="key" class="k wide"/>
+    <label id="value" class="v" wraps="yes"/>
+    <button id="act" class="small"/>
+  </row>
+</template>
+
+<template id="lock-after">
+  <row class="line">
+    <label class="k wide">Lock after</label>
+    <segmented id="lockChooser" class="kinds" items="1 min, 5 min, 15 min, 1 hour" selected="5 min" a11y-label="Lock after" action="pickLockAfter:"/>
+  </row>
+</template>
+
+<template id="risk">
+  <row id="rowBox" class="line risk">
+    <column class="names">
+      <label id="name" class="name"/>
+      <label id="under" class="under"/>
+    </column>
+    <box id="reused" class="mark saffron"><label class="mark-words on-saffron">Reused</label></box>
+    <box id="weak" class="mark cinnabar"><label class="mark-words">Weak</label></box>
+    <box id="old" class="mark plain"><label class="mark-words dark">Old</label></box>
+  </row>
+</template>
+
+<template id="alone-foot">
+  <row class="foot-row">
+    <button class="big-button" action="connectAgain:">Connect again…</button>
+    <spacer/>
+    <button class="big-button" kind="primary" action="useInvitation:">Use an invitation…</button>
+  </row>
+</template>
+
+<template id="server-foot">
+  <row class="foot-row">
+    <button class="big-button" action="syncNow:">Sync now</button>
+    <spacer/>
+    <button id="letInButton" class="big-button" kind="primary" action="letInComputer:">Let in a computer…</button>
+    <button id="sendBackButton" class="big-button" kind="primary" action="sendBack:">Send back what it lost…</button>
+  </row>
+</template>
 
 <template id="kinds">
   <row class="kinds-row"><segmented id="kindChooser" class="kinds" items="Login, Wi-Fi, Card, Note" selected="Login" a11y-label="Kind" action="pickKind:"/></row>
@@ -208,6 +301,15 @@
   .k-top { margin-top: 8px; }
   .area { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--tr-cro-rule-strong, var(--tr-border)); border-radius: 3px; background-color: var(--tr-cro-editor, Canvas); }
   .text { flex: 1; min-width: 80px; font-size: 16px; }
+  .wide { width: 128px; }
+  .risk { min-height: 54px; }
+  .mark { flex: none; height: 24px; padding: 0 10px; align-items: center; justify-content: center; border-radius: 3px; }
+  .mark-words { font-size: 15px; color: #fffdf6; }
+  .on-saffron { color: #14262b; }
+  .dark { color: var(--tr-cro-ink, CanvasText); }
+  .saffron { background-color: var(--tr-cro-saffron-face, #b87400); }
+  .cinnabar { background-color: var(--tr-cro-cinnabar-face, #a62518); }
+  .plain { border: 1px solid var(--tr-cro-rule-strong, var(--tr-border)); }
   .hint { margin: 0 0 8px 118px; font-size: 15px; color: var(--tr-cro-muted, GrayText); }
   .kinds-row { padding: 14px 0 8px 0; }
   .kinds { flex: none; height: 30px; }

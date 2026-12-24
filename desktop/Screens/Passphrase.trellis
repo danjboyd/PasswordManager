@@ -3,15 +3,19 @@
 <column class="screen">
   <window-header title="This computer"/>
   <column class="middle">
-    <label class="big">Choose a passphrase</label>
+    <label id="heading" class="big">Choose a passphrase</label>
     <text id="advice" class="say">It opens your vault. Nobody can look it up for you, so pick something you’ll remember. Four unrelated words work well.</text>
     <column class="form">
       <column id="codeBox" class="one" hidden="yes">
         <label class="k" label-for="codeField">Recovery code</label>
         <field id="codeField" class="field"/>
       </column>
+      <column id="serverBox" class="one" hidden="yes">
+        <label class="k" label-for="serverField">Server address</label>
+        <field id="serverField" class="field" placeholder="https://passwords.example"/>
+      </column>
       <column class="one">
-        <label class="k" label-for="passphraseField">Passphrase</label>
+        <row class="over"><label class="k" label-for="passphraseField">Passphrase</label><spacer/><label id="strength" class="k strength" wraps="no"/></row>
         <field id="passphraseField" class="field" secure="yes"/>
       </column>
       <column class="one">
@@ -34,6 +38,8 @@
   .form { width: 360px; gap: 12px; }
   .one { gap: 4px; }
   .k { font-size: 16px; color: var(--tr-cro-muted, GrayText); }
+  .over { align-items: center; }
+  .strength { min-width: 160px; text-align: right; }
   .field { height: 36px; min-width: 200px; }
   .problem { min-height: 40px; font-size: 16px; color: var(--tr-cro-ink, CanvasText); }
   .actions { gap: 12px; justify-content: flex-end; }

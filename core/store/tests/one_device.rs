@@ -243,7 +243,7 @@ fn a_removed_recovery_code_opens_nothing_new() {
         .devices()
         .unwrap()
         .iter()
-        .find(|d| d.1 == "Recovery code")
+        .find(|d| d.1.starts_with("Recovery code"))
         .unwrap()
         .0
         .id;

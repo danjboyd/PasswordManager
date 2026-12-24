@@ -157,8 +157,20 @@ each author's own. Nothing is built, and nothing needs it before M3.
   HMAC comes from aws-lc-rs, so there's no new library. SHA-1, SHA-256 and SHA-512
   with 6 to 8 digits are known. Steam's and counter-based codes aren't, and the app
   says so rather than show a wrong one. Copying copies the code, never its secret.
-- **Connect to a server** isn't on the first screen until there's a server to
-  connect to. **Use a saved copy** takes its place.
+- **The first screen** offers **Join my other computer** instead of the spec's
+  **Connect to a server**, because a new vault can connect at any time from its
+  settings. It also offers **Use a saved copy**.
+- **Settings are cards** beside the list, like entries, not a window of their own:
+  **Server and computers**, and **Locking and passphrase**. **Health** is one too.
+- **Password strength** comes from `zxcvbn`, a Rust port of the well-known estimator.
+  It adds 11 crates, all plain Rust with no network or files. Only passwords people
+  type get advice; ours are strong by construction. Health calls a password weak below
+  3 of 4, and old after three years.
+- **Recovery codes are named by their first four letters**, so that two on paper can
+  be told apart. The name is encrypted, and 140 random bits remain.
+- **Locking with the computer** (`VTWatch`) uses systemd-logind for sleep, the screen
+  lock and user switching, and the desktop's screen saver signal. libdbus is loaded
+  only if it's there. The settings card names only what this computer really reports.
 - **File panels** are GNUstep's own, drawn by the theme. Everything else on screen
   is a Trellis file in `desktop/Screens`.
 - **Only web addresses open.** A site that isn't http or https has no open button,
@@ -204,4 +216,6 @@ each author's own. Nothing is built, and nothing needs it before M3.
 - **`vaultserver nightly`** makes the backup, then clears old backups and the contents
   of changes replaced over 90 days ago. The spec allows no less than 90.
 - **Not built yet:** installing, which includes making the certificate, the invitation
-  as a QR code, and running `nightly` each night. The apps don't listen for notices yet.
+  as a QR code, and running `nightly` each night.
+- **A first download holds the vault** until it's all in, so the app can stall while a
+  large one arrives. Later changes are small and don't.

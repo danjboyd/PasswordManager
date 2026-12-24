@@ -4,10 +4,11 @@
   <window-header title="This computer"/>
   <column class="middle">
     <label class="big">Your passwords, on your computer</label>
-    <text class="say">Nothing to sign up for. You can add a server later to share them with your phone.</text>
+    <text class="say">Nothing to sign up for. You can add a server later to have them on all your computers.</text>
     <column class="buttons">
       <button id="startButton" kind="primary" action="start:">Start</button>
       <button action="bringIn:">Bring in a KeePass file…</button>
+      <button action="joinOther:">Join my other computer…</button>
       <button action="useCopy:">Use a saved copy…</button>
     </column>
   </column>

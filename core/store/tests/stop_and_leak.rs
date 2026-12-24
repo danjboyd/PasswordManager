@@ -96,7 +96,7 @@ fn work(path: &Path, done: &mut dyn FnMut(usize)) -> Session {
     let devices = s.devices().unwrap();
     let recovery = devices
         .iter()
-        .find(|d| d.1 == "Recovery code")
+        .find(|d| d.1.starts_with("Recovery code"))
         .unwrap()
         .0
         .id;

@@ -317,6 +317,30 @@ VaultStatus vault_pairing_finish(const VaultPairing *pairing, const char *path,
                                  VaultBytes passphrase, VaultSession **out);
 void vault_pairing_free(VaultPairing *pairing);
 
+/* ---- Advice ------------------------------------------------------------- */
+
+/* How hard a password is to guess, from 0 (at once) to 4 (not in a lifetime).
+ * Below 3 is weak. */
+uint32_t vault_strength(VaultBytes password);
+
+/* Entries whose passwords are reused, weak or unchanged for three years.
+ * It can take seconds, but leaves the session free for others between entries. */
+typedef struct VaultHealth VaultHealth;
+typedef struct VaultRisk {
+  VaultID id;
+  bool reused, weak, old;
+} VaultRisk;
+VaultStatus vault_server_health(const VaultServer *server, uint64_t now,
+                                VaultHealth **out);
+size_t vault_health_count(const VaultHealth *health);
+VaultStatus vault_health_row(const VaultHealth *health, size_t index,
+                             VaultRisk *out);
+void vault_health_free(VaultHealth *health);
+
+/* VAULT_WRONG_KEY if `current` isn't the passphrase. Takes seconds. */
+VaultStatus vault_server_change_passphrase(const VaultServer *server,
+                                           VaultBytes current, VaultBytes new_one);
+
 /* ---- This computer ----------------------------------------------------- */
 
 /* Copy a secret for 30 seconds, marked private. `vault` is the path of the

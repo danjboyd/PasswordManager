@@ -1060,12 +1060,11 @@ impl Session {
         let mut code = vault_crypto::locked(RECOVERY_LEN)?;
         rng::fill(code.as_mut_slice());
         let recovery = DeviceKeys::from_recovery_code(code.as_slice())?;
-        let device = keyring::describe(
-            &recovery,
-            DeviceType::Recovery,
-            "Recovery code",
-            &self.user_key,
-        )?;
+        let text = zeroize::Zeroizing::new(to_code(code.as_slice()));
+        // The start of it tells two codes on paper apart. The name is
+        // encrypted, and the other 140 bits are as good as 160.
+        let name = format!("Recovery code {}…", text.get(..4).unwrap_or_default());
+        let device = keyring::describe(&recovery, DeviceType::Recovery, &name, &self.user_key)?;
         let (signed, log) = keyring::add_device(self.person()?, keys, &self.user_key, device)?;
         if let Some((wire, token)) = server.zip(token) {
             self.post_devices(wire, &token, &signed, &[])?;
@@ -1074,7 +1073,7 @@ impl Session {
         store_user_item(&tx, &log, &signed)?;
         tx.commit()?;
         self.people.insert(self.user, log);
-        Ok(zeroize::Zeroizing::new(to_code(code.as_slice())))
+        Ok(text)
     }
 
     /// Remove devices or recovery codes. This person's vaults get new keys, so

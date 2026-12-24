@@ -447,7 +447,7 @@ fn bring_back(lab: &Lab, name: &str, file: &[u8], code: &[u8]) -> Session {
 
 fn id_of(s: &Session, name: &str) -> vault_model::DeviceId {
     let all = s.devices().unwrap();
-    all.iter().find(|(_, n)| n == name).unwrap().0.id
+    all.iter().find(|(_, n)| n.starts_with(name)).unwrap().0.id
 }
 
 #[test]
@@ -554,7 +554,7 @@ fn a_removal_made_apart_is_never_dropped() {
     let mut b = bring_back(&lab, "b", &file, code.as_slice());
     b.remove_devices(&[old], None).unwrap();
     let names: Vec<_> = b.devices().unwrap().into_iter().map(|d| d.1).collect();
-    assert!(names.contains(&"b".into()) && names.contains(&"Recovery code".into()));
+    assert!(names.contains(&"b".into()) && names.iter().any(|n| n.starts_with("Recovery code")));
     let new = add(&mut b, "After", "Two-2");
     go(&mut b).unwrap();
     lab.sync(&mut b);

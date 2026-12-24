@@ -89,6 +89,8 @@ extern NSString *const VKVaultDidChangeNotification;
 - (void) setText: (nullable NSString *)text forField: (VKField)field;
 /* Whether the user typed anything, so leaving should keep it. */
 @property (readonly) BOOL isTouched;
+/* The password is still the one we made, so there's no advice to give. */
+@property (readonly) BOOL hasMadePassword;
 @end
 
 /* ---- What an import did ------------------------------------------------ */
@@ -96,6 +98,13 @@ extern NSString *const VKVaultDidChangeNotification;
 @interface VKReport : NSObject
 @property (readonly) NSInteger added, already;
 @property (readonly) NSArray<NSString *> *lines;
+@end
+
+/* ---- Health ------------------------------------------------------------ */
+
+@interface VKRisk : NSObject
+@property (readonly) VKRow *row;
+@property (readonly) BOOL reused, weak, old;
 @end
 
 /* ---- Computers --------------------------------------------------------- */
@@ -208,6 +217,16 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) importFile: (NSString *)path password: (NSString *)password
                done: (void (^)(VKReport *_Nullable, NSError *_Nullable))done;
 
+/* ---- Advice ---- */
+
+/* From 0 to 4; below 3 is weak. For what someone is typing, and nothing else. */
++ (NSInteger) strengthOf: (NSString *)password;
+/* "Easy to guess" and so on. Empty for no password. */
++ (NSString *) strengthText: (NSString *)password;
+/* Looks at every password in the background. Rows of the current vault. */
+- (void) checkHealth: (void (^)(NSArray<VKRisk *> *_Nullable, NSError *_Nullable))done;
+- (void) changePassphrase: (NSString *)current to: (NSString *)passphrase done: (VKDone)done;
+
 /* ---- A server ----
  * Once there is one, syncing goes on by itself while the vault is open. The
  * rest here can take a while, and calls back on the main thread. */
@@ -248,6 +267,8 @@ typedef void (^VKDone)(NSError *_Nullable error);
 /* ---- Locking by itself ---- */
 
 @property (nonatomic) NSTimeInterval lockAfter;   /* 300 */
+/* The same, remembered in the vault. */
+- (BOOL) rememberLockAfter: (NSTimeInterval)seconds error: (NSError **)error;
 /* Call on every key press and mouse press. */
 - (void) userIsHere;
 /* Lock if it's time, and update the countdown. The app calls it each second. */

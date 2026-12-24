@@ -543,3 +543,109 @@ pub unsafe extern "C" fn vault_unsent(
         Ok(())
     })
 }
+
+// ---- Advice ----------------------------------------------------------------
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_strength(password: VaultBytes) -> u32 {
+    ask(0, || {
+        // SAFETY: vault.h's contract.
+        let p = unsafe { password.text() }.ok()?;
+        Some(vault_advice::strength(p, &[]).into())
+    })
+}
+
+/// Entries whose passwords could be better.
+#[derive(Debug)]
+pub struct VaultHealth(Vec<vault_advice::Risk>);
+
+/// As in `vault.h`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct VaultRisk {
+    id: VaultId,
+    reused: bool,
+    weak: bool,
+    old: bool,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_server_health(
+    server: *const VaultServer,
+    now: u64,
+    out: *mut *mut VaultHealth,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let session = &object(server)?.session;
+            let ids: Vec<EntryId> = session.open()?.list().iter().map(|l| l.id).collect();
+            let mut health = vault_advice::Health::new(now);
+            for id in ids {
+                // One at a time, so that the app can use the session between.
+                let entry = session.open()?.entry(id);
+                match entry {
+                    Ok(e) => health.look(id, &e),
+                    Err(Error::NotFound) => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            Ok(VaultHealth(health.done()))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_health_count(health: *const VaultHealth) -> usize {
+    // SAFETY: vault.h's contract.
+    ask(0, || unsafe { object(health) }.ok().map(|h| h.0.len()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_health_row(
+    health: *const VaultHealth,
+    index: usize,
+    out: *mut VaultRisk,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        let r = object(health)?.0.get(index).ok_or(VaultStatus::NotFound)?;
+        put(
+            out,
+            VaultRisk {
+                id: VaultId { bytes: r.id.0 },
+                reused: r.reused,
+                weak: r.weak,
+                old: r.old,
+            },
+        );
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_health_free(health: *mut VaultHealth) {
+    // SAFETY: vault.h's contract.
+    unsafe { free(health) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_server_change_passphrase(
+    server: *const VaultServer,
+    current: VaultBytes,
+    new: VaultBytes,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (server, current, new) = unsafe { (object(server)?, current.get()?, new.get()?) };
+        if new.is_empty() {
+            return Err(VaultStatus::BadArgument);
+        }
+        let cost = Cost::calibrate()?;
+        let mut s = server.session.open()?;
+        if !s.is_passphrase(current)? {
+            return Err(VaultStatus::WrongKey);
+        }
+        Ok(s.set_passphrase(new, cost)?)
+    })
+}

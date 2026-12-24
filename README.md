@@ -37,7 +37,11 @@ DECISIONS.md. Source `GNUstep.sh` first.
 cargo build -p vault-ffi -p vault
 make -C VaultKit check
 make -C desktop TRELLIS=/path/to/gnustep-trellis
+make -C desktop/Tests && desktop/Tests/watch.py
 ```
+
+`watch.py` tests locking with the computer. It needs `dbus-daemon` and Python's
+`dbus` and `gi`.
 
 Run `desktop/Vault.app/Vault -GSTheme /path/to/Cromatica.theme`. To try it apart
 from your own vault, set `VAULT_FILE` to a new file name.

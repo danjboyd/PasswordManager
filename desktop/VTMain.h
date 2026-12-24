@@ -1,16 +1,22 @@
 /* The list, the card and the status bar. */
 #import "VTWindow.h"
+#import "VTWatch.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @interface VTMain : NSObject <VTScreen>
 - (instancetype) initWithWindow: (VTWindow *)window vault: (VKVault *)vault;
 - (void) show;
+/* To say what else locks the vault. */
+@property (nonatomic, strong) VTWatch *watch;
 - (void) bringInFile: (NSString *)path;
 
 /* The app menu's commands. */
 - (IBAction) showPasswords: (nullable id)sender;
 - (IBAction) showDeleted: (nullable id)sender;
+- (IBAction) showHealth: (nullable id)sender;
+- (IBAction) showServer: (nullable id)sender;
+- (IBAction) showLocking: (nullable id)sender;
 - (IBAction) focusSearch: (nullable id)sender;
 - (IBAction) addEntry: (nullable id)sender;
 /// Copy some of the text in a field. It leaves the clipboard like a password.

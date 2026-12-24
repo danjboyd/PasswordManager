@@ -866,7 +866,7 @@ fn a_server_stopped_at_any_step_leaves_whole_changes() {
             .devices()
             .unwrap()
             .iter()
-            .filter(|(d, n)| d.id == id || n == "Recovery code")
+            .filter(|(d, n)| d.id == id || n.starts_with("Recovery code"))
             .map(|(d, _)| d.id)
             .collect();
         if !extra.is_empty() {

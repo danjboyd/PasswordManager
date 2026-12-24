@@ -1,13 +1,14 @@
 #import "VTFirst.h"
 
-@interface VTFirst ()
+@interface VTFirst () <NSTextFieldDelegate>
 @property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton;
-@property (nonatomic, strong) NSTextField *codeField, *passphraseField, *againField;
-@property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel;
-@property (nonatomic, strong) TRBoxView *codeBox, *paper;
+@property (nonatomic, strong) NSTextField *codeField, *serverField, *passphraseField, *againField;
+@property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading;
+@property (nonatomic, strong) TRBoxView *codeBox, *serverBox, *paper;
 - (IBAction) start: (id)sender;
 - (IBAction) bringIn: (id)sender;
 - (IBAction) useCopy: (id)sender;
+- (IBAction) joinOther: (id)sender;
 - (IBAction) back: (id)sender;
 - (IBAction) makeVault: (id)sender;
 - (IBAction) makeCode: (id)sender;
@@ -22,6 +23,9 @@
   VKVault *_vault;
   NSString *_file;        /* to bring in once there's a vault */
   NSString *_savedCopy;   /* to restore from */
+  BOOL _joins;            /* gets its passwords from another computer */
+  BOOL _waits;            /* for the code to be typed there */
+  BOOL _stops;            /* because they pressed Stop */
 }
 
 - (instancetype) initWithWindow: (VTWindow *)w vault: (VKVault *)v
@@ -48,6 +52,8 @@
 
   if ([_codeField window] != nil && ![[_codeBox superview] isHidden] && _savedCopy != nil)
     first = _codeField;
+  else if (_joins && [_serverField window] != nil)
+    first = _serverField;
   else if ([_passphraseField window] != nil)
     first = _passphraseField;
   else if ([_doneButton window] != nil)
@@ -60,6 +66,16 @@
   for (NSTextField *f in [self fields])
     [f setStringValue: @""];
   [_codeLabel setStringValue: @""];
+  [_strength setStringValue: @""];
+}
+
+/* While choosing a passphrase, how hard it is to guess. */
+- (void) controlTextDidChange: (NSNotification *)n
+{
+  NSText *editor = [[n userInfo] objectForKey: @"NSFieldEditor"];
+
+  if ([n object] == _passphraseField && [_strength window] != nil)
+    [_strength setStringValue: [VKVault strengthText: [editor string] ?: @""]];
 }
 
 - (NSArray *) fields
@@ -68,6 +84,8 @@
 
   if (_codeField != nil && _savedCopy != nil)
     [a addObject: _codeField];
+  if (_serverField != nil && _joins)
+    [a addObject: _serverField];
   if (_passphraseField != nil)
     [a addObject: _passphraseField];
   if (_againField != nil && [_againField window] != nil)
@@ -113,6 +131,14 @@
 - (IBAction) start: (id)sender
 {
   _file = _savedCopy = nil;
+  _joins = NO;
+  [self askForPassphrase];
+}
+
+- (IBAction) joinOther: (id)sender
+{
+  _file = _savedCopy = nil;
+  _joins = YES;
   [self askForPassphrase];
 }
 
@@ -124,6 +150,7 @@
     return;
   _file = f;
   _savedCopy = nil;
+  _joins = NO;
   [self askForPassphrase];
 }
 
@@ -135,12 +162,25 @@
     return;
   _savedCopy = f;
   _file = nil;
+  _joins = NO;
   [self askForPassphrase];
 }
 
 - (void) askForPassphrase
 {
-  if ([_window showScreen: @"Passphrase" owner: self] == nil || _savedCopy == nil)
+  if ([_window showScreen: @"Passphrase" owner: self] == nil)
+    return;
+  [_passphraseField setDelegate: self];
+  if (_joins)
+    {
+      [(TRBoxView *)[_serverBox superview] setHidden: NO forSubview: _serverBox];
+      [_heading setStringValue: @"Join your other computer"];
+      [_advice setStringValue: @"Your other computer shows the server’s address under Settings,"
+        @" Server and computers. The passphrase is for this computer only."];
+      [_goButton setTitle: @"Show the code"];
+      [_window makeFirstResponder: _serverField];
+    }
+  if (_savedCopy == nil)
     return;
   [(TRBoxView *)[_codeBox superview] setHidden: NO forSubview: _codeBox];
   [_advice setStringValue: @"Type the recovery code you wrote down, then choose the passphrase"
@@ -151,8 +191,44 @@
 
 - (IBAction) back: (id)sender
 {
-  if (![_vault isBusy])
+  if (_waits)
+    {
+      [_backButton setEnabled: NO];
+      [_problem setStringValue: @"Stopping…"];
+      _stops = YES;
+      [_vault stopPairing];
+    }
+  else if (![_vault isBusy])
     [self show];
+}
+
+/* Get the vault from another computer. */
+- (void) joinWith: (NSString *)passphrase
+{
+  NSString *address = [_serverField stringValue];
+
+  [_vault pairWithServer: address passphrase: passphrase showCode: ^(NSString *code) {
+    self->_waits = YES;
+    self->_stops = NO;
+    if ([self->_window showScreen: @"Pair" owner: self] != nil)
+      [self->_codeLabel setStringValue: code];
+  } done: ^(NSError *error) {
+    BOOL waited = self->_waits;
+
+    self->_waits = NO;
+    if (error == nil)
+      [self open];
+    else
+      {
+        if (waited)
+          {
+            [self askForPassphrase];
+            [self->_serverField setStringValue: address];
+          }
+        [self say: waited && self->_stops ? @"" : [error localizedDescription]
+              at: self->_serverField];
+      }
+  }];
 }
 
 - (void) busy: (BOOL)busy saying: (NSString *)words
@@ -188,6 +264,12 @@
       [_againField setStringValue: @""];
       return;
     }
+  if (_joins)
+    {
+      [self busy: YES saying: @"Reaching the server…"];
+      [self joinWith: p];
+      return;
+    }
   [self busy: YES saying: _savedCopy == nil ? @"Making your vault…" : @"Restoring your passwords…"];
   if (_savedCopy != nil)
     [_vault restoreCopy: _savedCopy recoveryCode: [_codeField stringValue] passphrase: p
@@ -217,18 +299,27 @@
 
 - (IBAction) makeCode: (id)sender
 {
-  TRBoxView *column = (TRBoxView *)[_paper superview];
-  NSError *error = nil;
-  NSString *code = [_vault addRecoveryCode: &error];
+  __weak VTFirst *weak = self;
 
-  [_problem setStringValue: code != nil ? @"" : [error localizedDescription]];
-  if (code == nil)
-    return;
-  [_codeLabel setStringValue: code];
-  [column setHidden: NO forSubview: _paper];
-  [column setHidden: YES forSubview: _codeButton];
-  [column layoutTrellisIfNeeded];
-  [_window makeFirstResponder: _saveButton];
+  [_codeButton setEnabled: NO];
+  [_vault addRecoveryCode: ^(NSString *code, NSError *error) {
+    VTFirst *me = weak;
+    TRBoxView *column;
+
+    if (me == nil || [me->_window screenOwner] != me || [me->_doneButton window] == nil)
+      return;
+    column = (TRBoxView *)[me->_paper superview];
+    [me->_codeButton setEnabled: YES];
+    [me->_problem setStringValue: code != nil ? @"" : [error localizedDescription]];
+    if (code == nil)
+      return;
+    /* First, or its ring stays behind for a moment. */
+    [me->_window makeFirstResponder: me->_saveButton];
+    [me->_codeLabel setStringValue: code];
+    [column setHidden: NO forSubview: me->_paper];
+    [column setHidden: YES forSubview: me->_codeButton];
+    [column layoutTrellisIfNeeded];
+  }];
 }
 
 - (IBAction) saveCopy: (id)sender

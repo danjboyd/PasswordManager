@@ -2,6 +2,7 @@
 #import <AppKit/AppKit.h>
 #import "VTFirst.h"
 #import "VTMain.h"
+#import "VTWatch.h"
 
 @interface VTApp : NSObject <NSApplicationDelegate>
 @end
@@ -13,6 +14,7 @@
   VTFirst *_first;
   VTMain *_main;
   NSTimer *_timer;
+  VTWatch *_watch;
 }
 
 static void
@@ -43,6 +45,7 @@ group(NSMenu *menu, NSString *title)
   m = group(menu, @"Show\u00a0");
   add(m, @"All passwords", @selector(showPasswords:), @"", 0, _main);
   add(m, @"Recently deleted", @selector(showDeleted:), @"", 0, _main);
+  add(m, @"Health", @selector(showHealth:), @"", 0, _main);
   add(m, @"Search", @selector(focusSearch:), @"f", NSControlKeyMask, _main);
   m = group(menu, @"Passwords");
   add(m, @"Add", @selector(addEntry:), @"n", NSControlKeyMask, _main);
@@ -62,6 +65,9 @@ group(NSMenu *menu, NSString *title)
   add(m, @"Paste", @selector(paste:), @"v", NSControlKeyMask, nil);
   add(m, @"Select all", @selector(selectAll:), @"a", NSControlKeyMask, nil);
   m = group(menu, @"Settings");
+  add(m, @"Server and computers", @selector(showServer:), @"", 0, _main);
+  add(m, @"Locking and passphrase", @selector(showLocking:), @"", 0, _main);
+  [m addItem: [NSMenuItem separatorItem]];
   add(m, @"New recovery code…", @selector(makeRecoveryCode:), @"", 0, _main);
   add(m, @"Save a copy…", @selector(saveCopy:), @"", 0, _main);
   [m addItem: [NSMenuItem separatorItem]];
@@ -87,6 +93,12 @@ group(NSMenu *menu, NSString *title)
   [_window setVault: _vault];
   _first = [[VTFirst alloc] initWithWindow: _window vault: _vault];
   _main = [[VTMain alloc] initWithWindow: _window vault: _vault];
+  {
+    VKVault *vault = _vault;
+
+    _watch = [[VTWatch alloc] initWithAway: ^{ [vault lock]; }];
+    [_main setWatch: _watch];
+  }
   [_first setWhenOpen: ^(NSString *file) { [me openedWith: file]; }];
   [self makeMenu];
   [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(vaultLocked:)

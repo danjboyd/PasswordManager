@@ -27,6 +27,7 @@ undocumented_unsafe_blocks = "deny"
 missing_safety_doc = "allow"   # one contract for all of them, in vault.h
 
 [dependencies]
+vault-advice.workspace = true
 vault-clip.workspace = true
 vault-convert.workspace = true
 vault-crypto.workspace = true

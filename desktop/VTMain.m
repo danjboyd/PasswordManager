@@ -1,62 +1,9 @@
-#import "VTMain.h"
-#import "TRVirtualBox.h"
-#import "TRWindowHeader.h"
-#import "TRDialog.h"
+#import "VTMainPrivate.h"
 
 /* The card can ask for the name too, which isn't one of a kind's fields. */
 static NSString *const draftKey = @"draft";
 
-@interface VTMain () <TRVirtualDataSource, NSTextFieldDelegate, NSTextViewDelegate>
-@property (nonatomic, strong) TRWindowHeader *header;
-@property (nonatomic, strong) NSTextField *searchField, *messageLabel, *reminderLabel, *nothing;
-@property (nonatomic, strong) NSButton *addButton, *undoButton, *listButton;
-@property (nonatomic, strong) TRBoxView *body, *side, *cardHolder;
-@property (nonatomic, strong) NSScrollView *cardScroll;
-@property (nonatomic, strong) TRVirtualBox *list;
-@property (nonatomic, strong) TRDialog *filePassword, *exportPassword, *plainExport, *purge, *codeDialog;
-@property (nonatomic, strong) NSTextField *filePasswordField, *exportPasswordField, *exportAgainField;
-@property (nonatomic, strong) NSTextField *codeText;
-- (IBAction) showList: (id)sender;
-- (IBAction) cancelEdit: (id)sender;
-- (IBAction) replacePassword: (id)sender;
-- (IBAction) addField: (id)sender;
-- (IBAction) pickKind: (id)sender;
-- (IBAction) discardDraft: (id)sender;
-- (IBAction) saveDraft: (id)sender;
-- (IBAction) showField: (id)sender;
-- (IBAction) showEarlier: (id)sender;
-- (IBAction) toggleEarlier: (id)sender;
-- (IBAction) copyField: (id)sender;
-- (IBAction) copyEarlier: (id)sender;
-- (IBAction) restoreEarlier: (id)sender;
-- (IBAction) keepChoice: (id)sender;
-- (IBAction) copyChoice: (id)sender;
-- (IBAction) openSite: (id)sender;
-- (IBAction) restoreEntry: (id)sender;
-- (IBAction) purgeEntry: (id)sender;
-- (IBAction) noop: (id)sender;
-@end
-
 @implementation VTMain
-{
-  VTWindow *_window;
-  VKVault *_vault;
-  TRMarkupDocument *_doc;
-  NSArray *_items;            /* VKRow, or NSString for a category's heading */
-  NSArray *_shownRows;        /* the rows _items came from */
-  NSString *_selected;        /* a key, "draft", or nil */
-  NSMutableSet *_revealed;    /* fields, and -1-n for earlier passwords */
-  VKField _editing;           /* 0 when nothing is being edited */
-  NSView *_input;             /* its field or text area */
-  NSString *_generated;       /* the new password offered while replacing */
-  NSTextField *_codeLabel;    /* shows the running one-time code */
-  NSMutableSet *_asked;       /* optional fields opened while adding */
-  NSArray *_reportLines;
-  NSString *_reportTitle;
-  BOOL _showsEarlier;
-  BOOL _narrow, _cardInFront; /* when narrow, list and card take turns */
-  BOOL _building;
-}
 
 - (instancetype) initWithWindow: (VTWindow *)w vault: (VKVault *)v
 {
@@ -117,18 +64,32 @@ static NSString *const draftKey = @"draft";
   _generated = nil;
   _selected = nil;
   _reportLines = nil;
+  _panel = nil;
+  _risks = nil;
   [_revealed removeAllObjects];
   [_asked removeAllObjects];
-  for (NSTextField *f in @[_searchField ?: (id)[NSNull null], _filePasswordField ?: (id)[NSNull null],
-                           _exportPasswordField ?: (id)[NSNull null],
-                           _exportAgainField ?: (id)[NSNull null], _codeText ?: (id)[NSNull null]])
-    if ((id)f != [NSNull null])
-      [f setStringValue: @""];
+  [_searchField setStringValue: @""];
+  [_filePasswordField setStringValue: @""];
+  [_exportPasswordField setStringValue: @""];
+  [_exportAgainField setStringValue: @""];
+  [_codeText setStringValue: @""];
+  [self clearPanelFields];
   [[TRDialog shownDialogForWindow: _window] end];
   [self clear: _cardHolder];
   _items = nil;
   _shownRows = nil;
   [_list setDataSource: nil];
+}
+
+- (void) clearPanelFields
+{
+  [_invitationField setStringValue: @""];
+  [_recoveryField setStringValue: @""];
+  [_letInField setStringValue: @""];
+  [_currentField setStringValue: @""];
+  [_changedField setStringValue: @""];
+  [_changedAgainField setStringValue: @""];
+  [_changedAdvice setStringValue: @""];
 }
 
 static BOOL
@@ -213,7 +174,7 @@ isTyping(id responder)
       [self selectionMoved];
       [self focusSearch: nil];
     }
-  else if (_reportLines != nil)
+  else if (_reportLines != nil || _panel != nil)
     [self selectKey: [self firstKey]];
   else if (_narrow && _cardInFront)
     [self showList: nil];
@@ -290,8 +251,10 @@ isTyping(id responder)
       [a addObject: r];
     }
   _items = a;
-  [_list reloadData];
+  /* First, so that the list has its size when it fills. */
   [self refreshNothing];
+  [_side layoutTrellisIfNeeded];
+  [_list reloadData];
 }
 
 - (void) refreshNothing
@@ -452,6 +415,7 @@ planeOfKind(VKKind kind)
   _generated = nil;
   _selected = [key copy];
   _reportLines = nil;
+  _panel = nil;
   _showsEarlier = NO;
   [_revealed removeAllObjects];
   [self selectionMoved];
@@ -469,16 +433,38 @@ planeOfKind(VKKind kind)
 
 - (void) vaultChanged: (NSNotification *)n
 {
+  NSArray *before = _shownRows;
+
   if (![_vault isUnlocked] || [_window screenOwner] != self)
     return;
   [self refreshList];
   [self refreshStatus];
-  [self refreshCode];
+  if (![_vault isWorking])
+    [self refreshCode];
+  /* Another computer may have changed what's on the card, or deleted it. */
+  if ((_shownRows != before || [_panel isEqual: @"server"]) && ![_vault isWorking])
+    {
+      [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(catchUp) object: nil];
+      [self performSelector: @selector(catchUp) withObject: nil afterDelay: 0];
+    }
+}
+
+- (void) catchUp
+{
+  if (![_vault isUnlocked] || [_window screenOwner] != self
+      || [_selected isEqual: draftKey] || _reportLines != nil)
+    return;
+  _risks = nil;
+  if (_panel == nil && [self indexOfKey: _selected] == NSNotFound)
+    [self selectKey: [self firstKey]];
+  else
+    [self rebuild];
 }
 
 - (void) refreshStatus
 {
   TRBoxView *bar = (TRBoxView *)[_undoButton superview];
+  NSString *title;
 
   [_messageLabel setStringValue: [_vault message]];
   [_reminderLabel setStringValue: [_vault reminder]];
@@ -486,7 +472,14 @@ planeOfKind(VKKind kind)
   [bar invalidateSubview: _messageLabel];
   [bar invalidateSubview: _reminderLabel];
   [bar setHidden: ![_vault messageHasUndo] forSubview: _undoButton];
-  [_header setTitle: [_vault showsDeleted] ? @"Recently deleted" : @"This computer"];
+  [bar setHidden: ![_vault isUnlocked] || [[_vault syncProblem] length] == 0 forSubview: _whyButton];
+  title = [[NSURL URLWithString: [_vault serverAddress] ?: @""] host];
+  if ([_vault showsDeleted])
+    title = @"Recently deleted";
+  else if ([title length] == 0)
+    title = @"This computer";
+  if (![title isEqual: [_header title]])
+    [_header setTitle: title];
 }
 
 /* Say what went wrong, if something did. */
@@ -525,7 +518,9 @@ planeOfKind(VKKind kind)
   _input = nil;
   _codeLabel = nil;
   [self clear: _cardHolder];
-  if (_reportLines != nil)
+  if (_panel != nil)
+    [self buildPanel];
+  else if (_reportLines != nil)
     [self buildReport];
   else if ([_selected isEqual: draftKey] && [_vault draft] != nil)
     [self buildDraft];
@@ -572,14 +567,6 @@ planeOfKind(VKKind kind)
       [VTFind(l, @"words") setStringValue: s];
       [lines addSubview: l];
     }
-}
-
-static void
-hide(NSView *line, NSString *name, BOOL hidden)
-{
-  NSView *v = VTFind(line, name);
-
-  [(TRBoxView *)[v superview] setHidden: hidden forSubview: v];
 }
 
 - (void) onClick: (NSView *)box do: (void (^)(void))what label: (NSString *)label
@@ -641,10 +628,10 @@ hide(NSView *line, NSString *name, BOOL hidden)
 
       [b setTitle: e.changedText];
       [VTFind(f, @"unchanged") setStringValue: e.changedText];
-      hide(f, @"changed", !more);
-      hide(f, @"unchanged", more);
+      VTHide(f, @"changed", !more);
+      VTHide(f, @"unchanged", more);
       /* With two values waiting, each has its own button. */
-      hide(f, @"copyBar", ![e hasField: VKMainSecretOfKind(e.kind)]
+      VTHide(f, @"copyBar", ![e hasField: VKMainSecretOfKind(e.kind)]
            || [[e choicesForField: VKMainSecretOfKind(e.kind)] count] > 1);
       if (e.kind != VKKindLogin && e.kind != VKKindWiFi)
         [copy setLabel: e.kind == VKKindCard ? @"Copy number" : @"Copy note" forSegment: 0];
@@ -663,8 +650,8 @@ hide(NSView *line, NSString *name, BOOL hidden)
 
   if (has && (!hidden || shown))
     text = [e textForField: field];
-  hide(l, @"dots", !(has && hidden && !shown) || field == VKFieldOneTimeCode);
-  hide(l, @"value", has && hidden && !shown && field != VKFieldOneTimeCode);
+  VTHide(l, @"dots", !(has && hidden && !shown) || field == VKFieldOneTimeCode);
+  VTHide(l, @"value", has && hidden && !shown && field != VKFieldOneTimeCode);
   /* A site asks for the old password beside the new one. */
   replacing = field == VKFieldPassword && _generated != nil;
   [VTFind(l, @"key") setStringValue: replacing ? @"Old password" : VKFieldLabel(field)];
@@ -675,10 +662,10 @@ hide(NSView *line, NSString *name, BOOL hidden)
     }
   [value setStringValue: text];
   VTAim(l, self, field);
-  hide(l, @"show", !(has && hidden) || field == VKFieldOneTimeCode);
-  hide(l, @"copy", !has || (hidden && field != VKFieldOneTimeCode && field != VKFieldCardCode && !replacing)
+  VTHide(l, @"show", !(has && hidden) || field == VKFieldOneTimeCode);
+  VTHide(l, @"copy", !has || (hidden && field != VKFieldOneTimeCode && field != VKFieldCardCode && !replacing)
        || field == VKFieldSite || field == VKFieldCategory);
-  hide(l, @"open", !(has && field == VKFieldSite) || [self siteOf: e] == nil);
+  VTHide(l, @"open", !(has && field == VKFieldSite) || [self siteOf: e] == nil);
   if (!deleted && !replacing)
     [self onClick: VTFind(l, @"valueBox") do: ^{ [me edit: field]; }
             label: [@"Change " stringByAppendingString: [VKFieldLabel(field) lowercaseString]]];
@@ -740,12 +727,24 @@ hide(NSView *line, NSString *name, BOOL hidden)
   [self hintReuse: _generated under: f except: _selected];
 }
 
-- (void) hintReuse: (NSString *)password under: (NSView *)foot except: (NSString *)key
+/* "Easy to guess. Also used for Mail." */
+- (NSString *) adviceOn: (NSString *)password typed: (BOOL)typed except: (NSString *)key
 {
   NSArray *t = [password length] > 0 ? [_vault titlesUsingPassword: password except: key] : @[];
+  NSMutableArray *a = [NSMutableArray array];
 
-  [VTFind(foot, @"words") setStringValue: [t count] == 0 ? @"Change it on the site first."
-    : [@"Also used for " stringByAppendingString: [t componentsJoinedByString: @", "]]];
+  if (typed && [password length] > 0)
+    [a addObject: [[VKVault strengthText: password] stringByAppendingString: @"."]];
+  if ([t count] > 0)
+    [a addObject: [NSString stringWithFormat: @"Also used for %@.", [t componentsJoinedByString: @", "]]];
+  return [a componentsJoinedByString: @" "];
+}
+
+- (void) hintReuse: (NSString *)password under: (NSView *)foot except: (NSString *)key
+{
+  NSString *s = [self adviceOn: password typed: ![password isEqual: _offered] except: key];
+
+  [VTFind(foot, @"words") setStringValue: [s length] == 0 ? @"Change it on the site first." : s];
 }
 
 - (void) addEarlier: (VKEntry *)e to: (TRBoxView *)lines
@@ -761,8 +760,8 @@ hide(NSView *line, NSString *name, BOOL hidden)
           stringByAppendingString: [when substringFromIndex: 1]];
       [VTFind(l, @"key") setStringValue: when];
       [VTFind(l, @"value") setStringValue: shown ? [e earlierPassword: old.index] : @""];
-      hide(l, @"dots", shown);
-      hide(l, @"value", !shown);
+      VTHide(l, @"dots", shown);
+      VTHide(l, @"value", !shown);
       VTAim(l, self, old.index);
       [lines addSubview: l];
     }
@@ -818,7 +817,7 @@ hide(NSView *line, NSString *name, BOOL hidden)
   if (_editing != 0)
     [self commitEdit];
   if (field == VKFieldPassword && [[_vault entryForKey: _selected] hasField: field])
-    _generated = [_vault generatePassword];
+    _generated = _offered = [_vault generatePassword];
   else
     _editing = field;
   [self buildCard];
@@ -916,6 +915,8 @@ textIn(id input)
       [_vault setSearch: text];
       [self searchChanged];
     }
+  else if (f == _changedField)
+    [self typedInPanel: f text: text];
   else if (_generated != nil && f == _input)
     {
       _generated = text;
@@ -1024,14 +1025,14 @@ textIn(id input)
 - (void) hintDraft
 {
   NSTextField *h = VTFind(_cardHolder, @"reuse");
-  NSString *p = [[_vault draft] textForField: VKFieldPassword];
-  NSArray *t = [p length] > 0 ? [_vault titlesUsingPassword: p except: nil] : @[];
+  VKDraft *d = [_vault draft];
+  NSString *s = [self adviceOn: [d textForField: VKFieldPassword] typed: ![d hasMadePassword]
+                        except: nil];
 
   if (h == nil)
     return;
-  [h setStringValue: [t count] == 0 ? @""
-    : [@"Also used for " stringByAppendingString: [t componentsJoinedByString: @", "]]];
-  [(TRBoxView *)[h superview] setHidden: [t count] == 0 forSubview: h];
+  [h setStringValue: s];
+  [(TRBoxView *)[h superview] setHidden: [s length] == 0 forSubview: h];
 }
 
 - (NSView *) draftInput: (VKField)field
@@ -1312,6 +1313,26 @@ textIn(id input)
   [self selectKey: [self firstKey]];
 }
 
+- (void) showPanel: (NSString *)name
+{
+  if (![_vault isUnlocked])
+    return;
+  if (_editing != 0)
+    [self commitEdit];
+  _generated = nil;
+  _selected = nil;
+  _reportLines = nil;
+  _panel = name;
+  _risks = nil;
+  [self selectionMoved];
+  _cardInFront = YES;
+  [self fitWidth];
+  [self buildCard];
+}
+
+- (IBAction) showServer: (id)sender { [self showPanel: @"server"]; }
+- (IBAction) showLocking: (id)sender { [self showPanel: @"locking"]; }
+- (IBAction) showHealth: (id)sender { [self showPanel: @"health"]; }
 - (IBAction) showPasswords: (id)sender { [self showDeletedNow: NO]; }
 - (IBAction) showDeleted: (id)sender { [self showDeletedNow: YES]; }
 
@@ -1401,6 +1422,7 @@ textIn(id input)
       return;
     self->_reportTitle = @"Brought in";
     self->_selected = nil;
+    self->_panel = nil;
     self->_reportLines = [self linesFor: report from: path];
     [self refreshList];
     [self selectionMoved];
@@ -1458,22 +1480,30 @@ textIn(id input)
 
   if (path != nil)
     (void)[self check: [_vault writeCopyTo: path error: &error] error: error];
+  [self rebuildLater];
 }
 
 - (IBAction) makeRecoveryCode: (id)sender { [self next: @selector(makeRecoveryCodeNow)]; }
 
 - (void) makeRecoveryCodeNow
 {
-  NSError *error = nil;
-  NSString *code = [_vault addRecoveryCode: &error];
+  __weak VTMain *weak = self;
 
-  if (![self check: code != nil error: error])
+  [_vault addRecoveryCode: ^(NSString *code, NSError *error) {
+    [weak showCode: code error: error];
+  }];
+}
+
+- (void) showCode: (NSString *)code error: (NSError *)error
+{
+  if (![_vault isUnlocked] || ![self check: code != nil error: error])
     return;
   [_codeText setStringValue: code];
   [_codeDialog beginForWindow: _window completion: ^(NSButton *b) {
     (void)b;
     [self->_codeText setStringValue: @""];
   }];
+  [self rebuildLater];
 }
 
 - (BOOL) validateMenuItem: (NSMenuItem *)item
@@ -1504,3 +1534,11 @@ textIn(id input)
 }
 
 @end
+
+void
+VTHide(NSView *root, NSString *name, BOOL hidden)
+{
+  NSView *v = VTFind(root, name);
+
+  [(TRBoxView *)[v superview] setHidden: hidden forSubview: v];
+}

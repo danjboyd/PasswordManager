@@ -336,6 +336,28 @@ main(int argc, char **argv)
       CHECK(![v copyField: VKFieldNotes ofKey: mail error: &e]);
       SAME([e localizedDescription], @"Mail has no notes to copy.");
 
+      /* Advice. */
+      CHECK([VKVault strengthOf: @"password"] == 0 && [VKVault strengthOf: [v generatePassword]] >= 3);
+      {
+        __block NSArray *all = nil;
+        NSString *once = add(v, @{@(VKFieldTitle): @"Weak", @(VKFieldPassword): @"weak1"});
+
+        CHECK(await(^(VKDone k) {
+          [v checkHealth: ^(NSArray *r, NSError *why) { all = r; k(why); }]; }) == nil);
+        CHECK([[[all valueForKey: @"row"] valueForKey: @"key"] containsObject: once]);
+        for (VKRisk *r in all)
+          if ([r.row.key isEqual: once])
+            CHECK(r.weak && !r.reused && !r.old);
+      }
+      e = await(^(VKDone k) { [v changePassphrase: @"no" to: @"new one" done: k]; });
+      SAME([e localizedDescription], @"That isn’t the right passphrase.");
+      CHECK(await(^(VKDone k) { [v changePassphrase: pass to: @"new one" done: k]; }) == nil);
+      CHECK([v rememberLockAfter: 900 error: NULL]);
+      [v lock];
+      CHECK(await(^(VKDone k) { [v unlockWithPassphrase: pass done: k]; }) != nil);
+      CHECK(await(^(VKDone k) { [v unlockWithPassphrase: @"new one" done: k]; }) == nil);
+      CHECK(v.lockAfter == 900);
+
       /* Locking by itself. */
       [v startDraft];
       [v.draft setText: @"kept" forField: VKFieldTitle];
