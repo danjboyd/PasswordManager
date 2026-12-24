@@ -135,7 +135,11 @@ NSString *const VSNoticeChannel = @"vault_notices";
       s = [[ALNEventStreamBrokerSubscription alloc] initWithStreamID: stream subscriber: subscriber];
       if (_streams[stream] == nil)
         _streams[stream] = [NSMutableArray array];
-      [_streams[stream] addObject: s];
+      /* Each open app has one. More than this is nobody's computers. */
+      if ([_streams[stream] count] >= 32)
+        s = nil;
+      else
+        [_streams[stream] addObject: s];
     }
   [_state unlock];
   if (s == nil && error != NULL)

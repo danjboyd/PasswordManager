@@ -289,7 +289,7 @@ impl Session {
     /// Someone who removed a device has a new user key. If a vault's keys are
     /// still sealed to the old one, that device could go on reading, so the
     /// vault gets a new key. Returns whether there was nothing to do.
-    pub(super) fn renew_keys(&mut self, wire: &mut dyn Wire, token: &[u8; 32]) -> Result<bool> {
+    pub(super) fn renew_keys(&mut self, wire: &mut dyn Wire) -> Result<bool> {
         let stale: Vec<VaultId> = self
             .vaults
             .iter()

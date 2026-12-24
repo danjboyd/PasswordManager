@@ -35,7 +35,11 @@
 - (BOOL) addStatements: (NSArray *)statements vaultItems: (NSArray *)items
                 caller: (VSCaller *)caller refusal: (VSRefusal **)no;
 
-- (NSArray *) vaultsOf: (NSData *)user refusal: (VSRefusal **)no;
+/// Whether they are, or were, in a vault that this person is in.
+- (BOOL) does: (NSData *)user know: (NSData *)other refusal: (VSRefusal **)no;
+/// Whose ID starts with these 100 bits.
+- (NSData *) personWithCode: (NSData *)code refusal: (VSRefusal **)no;
+- (NSDictionary *) vaultsOf: (NSData *)user refusal: (VSRefusal **)no;
 - (NSDictionary *) logOf: (NSData *)vault after: (long long)after limit: (long long)limit
                   caller: (VSCaller *)caller refusal: (VSRefusal **)no;
 /// Returns what the reply holds: 1 the places, 2 a code if it stopped early.

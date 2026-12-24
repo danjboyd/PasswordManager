@@ -2287,6 +2287,7 @@ dependencies = [
  "vault-crypto",
  "vault-model",
  "vault-store",
+ "vault-verify",
  "zeroize",
 ]
 

@@ -73,6 +73,10 @@ impl core::fmt::Display for Error {
                 f,
                 "the server sent something wrong, so syncing stopped: {why}"
             ),
+            Self::Refused(code) if code == "full" => f.write_str(
+                "your space on the server is full. Its administrator can allow more with: \
+                 vaultserver policy person-megabytes",
+            ),
             Self::Refused(code) => write!(f, "the server refused: {code}"),
             Self::Restored(n) => write!(
                 f,

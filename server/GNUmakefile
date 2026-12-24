@@ -6,7 +6,7 @@ CC = clang
 FRAMEWORK = $(ARLEN)/build/lib/libArlenFramework.a
 CHECK = $(ROOT)/target/release/libvault_server_check.a
 INCLUDES = $(shell find $(ARLEN)/src $(ARLEN)/modules -type d -not -path '*/tests*' -printf '-isystem %p ') -isystem $(shell pg_config --includedir 2>/dev/null || echo /usr/include/postgresql)
-FLAGS = $(shell gnustep-config --objc-flags | sed 's/-MMD//;s/-MP//;s/-fobjc-exceptions//') -fobjc-arc -std=gnu11 -O2 -g -Wall -Wextra -Werror -Icheck/include $(INCLUDES)
+FLAGS = $(shell gnustep-config --objc-flags | sed 's/-MMD//;s/-MP//;s/-fobjc-exceptions//') -fobjc-arc -fobjc-arc-exceptions -std=gnu11 -O2 -g -Wall -Wextra -Werror -Icheck/include $(INCLUDES)
 OBJECTS = $(patsubst src/%.m,build/%.o,$(wildcard src/*.m))
 
 all: build/vaultserver

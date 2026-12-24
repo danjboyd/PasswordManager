@@ -31,6 +31,7 @@ pub fn append(
     item: &Item,
     shelf: &impl Shelf,
 ) -> Result<(u64, Hash)> {
+    let mut seen = None;
     if let Item::Revision { header, .. } = item {
         let h = Header::decode(header)?;
         for p in &h.parents {
@@ -38,8 +39,13 @@ pub fn append(
                 return Err(Fault::Chain);
             }
         }
-        log.check_seen(&h, shelf.hash_at(h.seen_number)?)?;
+        seen = Some((h.author, log.check_seen(&h, shelf.hash_at(h.seen_number)?)?));
     }
     log.apply(item, people, true)?;
+    if let Some((author, seen)) = seen
+        && let Some(chain) = log.chains.get_mut(&author)
+    {
+        chain.seen = seen;
+    }
     Ok((log.number, log.hash))
 }

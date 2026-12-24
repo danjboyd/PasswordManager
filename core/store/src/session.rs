@@ -19,7 +19,7 @@ use vault_model::{
     Blob, DeviceId, Entry, EntryId, RevisionId, Summary, UserId, Value, VaultId, field,
 };
 use vault_verify::vault::People;
-use vault_verify::{Device, DeviceType, Fault, Header, Item, UserLog, VaultLog};
+use vault_verify::{Chain, Device, DeviceType, Fault, Header, Item, UserLog, VaultLog};
 
 /// Deleted entries stay in Recently deleted this long.
 pub const KEEP_DELETED: u64 = 30 * 24 * 60 * 60;
@@ -181,12 +181,26 @@ fn read_log(db: &impl Reads, id: VaultId, people: &People, unsent: bool) -> Resu
     for row in db.statements(id)? {
         if unsent || row.number.is_some() {
             log.apply(&row.item, people, false)?;
+            let restored = matches!(&row.item, Item::Statement { statement, .. }
+                if vault_verify::VaultStatement::decode(statement)?.restored.is_some());
+            if restored {
+                // One not sent yet will come after all there is.
+                log.restored_at = row.number.unwrap_or(u64::MAX);
+            }
         }
     }
     (log.number, log.hash) = db.log_end(id)?;
     for bytes in db.last_headers(id, unsent)? {
         let h = Header::decode(&bytes)?;
-        log.chains.insert(h.author, (h.count, Header::hash(&bytes)));
+        let same = db.hash_at(id, h.seen_number)? == Some(h.seen_hash);
+        log.chains.insert(
+            h.author,
+            Chain {
+                count: h.count,
+                last: Header::hash(&bytes),
+                seen: if same { h.seen_number } else { 0 },
+            },
+        );
     }
     Ok(log)
 }
@@ -234,6 +248,11 @@ impl State {
         user_key: &KemSecret,
     ) -> Result<()> {
         let keys = keyring::open_vault_keys(&log, user, user_key)?;
+        // Keys sealed to an earlier user key could be a removed device's work.
+        let current = self.people.get(&user).map(|p| p.key_number);
+        if log.keys.get(&user).map(|(_, k)| k.user_key_number) != current {
+            return Err(Fault::KeyNumber.into());
+        }
         let mut heads: BTreeMap<EntryId, Vec<Head>> = BTreeMap::new();
         for (header, summary) in db.heads(id)? {
             let header = Header::decode(&header)?;
@@ -948,11 +967,7 @@ impl Session {
         let mut done = Vec::new();
         let tx = self.db.begin()?;
         for (id, parents, entry) in changes {
-            let (count, previous) = log
-                .chains
-                .get(device)
-                .copied()
-                .unwrap_or((0, vault_verify::NO_HASH));
+            let chain = log.chains.get(device).copied().unwrap_or_default();
             let header = Header {
                 vault,
                 entry: id,
@@ -960,8 +975,8 @@ impl Session {
                 parents,
                 key_number: log.key_number,
                 author: *device,
-                count: count.saturating_add(1),
-                previous,
+                count: chain.count.saturating_add(1),
+                previous: chain.last,
                 seen_number: log.number,
                 seen_hash: log.hash,
                 summary: (vault_verify::NO_HASH, 0),

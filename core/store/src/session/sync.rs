@@ -216,6 +216,11 @@ impl Pull<'_, '_> {
         };
         self.rewrite(id, self.user, user_key)?;
         let log = read_log(self.tx, id, self.people, true)?;
+        // The list of devices was fetched first, so it can't be the newer one.
+        let current = self.people.get(&self.user).map(|p| p.key_number);
+        if log.keys.get(&self.user).map(|(_, k)| k.user_key_number) != current {
+            return Err(Error::BadServer(Fault::KeyNumber));
+        }
         keyring::open_vault_keys(&log, self.user, user_key).map_err(blame)?;
         Ok(fetched)
     }
@@ -225,6 +230,19 @@ impl Pull<'_, '_> {
         let mut log = read_log(self.tx, id, self.people, false)?;
         let mut fetched = 0usize;
         let mut settled = false;
+        // The newest user key each member's copy of the keys was ever sealed to.
+        let mut reached: BTreeMap<UserId, u64> = BTreeMap::new();
+        for row in self.tx.statements(id)? {
+            if let Item::Statement { statement, .. } = &row.item {
+                for (u, k) in VaultStatement::decode(statement)?.keys {
+                    let n = reached.entry(u).or_default();
+                    *n = k.user_key_number.max(*n);
+                }
+            }
+        }
+        // People whose removed devices let someone in or out, until a device
+        // they still have comes after it.
+        let mut doubted: BTreeMap<UserId, u64> = BTreeMap::new();
         loop {
             let page = get_page(self.wire, self.token, id, log.number, PAGE)?;
             if page.base != Some(log.hash) || page.end < log.number {
@@ -242,6 +260,7 @@ impl Pull<'_, '_> {
                 return Err(bad());
             }
             for (hash, item) in &page.items {
+                let members = log.members.clone();
                 let place = blamed(append(&mut log, self.people, item, &Stored(self.tx, id)))?;
                 if place.1 != *hash {
                     return Err(Error::BadServer(Fault::LogHash));
@@ -249,13 +268,38 @@ impl Pull<'_, '_> {
                 match self.tx.find(id, item)? {
                     Some(row) => self.tx.set_place(row, place.0, &place.1)?,
                     None => {
+                        let (device, seen) = author_of(item)?;
+                        for u in members.keys().chain(log.members.keys()) {
+                            let Some(p) = self.people.get(u) else {
+                                continue;
+                            };
+                            if p.devices.contains_key(&device)
+                                && doubted.get(u).is_some_and(|n| seen.is_none_or(|s| s >= *n))
+                            {
+                                doubted.remove(u);
+                            }
+                            let Some((_, removed)) = p.removed.get(&device) else {
+                                continue;
+                            };
+                            // Whatever it wrote before its removal is here.
+                            if reached.get(u).is_some_and(|n| n >= removed) {
+                                return Err(Error::BadServer(Fault::NotAllowed));
+                            }
+                            if members != log.members {
+                                doubted.insert(*u, place.0);
+                            }
+                        }
                         self.tx.add_item(id, item, Some(place)).map_err(blame)?;
                         fetched = fetched.saturating_add(1);
                     }
                 }
             }
             if log.number >= page.end {
-                return Ok(fetched);
+                return if doubted.is_empty() {
+                    Ok(fetched)
+                } else {
+                    Err(Error::BadServer(Fault::NotAllowed))
+                };
             }
         }
     }
@@ -287,6 +331,14 @@ impl Pull<'_, '_> {
                 Item::Revision { .. } => None,
             });
             let hash = self.tx.hash_at(id, low)?.ok_or(Fault::LogHash)?;
+            // A removed device mustn't be able to undo its own removal.
+            let current = |(_, item): &(Hash, Item)| {
+                let device = author_of(item).map(|(d, _)| d);
+                device.is_ok_and(|d| self.people.values().any(|p| p.devices.contains_key(&d)))
+            };
+            if point.is_some() && !next.first().is_some_and(current) {
+                return Err(Error::BadServer(Fault::NotAllowed));
+            }
             if point != Some((low, hash)) {
                 return Err(Error::BadServer(Fault::LogHash));
             }
@@ -375,11 +427,7 @@ impl Pull<'_, '_> {
                     Err(f) => return Err(f.into()),
                 }
             }
-            let (count, previous) = log
-                .chains
-                .get(&self.own)
-                .copied()
-                .unwrap_or((0, vault_verify::NO_HASH));
+            let chain = log.chains.get(&self.own).copied().unwrap_or_default();
             let mut parents: Vec<RevisionId> = old
                 .parents
                 .iter()
@@ -391,8 +439,8 @@ impl Pull<'_, '_> {
                 author: self.own,
                 parents,
                 key_number: log.key_number,
-                count: count.saturating_add(1),
-                previous,
+                count: chain.count.saturating_add(1),
+                previous: chain.last,
                 seen_number: log.number,
                 seen_hash: log.hash,
                 ..old.clone()
@@ -656,11 +704,8 @@ impl Session {
             self.patient = tries == 0;
             let step = self.pull(wire, &token, confirmed).and_then(|n| {
                 done.fetched = done.fetched.saturating_add(n);
-                if self.push(wire, &token, &mut done.sent)? {
-                    self.renew_keys(wire, &token)
-                } else {
-                    Ok(false)
-                }
+                // New keys come first, so that nothing is written under old ones.
+                Ok(self.renew_keys(wire)? && self.push(wire, &token, &mut done.sent)?)
             });
             tries = tries.saturating_add(1);
             match step {
@@ -668,7 +713,7 @@ impl Session {
                 // Someone else wrote meanwhile, or the vault key moved on.
                 Ok(false) if tries < 8 => {}
                 Ok(false) => return Err(Error::Refused("busy".into())),
-                Err(Error::BadServer(Fault::NotAllowed)) if tries < 2 => {}
+                Err(Error::BadServer(Fault::NotAllowed | Fault::KeyNumber)) if tries < 2 => {}
                 Err(Error::Refused(code)) if code == "auth" && !renewed => {
                     renewed = true;
                     self.token = None;
@@ -742,6 +787,18 @@ impl Session {
             Some(key)
         };
         let user_key = new_key.as_ref().unwrap_or(&self.user_key);
+        if new_key.is_some() && !replaced {
+            // Vaults no server has seen can't have had new keys from elsewhere.
+            for id in tx.vaults()? {
+                let state = self.vaults.get(&id);
+                if let Some(state) = state.filter(|v| v.log.number == 0) {
+                    let mut all = keyring::open_vault_keys(&state.log, self.user, &self.user_key)?;
+                    let new = keyring::Edit::NewKey;
+                    let item = keyring::change_vault(&state.log, &mut all, &people, keys, new)?;
+                    tx.add_item(id, &item, None)?;
+                }
+            }
+        }
 
         let mut m = call(wire, "GET", "/v1/vaults", Some(token), None)?;
         let mut vaults: BTreeSet<VaultId> = tx.vaults()?.into_iter().collect();
@@ -803,8 +860,10 @@ impl Session {
             match done {
                 Ok(n) => fetched = fetched.saturating_add(n),
                 Err(e) if strict || !is_local(&e) => return Err(e),
-                Err(Error::BadServer(Fault::NotAllowed)) if self.patient => {
-                    return Err(Error::BadServer(Fault::NotAllowed));
+                Err(Error::BadServer(f @ (Fault::NotAllowed | Fault::KeyNumber)))
+                    if self.patient =>
+                {
+                    return Err(Error::BadServer(f));
                 }
                 // An owner is asked about a restored server, as usual.
                 Err(Error::Restored(n)) if !confirmed && pull.owns(id)? => {
@@ -1056,6 +1115,19 @@ pub(super) fn follow(
             _ => return Err(bad()),
         }
     }
+}
+
+/// Which device signed an item, and for a revision what it had seen.
+fn author_of(item: &Item) -> Result<(DeviceId, Option<u64>)> {
+    Ok(match item {
+        Item::Revision { header, .. } => {
+            let h = blamed(Header::decode(header))?;
+            (h.author, Some(h.seen_number))
+        }
+        Item::Statement { statement, .. } => {
+            (blamed(VaultStatement::decode(statement))?.author, None)
+        }
+    })
 }
 
 fn vault_ids(m: &mut Fields, key: u64) -> Result<BTreeSet<VaultId>> {

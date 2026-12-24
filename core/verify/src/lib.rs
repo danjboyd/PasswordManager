@@ -10,7 +10,7 @@ pub mod vault;
 pub use append::{Shelf, append};
 pub use item::{Header, Item};
 pub use people::{Device, DeviceType, UserLog, UserStatement};
-pub use vault::{Role, StatementType, VaultLog, VaultStatement};
+pub use vault::{Chain, Role, StatementType, VaultLog, VaultStatement};
 
 /// The only format version there is.
 pub const VERSION: u64 = 1;

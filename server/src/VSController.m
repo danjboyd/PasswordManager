@@ -2,6 +2,7 @@
  * store, and replies in CBOR. */
 #import "VSController.h"
 #import "VSCheck.h"
+#import "ALNClientAddressInternal.h"
 
 static VSStore *store;
 
@@ -15,6 +16,7 @@ static const Route routes[] = {
   { "POST", "/v1/session", "session", 16384 },
   { "GET", "/v1/users/:id/log", "userLog", 0 },
   { "POST", "/v1/users/:id/log", "addUserLog", 4 << 20 },
+  { "GET", "/v1/people/:id/log", "person", 0 },
   { "GET", "/v1/vaults", "vaults", 0 },
   { "GET", "/v1/vaults/:id/log", "vaultLog", 0 },
   { "POST", "/v1/vaults/:id/log", "addVaultLog", 24 << 20 },
@@ -112,7 +114,9 @@ static const Route routes[] = {
 - (BOOL) allow: (NSString *)what most: (long long)most
 {
   VSRefusal *no = nil;
-  BOOL ok = [store allow: what from: self.context.request.effectiveRemoteAddress ?: @""
+  NSString *address = self.context.request.effectiveRemoteAddress ?: @"";
+  /* A home or a phone has a whole block of IPv6 addresses. */
+  BOOL ok = [store allow: what from: ALNClientAddressRateLimitKey(address, 64) ?: address
                     most: most seconds: 600 refusal: &no];
 
   _no = no;
@@ -179,9 +183,13 @@ static const Route routes[] = {
 
   if (user == nil)
     return [self reply: nil];
-  if (![user isEqual: who.user])
-    return [self refuse: @"not-found" status: 404];
   VSRefusal *no = nil;
+
+  if (![user isEqual: who.user] && ![store does: who.user know: user refusal: &no])
+    {
+      _no = no;
+      return [self reply: nil];
+    }
   NSDictionary *m = [store statementsOf: user after: [self number: @"after" or: 0 most: INT64_MAX]
                                   limit: [self number: @"limit" or: 1000 most: 1000]
                                 refusal: &no];
@@ -217,10 +225,30 @@ static const Route routes[] = {
   (void)ctx;
   VSCaller *who = [self caller];
   VSRefusal *no = _no;
-  NSArray *a = who == nil ? nil : [store vaultsOf: who.user refusal: &no];
+  NSDictionary *m = who == nil ? nil : [store vaultsOf: who.user refusal: &no];
 
   _no = no;
-  return [self reply: a == nil ? nil : @{ @1: a }];
+  return [self reply: m];
+}
+
+/// The list of devices of whoever has this code, for sharing a vault with them.
+- (id) person: (ALNContext *)ctx
+{
+  (void)ctx;
+  VSCaller *who = [self caller];
+  NSData *code = who == nil ? nil : [self idOfLength: 13];
+
+  if (code == nil)
+    return [self reply: nil];
+  VSRefusal *no = nil;
+  NSData *user = [store allow: @"person" from: VSHex(who.user) most: 200 seconds: 600 refusal: &no]
+    ? [store personWithCode: code refusal: &no] : nil;
+  NSDictionary *m = user == nil ? nil
+    : [store statementsOf: user after: [self number: @"after" or: 0 most: INT64_MAX]
+                    limit: [self number: @"limit" or: 1000 most: 1000] refusal: &no];
+
+  _no = no;
+  return [self reply: m];
 }
 
 - (id) vaultLog: (ALNContext *)ctx

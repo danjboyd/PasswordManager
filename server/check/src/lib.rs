@@ -6,7 +6,9 @@ use vault_model::cbor::Fields;
 use vault_model::{Blob, DeviceId, EntryId, RevisionId, Value, VaultId};
 use vault_verify::session::{JOIN_LABEL, SESSION_LABEL, check, join_message, session_message};
 use vault_verify::vault::People;
-use vault_verify::{Fault, Hash, Header, Item, NO_HASH, Shelf, UserLog, UserStatement, VaultLog};
+use vault_verify::{
+    Chain, Fault, Hash, Header, Item, NO_HASH, Role, Shelf, UserLog, UserStatement, VaultLog,
+};
 
 type Result<T> = core::result::Result<T, Fault>;
 const BAD: Fault = Fault::Malformed;
@@ -141,12 +143,14 @@ impl Shelf for Found {
     }
 }
 
-/// In: `1` vault, `2` statements of each person in it, `3` the vault's own
-/// statements, `4` each author's `[device, count, last hash]`, `5` the last
+/// In: `1` vault, `2` statements of each person ever in it, `3` the vault's own
+/// as `[number, statement, signature]`, `4` each author's `[device, count, last
+/// hash, number seen]`, `5` the last
 /// number and `6` its log hash, `7` items to add, `8` `[number, log hash]` and
 /// `9` `[revision, entry]` as looked up.
-/// Out: `1` `[number, log hash]` for each item added, in order, `2` the
-/// verdict on the first one refused, if any, and `3` who is a member now.
+/// Out: `1` `[number, log hash, number seen]` for each item added, in order, `2`
+/// the verdict on the first one refused, if any, and `3` who is a member now, as
+/// `[user, 1 if only for recovery]`.
 fn append(mut m: Fields) -> Result<Value> {
     let id = VaultId(m.array(1)?);
     let mut people = People::new();
@@ -158,18 +162,26 @@ fn append(mut m: Fields) -> Result<Value> {
         people.insert(log.id, log);
     }
     let mut log = VaultLog::empty(id);
-    for (statement, signature) in signed(m.list(3)?)? {
+    for v in m.list(3)? {
+        let [number, statement, signature] = row(v)?;
+        let number = number.as_uint().ok_or(BAD)?;
+        let (statement, signature) = statement.as_bytes().zip(signature.as_bytes()).ok_or(BAD)?;
         let item = Item::Statement {
-            statement,
-            signature,
+            statement: statement.to_vec(),
+            signature: signature.to_vec(),
         };
+        // Where it stands matters if it says that a server was restored.
+        log.number = number.checked_sub(1).ok_or(BAD)?;
         log.apply(&item, &people, false)?;
     }
     for c in m.list(4)? {
-        let [device, count, hash] = row(c)?;
-        let count = count.as_uint().ok_or(BAD)?;
-        log.chains
-            .insert(DeviceId(fixed(&device)?), (count, fixed(&hash)?));
+        let [device, count, hash, seen] = row(c)?;
+        let chain = Chain {
+            count: count.as_uint().ok_or(BAD)?,
+            last: fixed(&hash)?,
+            seen: seen.as_uint().ok_or(BAD)?,
+        };
+        log.chains.insert(DeviceId(fixed(&device)?), chain);
     }
     log.number = m.uint(5)?;
     log.hash = m.array(6)?;
@@ -193,11 +205,17 @@ fn append(mut m: Fields) -> Result<Value> {
         match vault_verify::append(&mut log, &people, item, &found) {
             Ok((n, hash)) => {
                 found.hashes.insert(n, hash);
+                let mut seen = 0;
                 if let Item::Revision { header, .. } = item {
                     let h = Header::decode(header)?;
                     found.entries.insert(h.revision, h.entry);
+                    seen = log.chains.get(&h.author).map_or(0, |c| c.seen);
                 }
-                places.push(Value::Array(vec![Value::Uint(n), Value::bytes(&hash)]));
+                places.push(Value::Array(vec![
+                    Value::Uint(n),
+                    Value::bytes(&hash),
+                    Value::Uint(seen),
+                ]));
             }
             Err(f) => {
                 verdict = Some(Value::Uint(code(f).unsigned_abs().into()));
@@ -205,7 +223,14 @@ fn append(mut m: Fields) -> Result<Value> {
             }
         }
     }
-    let members = log.members.keys().map(|u| Value::bytes(&u.0)).collect();
+    let members = log
+        .members
+        .iter()
+        .map(|(u, r)| {
+            let recovery = u64::from(*r == Role::Recovery);
+            Value::Array(vec![Value::bytes(&u.0), Value::Uint(recovery)])
+        })
+        .collect();
     let mut out = vec![(1, Value::Array(places)), (3, Value::Array(members))];
     out.extend(verdict.map(|v| (2, v)));
     Ok(map(out))

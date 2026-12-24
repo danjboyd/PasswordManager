@@ -54,6 +54,8 @@ main(int argc, const char *argv[])
           argv[1] = argv[0];
           argc--, argv++;
         }
+      /* Otherwise Arlen shows its own state to anyone who asks. */
+      setenv("ARLEN_ENV", "production", 0);
       return ALNRunAppMain(argc, argv, &addRoutes);
     }
 }

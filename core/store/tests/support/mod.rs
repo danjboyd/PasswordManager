@@ -1,8 +1,9 @@
 //! A server in memory that follows `format/SERVER.md`, and can be told to lie.
 //! The real one is `server/`; both check changes with `vault_verify::append`.
 #![allow(dead_code, clippy::type_complexity)]
+pub mod lab;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use vault_crypto::passphrase::{read_short_code, short_code};
 use vault_crypto::rng;
@@ -235,26 +236,19 @@ impl Server {
             }
             ("GET", ["users", id, "log"]) => {
                 let id = UserId(unhex(id).try_into().unwrap());
-                assert_eq!(id, me);
-                let list = &self.state.statements[&id];
-                let rest = list.iter().skip(after).take(limit.min(2));
-                let mut m = vec![
-                    (
-                        1,
-                        Value::Array(
-                            rest.map(|(a, b)| Value::Array(vec![Value::bytes(a), Value::bytes(b)]))
-                                .collect(),
-                        ),
-                    ),
-                    (2, Value::Uint(list.len() as u64)),
-                ];
-                if after <= list.len() {
-                    let h = after
-                        .checked_sub(1)
-                        .map_or(NO_HASH, |i| vault_verify::UserStatement::hash(&list[i].0));
-                    m.push((3, Value::bytes(&h)));
+                let with = |v: &&Vault| v.log.members.contains_key(&me) && v.log.ever.contains(&id);
+                if id != me && self.state.vaults.values().find(with).is_none() {
+                    return no(404, "not-found");
                 }
-                ok(m)
+                self.list_of(id, after, limit)
+            }
+            ("GET", ["people", code, "log"]) => {
+                let code = unhex(code);
+                let same = |u: &&UserId| u.0[..12] == code[..12] && u.0[12] & 0xf0 == code[12];
+                match self.state.people.keys().find(same).copied() {
+                    Some(id) => self.list_of(id, after, limit),
+                    None => no(404, "not-found"),
+                }
             }
             ("POST", ["users", _, "log"]) => {
                 let before = self.state.clone();
@@ -283,20 +277,34 @@ impl Server {
                 }
                 ok([])
             }
-            ("GET", ["vaults"]) => ok([(
-                1,
-                Value::Array(
-                    self.state
-                        .vaults
-                        .iter()
-                        .filter(|(_, v)| v.log.members.contains_key(&me))
-                        .map(|(id, _)| Value::bytes(&id.0))
-                        .collect(),
-                ),
-            )]),
+            ("GET", ["vaults"]) => {
+                let ids = |f: &dyn Fn(&Vault) -> bool| {
+                    let mine = self.state.vaults.iter().filter(|(_, v)| f(v));
+                    Value::Array(mine.map(|(id, _)| Value::bytes(&id.0)).collect())
+                };
+                let within = |v: &Vault| v.log.members.contains_key(&me);
+                let known: BTreeSet<UserId> = self
+                    .state
+                    .vaults
+                    .values()
+                    .filter(|v| within(v))
+                    .flat_map(|v| v.log.ever.iter().copied())
+                    .filter(|u| *u != me)
+                    .collect();
+                let known = known.iter().map(|u| {
+                    let n = self.state.statements[u].len() as u64;
+                    Value::Array(vec![Value::bytes(&u.0), Value::Uint(n)])
+                });
+                ok([
+                    (1, ids(&within)),
+                    (2, Value::Array(known.collect())),
+                    (3, ids(&|v| v.log.ever.contains(&me) && !within(v))),
+                ])
+            }
             ("GET", ["vaults", id, "log"]) => {
                 let id = VaultId(unhex(id).try_into().unwrap());
-                let Some(v) = self.state.vaults.get(&id) else {
+                let mine = |v: &&Vault| v.log.members.contains_key(&me);
+                let Some(v) = self.state.vaults.get(&id).filter(mine) else {
                     return no(404, "not-found");
                 };
                 let items = v.items.iter().skip(after).take(limit);
@@ -318,6 +326,10 @@ impl Server {
             }
             ("POST", ["vaults", id, "log"]) => {
                 let id = VaultId(unhex(id).try_into().unwrap());
+                let theirs = |v: &Vault| !v.log.members.contains_key(&me);
+                if self.state.vaults.get(&id).is_some_and(theirs) {
+                    return no(404, "not-found");
+                }
                 let mut places = Vec::new();
                 let mut stop = None;
                 for i in b.as_mut().unwrap().list(1).unwrap() {
@@ -337,6 +349,28 @@ impl Server {
             }
             _ => no(404, "not-found"),
         }
+    }
+
+    fn list_of(&self, id: UserId, after: usize, limit: usize) -> (u16, Value) {
+        let list = &self.state.statements[&id];
+        let rest = list.iter().skip(after).take(limit.min(2));
+        let mut m = vec![
+            (
+                1,
+                Value::Array(
+                    rest.map(|(a, b)| Value::Array(vec![Value::bytes(a), Value::bytes(b)]))
+                        .collect(),
+                ),
+            ),
+            (2, Value::Uint(list.len() as u64)),
+        ];
+        if after <= list.len() {
+            let h = after
+                .checked_sub(1)
+                .map_or(NO_HASH, |i| vault_verify::UserStatement::hash(&list[i].0));
+            m.push((3, Value::bytes(&h)));
+        }
+        ok(m)
     }
 
     fn verify(&self, log: &UserLog, d: DeviceId, label: &str, message: &[u8], sig: &[u8]) {

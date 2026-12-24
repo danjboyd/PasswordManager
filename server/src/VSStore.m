@@ -293,6 +293,7 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
 - (BOOL) join: (NSDictionary *)m refusal: (VSRefusal **)no
 {
   return [[self transaction: ^id(ALNPgConnection *c) {
+    /* The body is only read this far for someone with an invitation. */
     NSData *code = need(m, 1, 13), *device = need(m, 3, 16), *signature = need(m, 4, 0);
     NSArray *all = needList(m, 2);
 
@@ -437,15 +438,59 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
 
 /* ---- Vaults ---- */
 
-- (NSArray *) vaultsOf: (NSData *)user refusal: (VSRefusal **)no
+- (BOOL) does: (NSData *)user know: (NSData *)other refusal: (VSRefusal **)no
+{
+  return [[self transaction: ^id(ALNPgConnection *c) {
+    if ([rows(c, @"SELECT 1 FROM memberships m JOIN vault_people p ON p.vault = m.vault"
+                 @" WHERE m.user_id = $1 AND p.user_id = $2 LIMIT 1", @[ user, other ]) count] == 0)
+      refuse(@"not-found", 404);
+    return @YES;
+  } refusal: no] boolValue];
+}
+
+- (NSData *) personWithCode: (NSData *)code refusal: (VSRefusal **)no
 {
   return [self transaction: ^id(ALNPgConnection *c) {
-    NSMutableArray *a = [NSMutableArray array];
+    NSArray *a = rows(c, @"SELECT id FROM users WHERE id >= $1 AND NOT disabled"
+      @" AND substring(id FROM 1 FOR 12) = substring($1::bytea FROM 1 FOR 12)"
+      @" AND get_byte(id, 12) & 240 = get_byte($1::bytea, 12)", @[ code ]);
 
-    for (NSDictionary *r in rows(c, @"SELECT vault FROM memberships WHERE user_id = $1"
-                                    @" ORDER BY vault", @[ user ]))
-      [a addObject: r[@"vault"]];
-    return a;
+    if ([a count] != 1)
+      refuse(@"not-found", 404);
+    return a[0][@"id"];
+  } refusal: no];
+}
+
+static NSArray *
+column(NSArray *found, NSString *name)
+{
+  NSMutableArray *a = [NSMutableArray array];
+
+  for (NSDictionary *r in found)
+    [a addObject: r[name]];
+  return a;
+}
+
+/// 1 the vaults someone is in, 2 the people met there and how long their lists
+/// of devices are, 3 the vaults they were removed from.
+- (NSDictionary *) vaultsOf: (NSData *)user refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSMutableArray *people = [NSMutableArray array];
+
+    for (NSDictionary *r in rows(c, @"SELECT s.user_id, max(s.number) AS n FROM user_statements s"
+           @" WHERE s.user_id IN (SELECT p.user_id FROM vault_people p JOIN memberships m"
+           @" ON m.vault = p.vault WHERE m.user_id = $1 AND p.user_id <> $1)"
+           @" GROUP BY s.user_id ORDER BY s.user_id", @[ user ]))
+      [people addObject: @[ r[@"user_id"], r[@"n"] ]];
+    return @{
+      @1: column(rows(c, @"SELECT vault FROM memberships WHERE user_id = $1 ORDER BY vault",
+                      @[ user ]), @"vault"),
+      @2: people,
+      @3: column(rows(c, @"SELECT p.vault FROM vault_people p WHERE p.user_id = $1 AND NOT EXISTS"
+                         @" (SELECT 1 FROM memberships m WHERE m.vault = p.vault AND m.user_id = $1)"
+                         @" ORDER BY p.vault", @[ user ]), @"vault"),
+    };
   } refusal: no];
 }
 
@@ -453,7 +498,7 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
                   caller: (VSCaller *)caller refusal: (VSRefusal **)no
 {
   return [self transaction: ^id(ALNPgConnection *c) {
-    NSDictionary *v = [rows(c, @"SELECT v.number FROM vaults v JOIN memberships m"
+    NSDictionary *v = [rows(c, @"SELECT v.number, m.recovery FROM vaults v JOIN memberships m"
         @" ON m.vault = v.id WHERE v.id = $1 AND m.user_id = $2",
         @[ vault, caller.user ]) firstObject];
 
@@ -470,7 +515,8 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
         NSMutableDictionary *item = [@{ @2: r[@"signature"] } mutableCopy];
 
         item[some(r[@"revision"]) == nil ? @5 : @1] = r[@"body"];
-        if (some(r[@"summary"]) != nil)
+        /* Company recovery sees who did what, but not even sealed contents. */
+        if (some(r[@"summary"]) != nil && ![v[@"recovery"] boolValue])
           {
             item[@3] = r[@"summary"];
             item[@4] = r[@"secrets"];
@@ -513,12 +559,16 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
                  @[ vault, zero ]) == 1;
   NSDictionary *v = [rows(c, @"SELECT number, hash FROM vaults WHERE id = $1 FOR UPDATE",
                           @[ vault ]) firstObject];
-  NSMutableArray *members = [NSMutableArray array];
+  NSMutableArray *members = [column(rows(c, @"SELECT user_id FROM memberships WHERE vault = $1",
+                                         @[ vault ]), @"user_id") mutableCopy];
+  NSMutableArray *ever = [column(rows(c, @"SELECT user_id FROM vault_people WHERE vault = $1",
+                                      @[ vault ]), @"user_id") mutableCopy];
 
-  for (NSDictionary *r in rows(c, @"SELECT user_id FROM memberships WHERE vault = $1", @[ vault ]))
-    [members addObject: r[@"user_id"]];
   if (new)
-    [members addObject: caller.user];
+    {
+      [members addObject: caller.user];
+      [ever addObject: caller.user];
+    }
   if (![members containsObject: caller.user])
     refuse(@"not-found", 404);
 
@@ -553,14 +603,14 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
   NSMutableArray *chains = [NSMutableArray array], *seen = [NSMutableArray array];
   NSMutableArray *entries = [NSMutableArray array];
 
-  for (NSData *user in members)
+  for (NSData *user in ever)
     [people addObject: statementsOf(c, user)];
-  for (NSDictionary *r in rows(c, @"SELECT body, signature FROM items WHERE vault = $1"
+  for (NSDictionary *r in rows(c, @"SELECT number, body, signature FROM items WHERE vault = $1"
                                   @" AND revision IS NULL ORDER BY number", @[ vault ]))
-    [own addObject: @[ r[@"body"], r[@"signature"] ]];
-  for (NSDictionary *r in rows(c, @"SELECT DISTINCT ON (author) author, count, hash FROM items"
+    [own addObject: @[ r[@"number"], r[@"body"], r[@"signature"] ]];
+  for (NSDictionary *r in rows(c, @"SELECT DISTINCT ON (author) author, count, hash, seen FROM items"
          @" WHERE vault = $1 AND revision IS NOT NULL ORDER BY author, count DESC", @[ vault ]))
-    [chains addObject: @[ r[@"author"], r[@"count"], r[@"hash"] ]];
+    [chains addObject: @[ r[@"author"], r[@"count"], r[@"hash"], r[@"seen"] ]];
   for (NSNumber *n in numbers)
     for (NSDictionary *r in rows(c, @"SELECT log_hash FROM items WHERE vault = $1"
                                     @" AND number = $2", @[ vault, n ]))
@@ -574,6 +624,7 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
   NSDictionary *done = checked(VS_APPEND, @{ @1: vault, @2: people, @3: own, @4: chains,
     @5: v[@"number"], @6: v[@"hash"], @7: fresh, @8: seen, @9: entries });
   NSArray *places = done[@1];
+  long long bytes = 0;
 
   for (NSUInteger i = 0; i < [places count]; i++)
     {
@@ -583,33 +634,50 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
       BOOL revision = [l count] > 2;
 
       run(c, @"INSERT INTO items (vault, number, log_hash, hash, revision, entry, author, count,"
-             @" body, signature, summary, secrets)"
-             @" VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+             @" body, signature, summary, secrets, seen)"
+             @" VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
           @[ vault, place[0], place[1], l[1], revision ? l[2] : none, revision ? l[3] : none,
              revision ? l[4] : none, revision ? l[5] : none, item[revision ? @1 : @5], item[@2],
-             item[@3] ?: none, item[@4] ?: none ]);
+             item[@3] ?: none, item[@4] ?: none, place[2] ]);
+      bytes += 500;
+      for (NSNumber *k in @[ @1, @2, @3, @4, @5 ])
+        bytes += (long long)[(NSData *)item[k] length];
       if (revision && [l[7] count] > 0)
         run(c, [NSString stringWithFormat: @"UPDATE items SET replaced = now() WHERE vault = $1"
                 @" AND replaced IS NULL AND revision IN (%@)", literals(l[7])], @[ vault ]);
-      known[l[1]] = place;
+      known[l[1]] = @[ place[0], place[1] ];
     }
   if ([places count] > 0)
     {
+      NSNumber *most = [rows(c, @"SELECT value FROM policy WHERE name = 'person-megabytes'", @[])
+                         firstObject][@"value"] ?: @1024;
+
+      if (run(c, @"UPDATE users SET stored = stored + $2 WHERE id = $1 AND stored + $2 <= $3",
+              @[ caller.user, @(bytes), @([most longLongValue] * 1000000) ]) != 1)
+        refuse(@"full", 507);
       run(c, @"UPDATE vaults SET number = $2, hash = $3 WHERE id = $1",
           @[ vault, [places lastObject][0], [places lastObject][1] ]);
       run(c, @"DELETE FROM memberships WHERE vault = $1", @[ vault ]);
-      for (NSData *user in done[@3])
+      for (NSArray *member in done[@3])
         {
-          run(c, @"INSERT INTO memberships (vault, user_id) VALUES ($1, $2)", @[ vault, user ]);
+          NSData *user = member[0];
+
+          run(c, @"INSERT INTO memberships (vault, user_id, recovery) VALUES ($1, $2, $3)",
+              @[ vault, user, @([member[1] integerValue] == 1) ]);
+          run(c, @"INSERT INTO vault_people (vault, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+              @[ vault, user ]);
+          [members removeObject: user];
           announce(c, [NSString stringWithFormat: @"%@ %@ %@", VSHex(user), VSHex(vault),
                                 [places lastObject][0]]);
         }
+      /* Whoever is no longer in it should hear that too. */
+      for (NSData *user in members)
+        announce(c, VSHex(user));
     }
   else if (new)
     {
-      if (done[@2] == nil)
-        refuse(@"malformed", 400);
-      refuse(VSCode([done[@2] integerValue]), 409);
+      /* Not a word on whether there is such a vault. */
+      refuse(@"not-found", 404);
     }
   NSMutableArray *out = [NSMutableArray array];
 

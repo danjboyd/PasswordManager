@@ -224,6 +224,7 @@ static const Rule rules[] = {
   { "invitation-days", 7, 1, 90, "how long an invitation can wait to be used" },
   { "backup-days", 30, 1, 3650, "how long nightly backups are kept" },
   { "replaced-days", 90, 90, 36500, "how long the contents of replaced changes are kept" },
+  { "person-megabytes", 1024, 10, 10000000, "how much one person can store, in MB" },
 };
 
 static long long
@@ -257,7 +258,7 @@ policy(ALNPg *db)
         long long n = 0;
 
         if (![s scanLongLong: &n] || ![s isAtEnd] || n < rules[i].least || n > rules[i].most)
-          return fail([NSString stringWithFormat: @"%@ takes a number of days from %lld to %lld",
+          return fail([NSString stringWithFormat: @"%@ takes a number from %lld to %lld",
                                 a[0], rules[i].least, rules[i].most]);
         if ([db executeCommand: @"INSERT INTO policy (name, value) VALUES ($1, $2)"
               @" ON CONFLICT (name) DO UPDATE SET value = $2" parameters: @[ a[0], @(n) ]
@@ -470,6 +471,11 @@ nightly(ALNPg *db)
       || [db executeCommand: @"DELETE FROM events WHERE time < now() - interval '1 year'"
                  parameters: @[] error: &e] < 0)
     return failed(@"the backup is safe, but clearing out failed", e);
+  if ([db executeCommand: @"UPDATE users u SET stored = coalesce((SELECT sum(500 + length(i.body)"
+        @" + length(i.signature) + coalesce(length(i.summary), 0) + coalesce(length(i.secrets), 0))"
+        @" FROM items i JOIN devices d ON d.id = i.author WHERE d.user_id = u.id), 0)"
+        parameters: @[] error: &e] < 0)
+    return failed(@"what each person stores couldn't be counted", e);
   say(@"Wrote %@. Cleared the contents of %ld replaced changes.", path, (long)dropped);
   return 0;
 }
@@ -581,6 +587,9 @@ restore(ALNPg *db)
           for (NSDictionary *u in [db executeQuery: @"SELECT id FROM users WHERE disabled"
                                         parameters: @[] error: NULL])
             [after appendFormat: @"UPDATE users SET disabled = true WHERE id = %@;\n", literal(u[@"id"])];
+          for (NSDictionary *d in [db executeQuery: @"SELECT id FROM devices WHERE removed"
+                                        parameters: @[] error: NULL])
+            [after appendFormat: @"UPDATE devices SET removed = true WHERE id = %@;\n", literal(d[@"id"])];
         }
       [after appendString: @"UPDATE server SET restores = restores + 1;\n"
         @"INSERT INTO events (what) VALUES ('restored');\nNOTIFY vault_notices, '*';\n"];

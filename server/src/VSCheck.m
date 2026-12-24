@@ -60,15 +60,16 @@ VSEncode(id value)
   return out;
 }
 
-typedef struct { const uint8_t *at, *end; } Reader;
+typedef struct { const uint8_t *at, *end; NSUInteger left; } Reader;
 
 /* The Rust check has already refused anything that isn't strict, but every
  * length is still held against what's left. */
 static id
 take(Reader *r)
 {
-  if (r->at >= r->end)
+  if (r->at >= r->end || r->left == 0)
     return nil;
+  r->left--;
   uint8_t first = *r->at++;
   unsigned major = first >> 5, low = first & 31;
   uint64_t n = low;
@@ -144,15 +145,23 @@ run(VSCheckKind kind, NSData *in, VSVerdict *verdict)
   return data;
 }
 
-id
-VSDecode(NSData *bytes)
+/* A byte can stand for a whole object of ours, so they're counted. */
+static id
+decode(NSData *bytes, NSUInteger most)
 {
   if (bytes == nil || run(VS_VALID, bytes, NULL) == nil)
     return nil;
-  Reader r = { [bytes bytes], (const uint8_t *)[bytes bytes] + [bytes length] };
+  Reader r = { [bytes bytes], (const uint8_t *)[bytes bytes] + [bytes length], most };
   id v = take(&r);
 
   return r.at == r.end ? v : nil;
+}
+
+id
+VSDecode(NSData *bytes)
+{
+  /* The largest request: 1,000 statements, or 100 changes. */
+  return decode(bytes, 20000);
 }
 
 NSDictionary *
@@ -160,7 +169,7 @@ VSCheck(VSCheckKind kind, NSDictionary *request, VSVerdict *verdict)
 {
   NSData *out = run(kind, VSEncode(request), verdict);
 
-  return out == nil ? nil : VSDecode(out);
+  return out == nil ? nil : decode(out, NSUIntegerMax);
 }
 
 NSData *

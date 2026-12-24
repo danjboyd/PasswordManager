@@ -266,6 +266,37 @@ impl VaultStatement {
     }
 }
 
+/// Who signed something in a vault.
+struct Author<'p> {
+    user: UserId,
+    role: Role,
+    key: &'p [u8],
+    /// If the device has been removed since, the user key that made.
+    removed: Option<u64>,
+}
+
+/// How far a device's chain in a vault goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chain {
+    /// How many revisions it has written.
+    pub count: u64,
+    /// The hash of its last header.
+    pub last: Hash,
+    /// The log number that header names, if its log hash is the one here.
+    /// Otherwise 0.
+    pub seen: u64,
+}
+
+impl Default for Chain {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            last: NO_HASH,
+            seen: 0,
+        }
+    }
+}
+
 /// The people whose devices may appear in a vault.
 pub type People = BTreeMap<UserId, UserLog>;
 
@@ -289,10 +320,12 @@ pub struct VaultLog {
     pub number: u64,
     /// The log hash there.
     pub hash: Hash,
-    /// Each device's count of revisions, and the hash of its last header.
-    pub chains: BTreeMap<DeviceId, (u64, Hash)>,
+    /// Each device's chain.
+    pub chains: BTreeMap<DeviceId, Chain>,
     /// The earliest number after which a restored server gave new numbers.
     pub restored: Option<u64>,
+    /// The number of the last statement that says so.
+    pub restored_at: u64,
     /// Who created it.
     pub creator: Option<UserId>,
     /// Its sealed name.
@@ -318,6 +351,7 @@ impl VaultLog {
             hash: NO_HASH,
             chains: BTreeMap::new(),
             restored: None,
+            restored_at: 0,
             creator: None,
             name: None,
             ever: BTreeSet::new(),
@@ -336,7 +370,7 @@ impl VaultLog {
         members: &BTreeMap<UserId, Role>,
         people: &'p People,
         device: DeviceId,
-    ) -> Result<(UserId, Role, &'p [u8])> {
+    ) -> Result<Author<'p>> {
         // Anyone can put another person's device on their own list, so take the
         // person who may do most.
         let rank = |r: Role| match r {
@@ -344,7 +378,7 @@ impl VaultLog {
             Role::Member => 1,
             Role::Recovery => 2,
         };
-        let mut best: Option<(UserId, Role, &'p [u8])> = None;
+        let mut best: Option<Author<'p>> = None;
         for (user, role) in members {
             let Some(log) = people.get(user) else {
                 continue;
@@ -352,14 +386,19 @@ impl VaultLog {
             // A removed device counts until the vault's keys are sealed to the
             // user key that its removal made. It never holds a later one.
             let sealed_to = self.keys.get(user).map_or(0, |(_, k)| k.user_key_number);
-            let found = log.devices.get(&device).or_else(|| {
+            let found = log.devices.get(&device).map(|d| (d, None)).or_else(|| {
                 let (d, removed) = log.removed.get(&device)?;
-                (sealed_to < *removed).then_some(d)
+                (sealed_to < *removed).then_some((d, Some(*removed)))
             });
-            if let Some(d) = found
-                && best.is_none_or(|(_, r, _)| rank(*role) < rank(r))
+            if let Some((d, removed)) = found
+                && best.as_ref().is_none_or(|b| rank(*role) < rank(b.role))
             {
-                best = Some((*user, *role, &d.signing));
+                best = Some(Author {
+                    user: *user,
+                    role: *role,
+                    key: &d.signing,
+                    removed,
+                });
             }
         }
         best.ok_or(Fault::NotAllowed)
@@ -381,7 +420,7 @@ impl VaultLog {
                 if h.vault != self.id {
                     return Err(Fault::NotAllowed);
                 }
-                let (_, role, key) = self.author(&self.members, people, h.author)?;
+                let Author { role, key, .. } = self.author(&self.members, people, h.author)?;
                 if role == Role::Recovery {
                     return Err(Fault::NotAllowed);
                 }
@@ -389,15 +428,21 @@ impl VaultLog {
                 if h.key_number != self.key_number {
                     return Err(Fault::KeyNumber);
                 }
-                let (count, last) = self.chains.get(&h.author).copied().unwrap_or((0, NO_HASH));
-                if h.count != count.saturating_add(1) || h.previous != last {
+                let chain = self.chains.get(&h.author).copied().unwrap_or_default();
+                if h.count != chain.count.saturating_add(1) || h.previous != chain.last {
                     return Err(Fault::Chain);
                 }
                 if let Some((summary, secrets)) = parts {
                     check_parts(&h, summary, secrets)?;
                 }
-                self.chains
-                    .insert(h.author, (h.count, Header::hash(header)));
+                self.chains.insert(
+                    h.author,
+                    Chain {
+                        count: h.count,
+                        last: Header::hash(header),
+                        seen: 0,
+                    },
+                );
             }
             Item::Statement {
                 statement,
@@ -412,15 +457,22 @@ impl VaultLog {
     }
 
     /// Check that a change's author saw the same log as this one. `ours` is the
-    /// log hash at the number the header names. After a restored server gave
-    /// new numbers, older changes still name the lost ones.
+    /// log hash at the number the header names. Returns the number to keep in
+    /// its [`Chain`].
+    ///
+    /// After a restored server gave new numbers, changes made before that still
+    /// name the lost ones. That excuse ends for each device with its first
+    /// change that has seen the restore: from then on it knows the new numbers.
     ///
     /// # Errors
     /// [`Fault::LogHash`].
-    pub fn check_seen(&self, h: &Header, ours: Option<Hash>) -> Result<()> {
-        let lost = self.restored.is_some_and(|n| h.seen_number > n);
-        if lost || (h.seen_number <= self.number && ours == Some(h.seen_hash)) {
-            Ok(())
+    pub fn check_seen(&self, h: &Header, ours: Option<Hash>) -> Result<u64> {
+        if h.seen_number <= self.number && ours == Some(h.seen_hash) {
+            return Ok(h.seen_number);
+        }
+        let before = self.chains.get(&h.author).map_or(0, |c| c.seen);
+        if self.restored.is_some_and(|n| h.seen_number > n) && before < self.restored_at {
+            Ok(0)
         } else {
             Err(Fault::LogHash)
         }
@@ -471,7 +523,12 @@ impl VaultLog {
             return Err(Fault::NotAllowed);
         }
         let before = if first { &s.members } else { &self.members };
-        let (author, role, key) = self.author(before, people, s.author)?;
+        let Author {
+            user: author,
+            role,
+            key,
+            removed,
+        } = self.author(before, people, s.author)?;
         check_signature(key, VAULT_LABEL, bytes, signature)?;
         if !self.may(role, &s) || !s.members.values().any(|r| *r == Role::Owner) {
             return Err(Fault::NotAllowed);
@@ -506,6 +563,15 @@ impl VaultLog {
         if s.kind == StatementType::Restored && (new_key || !same) {
             return Err(Fault::NotAllowed);
         }
+        // A removed device can say anything, but it can't have known a user key
+        // that its removal made. So it can't hide what it is by naming one.
+        if let Some(removed) = removed
+            && s.keys
+                .get(&author)
+                .is_some_and(|k| k.user_key_number >= removed)
+        {
+            return Err(Fault::NotAllowed);
+        }
         // A lower number would let back in a device that its owner removed.
         let older = |(u, k): (&UserId, &KeyWrap)| {
             self.keys
@@ -521,6 +587,7 @@ impl VaultLog {
                 return Err(Fault::LogHash);
             }
             self.restored = Some(self.restored.map_or(n, |r| r.min(n)));
+            self.restored_at = self.number.saturating_add(1);
         }
         self.keys.retain(|u, _| s.members.contains_key(u));
         for (u, k) in s.keys {

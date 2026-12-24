@@ -362,6 +362,31 @@ fn a_removed_computer_and_strangers_are_shut_out() {
         (r.status, r.body.len(), r.body[..12].to_vec())
     };
     assert_eq!(look(token.trim()), look(&"0".repeat(32)));
+    // Writing there tells no more.
+    let v = c.new_vault("Mine").unwrap();
+    let mut spy = Spy(server.line(), Vec::new());
+    c.sync(&mut spy).unwrap();
+    let (_, body) = spy.1.iter().find(|(p, _)| p.contains("/vaults/")).unwrap();
+    let mut write = |id: &str| {
+        let r = w
+            .send(
+                "POST",
+                &format!("/v1/vaults/{id}/log"),
+                Some(&t),
+                Some(body),
+            )
+            .unwrap();
+        (r.status, r.body.len(), r.body[..12].to_vec())
+    };
+    assert_ne!(format!("{v}"), token.trim());
+    assert_eq!(write(token.trim()), write(&"0".repeat(32)));
+    // Nor is anyone's list of devices shown to someone they share nothing with.
+    let who = server.sql("SELECT encode(user_id, 'hex') FROM user_statements GROUP BY user_id ORDER BY count(*) DESC LIMIT 1");
+    let mut list = |id: &str| {
+        let r = w.send("GET", &format!("/v1/users/{id}/log"), Some(&t), None);
+        r.unwrap().status
+    };
+    assert_eq!([list(who.trim()), list(&"0".repeat(64))], [404, 404]);
     // No token, and a wrong one.
     for t in [None, Some(&[9u8; 32])] {
         assert_eq!(w.send("GET", "/v1/vaults", t, None).unwrap().status, 401);
@@ -427,6 +452,181 @@ fn a_hostile_client_gets_nothing_past_the_server() {
         }
     }
     assert_eq!(server.sql(state), before);
+}
+
+#[test]
+fn people_share_a_vault_through_the_real_server() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let mut ann = server.first(&dir.path().join("ann"));
+    let mut bo = server.first(&dir.path().join("bo"));
+    for s in [&mut ann, &mut bo] {
+        add(s, "Private");
+        s.sync(&mut w).unwrap();
+    }
+    let v = ann.new_vault("Family").unwrap();
+    let put = |s: &mut Session, title: &str| {
+        let e = s.add(v, |e| e.set_text(field::TITLE, title)).unwrap();
+        e.entry
+    };
+    let door = put(&mut ann, "Door");
+    let role = vault_verify::Role::Member;
+    let who = ann.share(&mut w, v, &bo.person_code(), role, "Bo").unwrap();
+    bo.sync(&mut w).unwrap();
+    assert_eq!(bo.list().len(), 2);
+    // Both write, and Bo removes a computer.
+    let phone = server.pair(&mut bo, &dir.path().join("phone"));
+    let lost = phone.device_id().unwrap();
+    set(&mut bo, door, "from Bo");
+    bo.remove_devices(&[lost], Some(&mut w)).unwrap();
+    put(&mut ann, "Gate");
+    ann.sync(&mut w).unwrap();
+    bo.sync(&mut w).unwrap();
+    let of = |s: &Session| {
+        let all = s.list().iter().filter(|l| l.vault == v).count();
+        (
+            all,
+            format!(
+                "{:?}",
+                s.entry(door)
+                    .unwrap()
+                    .secrets
+                    .get(field::PASSWORD)
+                    .and_then(Value::as_text)
+            ),
+        )
+    };
+    assert_eq!(of(&ann).0, 2);
+    assert!(of(&ann) == of(&bo));
+    assert_eq!(server.sql("SELECT count(*) FROM vaults").trim(), "3");
+    // Put back from a backup, by its owner's word alone.
+    server.must(&["backup"]);
+    set(&mut bo, door, "after the backup");
+    bo.sync(&mut w).unwrap();
+    ann.sync(&mut w).unwrap();
+    let file = server.backups().pop().unwrap();
+    server.must(&["restore", file.to_str().unwrap(), "--yes"]);
+    bo.sync(&mut w).unwrap();
+    let stopped = |s: &Session| s.vaults().iter().filter(|i| i.stopped.is_some()).count();
+    assert_eq!(stopped(&bo), 1);
+    assert!(matches!(ann.sync(&mut w), Err(Error::Restored(1))));
+    ann.sync_restored(&mut w).unwrap();
+    bo.sync(&mut w).unwrap();
+    assert_eq!(stopped(&bo), 0);
+    assert!(of(&ann) == of(&bo));
+    // The computer Bo removed was removed after nothing here: still shut out.
+    let p = &server.proxy;
+    drop(phone);
+    let l = vault_store::Locked::open(&dir.path().join("phone")).unwrap();
+    let mut phone = l.unlock(PASS).map_err(|(_, e)| e).unwrap();
+    let no = phone.sync(&mut w);
+    assert!(
+        matches!(no, Err(Error::Refused(c)) if c == "auth"),
+        "{}",
+        p.address
+    );
+    // Shut out, Bo keeps his own vault and hears no more of this one.
+    ann.unshare(&mut w, v, who).unwrap();
+    put(&mut ann, "Later");
+    ann.sync(&mut w).unwrap();
+    bo.sync(&mut w).unwrap();
+    assert!(bo.vaults().iter().any(|i| i.id == v && i.left));
+    assert_eq!(bo.list().len(), 3);
+    let t = bo.token_for(&mut w).unwrap();
+    let r = w.send("GET", &format!("/v1/vaults/{v}/log"), Some(&t), None);
+    assert_eq!(r.unwrap().status, 404);
+    for s in [&ann, &bo] {
+        assert!(s.check().unwrap().problems.is_empty());
+    }
+}
+
+#[test]
+fn a_removed_computer_stays_out_after_an_older_backup() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let mut a = server.first(&dir.path().join("a"));
+    a.sync(&mut w).unwrap();
+    let mut b = server.pair(&mut a, &dir.path().join("b"));
+    b.sync(&mut w).unwrap();
+    server.must(&["backup"]);
+    let id = b.device_id().unwrap();
+    a.remove_devices(&[id], Some(&mut w)).unwrap();
+    let file = server.backups().pop().unwrap();
+    server.must(&["restore", file.to_str().unwrap(), "--yes"]);
+    // The backup still has it as one of the computers.
+    let no = b.sync(&mut w);
+    assert!(matches!(no, Err(Error::Refused(c)) if c == "auth"));
+    a.sync_restored(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+}
+
+#[test]
+fn requests_that_swell_when_read_cost_the_server_nothing() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let mut w = server.line();
+    // A few bytes each here, and a whole object there.
+    let empty = Value::Map(std::collections::BTreeMap::new());
+    let body = |n: usize| {
+        Value::Map(std::collections::BTreeMap::from([
+            (1, Value::bytes(&[7; 13])),
+            (2, Value::Array(vec![empty.clone(); n])),
+            (3, Value::bytes(&[7; 16])),
+            (4, Value::bytes(&[7; 16])),
+        ]))
+    };
+    let pids = Command::new("pgrep")
+        .args(["-f", &format!("vaultserver --port {}$", server.port)])
+        .output()
+        .unwrap();
+    let pid = String::from_utf8(pids.stdout).unwrap();
+    let pid = pid.split_whitespace().last().unwrap().to_owned();
+    let used = || {
+        let s = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+        let l = s.lines().find(|l| l.starts_with("VmRSS")).unwrap();
+        l.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap() / 1024
+    };
+    let mut join = |n: usize| {
+        server.sql("DELETE FROM limits");
+        let r = w.send("POST", "/v1/join", None, Some(&body(n))).unwrap();
+        r.status
+    };
+    for _ in 0..20 {
+        assert_eq!(join(15_000), 403);
+    }
+    let before = used();
+    for _ in 0..200 {
+        assert_eq!(join(15_000), 403);
+    }
+    assert_eq!(join(2_000_000), 400);
+    let after = used();
+    assert!(after < before + 40, "{before} MB, then {after} MB");
+}
+
+#[test]
+fn one_person_cant_fill_the_server() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let mut a = server.first(&dir.path().join("a"));
+    add(&mut a, "Mail");
+    a.sync(&mut w).unwrap();
+    server.sql("UPDATE users SET stored = 1024000000");
+    add(&mut a, "One too many");
+    assert!(matches!(a.sync(&mut w), Err(Error::Refused(c)) if c == "full"));
+    // Clearing out counts again what's really there.
+    server.must(&["nightly"]);
+    a.sync(&mut w).unwrap();
+    assert_eq!(a.unsent().unwrap(), 0);
 }
 
 /// Remembers what was sent.
@@ -829,8 +1029,9 @@ fn a_server_stopped_at_any_step_leaves_whole_changes() {
         // A change on each, a new computer, and one removed: every kind of write.
         set(&mut a, mail, &format!("Step {at}"));
         add(&mut b, &format!("Entry {at}"));
-        let c = server.pair(&mut a, &dir.path().join(format!("c{at}")));
-        let id = c.device_id().unwrap();
+        let file = dir.path().join("c");
+        let id = server.pair(&mut a, &file).device_id().unwrap();
+        std::fs::remove_file(&file).unwrap();
         let port = server.port + 1000;
         let mut doomed = Doomed::start(&server, &library, port, at);
         let mut d = doomed.line();

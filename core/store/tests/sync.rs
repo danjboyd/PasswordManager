@@ -7,82 +7,16 @@
 )]
 mod support;
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
-use support::{Line, Server};
-use vault_crypto::passphrase::Cost;
+use support::lab::{COST, Lab, PASS, add, password, set};
 use vault_model::cbor::Fields;
-use vault_model::entry::Editor;
-use vault_model::{Blob, EntryId, Kind, Value, field};
+use vault_model::{Blob, EntryId, Value, field};
 use vault_store::pairing::Pairing;
-use vault_store::seal::secret_text;
 use vault_store::session::relay::{Relay, Request, Step};
-use vault_store::session::sync::{Reply, Synced, Wire};
+use vault_store::session::sync::Synced;
 use vault_store::{Error, Session};
 use vault_verify::Fault;
-
-const COST: Cost = Cost::MINIMUM;
-const PASS: &[u8] = b"an invented passphrase";
-type Shared = Rc<RefCell<Server>>;
-
-struct Lab {
-    dir: tempfile::TempDir,
-    server: Shared,
-}
-
-impl Lab {
-    fn new() -> Self {
-        Self {
-            dir: tempfile::tempdir().unwrap(),
-            server: Server::new(),
-        }
-    }
-    fn line(&self) -> Line {
-        Line(self.server.clone())
-    }
-    fn path(&self, name: &str) -> PathBuf {
-        self.dir.path().join(name)
-    }
-    fn first(&self) -> Session {
-        let mut a = Session::create(&self.path("a"), PASS, "Computer A", COST).unwrap();
-        let code = self.server.borrow_mut().invite();
-        a.join(&mut self.line(), "https://test", &[], &code)
-            .unwrap();
-        a.sync(&mut self.line()).unwrap();
-        a
-    }
-    fn pair(&self, from: &mut Session, name: &str) -> Session {
-        let mut line = self.line();
-        let p = Pairing::start(&mut line, "https://test", &[], name).unwrap();
-        assert!(
-            p.finish(&mut line, &self.path(name), PASS, COST)
-                .unwrap()
-                .is_none()
-        );
-        let asking = from.asking(&mut line, p.code()).unwrap();
-        assert_eq!(asking.name, name);
-        from.accept(&mut line, &asking).unwrap();
-        let mut s = p
-            .finish(&mut line, &self.path(name), PASS, COST)
-            .unwrap()
-            .unwrap();
-        s.sync(&mut line).unwrap();
-        s
-    }
-    fn sync(&self, s: &mut Session) {
-        s.sync(&mut self.line()).unwrap();
-        assert_eq!(s.unsent().unwrap(), 0);
-        assert_eq!(s.check().unwrap().problems, Vec::<String>::new());
-    }
-    fn answer(&self, r: &Request) -> Reply {
-        self.line()
-            .send(&r.method, &r.path, r.token.as_ref(), r.body.as_ref())
-            .unwrap()
-    }
-    fn lie(&self, f: impl FnMut(&str, &str, &mut Fields) + 'static) {
-        self.server.borrow_mut().lie = Some(Box::new(f));
-    }
-}
 
 /// Sync in steps, doing `between` while each request is on its way.
 fn in_steps(
@@ -103,31 +37,6 @@ fn in_steps(
         }
     }
     unreachable!()
-}
-
-fn add(s: &mut Session, title: &str, password: &str) -> EntryId {
-    let v = s.default_vault().unwrap();
-    s.add(v, |e: &mut Editor| {
-        e.set_kind(Kind::Login);
-        e.set_text(field::TITLE, title);
-        e.set(field::PASSWORD, secret_text(password).unwrap());
-    })
-    .unwrap()
-    .entry
-}
-
-fn set(s: &mut Session, id: EntryId, password: &str) {
-    s.edit(id, |e| {
-        e.set(field::PASSWORD, secret_text(password).unwrap())
-    })
-    .unwrap()
-    .unwrap();
-}
-
-fn password(s: &Session, id: EntryId) -> String {
-    let e = s.entry(id).unwrap();
-    let v = e.secrets.get(field::PASSWORD).and_then(Value::as_text);
-    v.unwrap_or("").to_owned()
 }
 
 /// Everything a session shows, to compare two of them.
