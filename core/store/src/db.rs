@@ -47,35 +47,63 @@ fn number(n: u64) -> Result<i64> {
 }
 
 impl Db {
-    /// Create a new file that only this user can read.
+    /// Create a new file that only this user can read, with its first contents.
+    /// Everything happens in one transaction, so a file that was never
+    /// finished counts as no file at all.
     ///
     /// # Errors
-    /// [`Error::Exists`] if something is there.
-    pub fn create(path: &Path) -> Result<Self> {
+    /// [`Error::Exists`] if a vault or anything else is there.
+    pub fn create(path: &Path, fill: impl FnOnce(&Tx<'_>) -> Result<()>) -> Result<Self> {
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        options.open(path).map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => Error::Exists,
-            _ => Error::Storage(e.to_string()),
-        })?;
-        Self::set_up(Connection::open(path)?)
+        let new = match options.open(path) {
+            Ok(_) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
+            Err(e) => return Err(Error::Storage(e.to_string())),
+        };
+        let c = match Self::connect(path) {
+            Ok(db) if new || db.is_unfinished()? => db.0,
+            Ok(_) | Err(Error::NotAVault | Error::InUse) => return Err(Error::Exists),
+            Err(e) => return Err(e),
+        };
+        let made = Self::set_up(Self(c), fill);
+        if made.is_err() && new {
+            // Ours, made a moment ago, and it holds nothing.
+            let _ = std::fs::remove_file(path);
+        }
+        made
     }
 
     /// A vault that exists only in memory, for reading a saved copy.
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn in_memory() -> Result<Self> {
-        Self::set_up(Connection::open_in_memory()?)
+    pub fn in_memory(fill: impl FnOnce(&Tx<'_>) -> Result<()>) -> Result<Self> {
+        Self::set_up(Self::configure(Connection::open_in_memory()?)?, fill)
     }
 
-    fn set_up(c: Connection) -> Result<Self> {
-        let db = Self::configure(c)?;
-        db.0.execute_batch(&format!(
-            "BEGIN EXCLUSIVE;
-             CREATE TABLE meta (key TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID;
+    fn connect(path: &Path) -> Result<Self> {
+        let flags =
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        Self::configure(Connection::open_with_flags(path, flags)?)
+    }
+
+    fn is_unfinished(&self) -> Result<bool> {
+        let id: i32 = self
+            .0
+            .query_row("PRAGMA application_id", [], |r| r.get(0))?;
+        let things: i64 = self
+            .0
+            .query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get(0))?;
+        Ok(id == 0 && things == 0)
+    }
+
+    fn set_up(mut db: Self, fill: impl FnOnce(&Tx<'_>) -> Result<()>) -> Result<Self> {
+        let tx = db.begin()?;
+        tx.0.execute_batch(&format!(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID;
              CREATE TABLE settings (key TEXT PRIMARY KEY, value BLOB NOT NULL) WITHOUT ROWID;
              CREATE TABLE user_items (
                 user BLOB NOT NULL, number INTEGER NOT NULL,
@@ -98,9 +126,10 @@ impl Db {
              CREATE UNIQUE INDEX chains ON items (vault, author, count) WHERE revision IS NOT NULL;
              CREATE INDEX entries ON items (entry);
              PRAGMA application_id = {APPLICATION_ID};
-             PRAGMA user_version = {SCHEMA};
-             COMMIT;"
+             PRAGMA user_version = {SCHEMA};"
         ))?;
+        fill(&tx)?;
+        tx.commit()?;
         Ok(db)
     }
 
@@ -112,9 +141,10 @@ impl Db {
         if !path.is_file() {
             return Err(Error::NotFound);
         }
-        let flags =
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let db = Self::configure(Connection::open_with_flags(path, flags)?)?;
+        let db = Self::connect(path)?;
+        if db.is_unfinished()? {
+            return Err(Error::NotFound);
+        }
         let id: i32 = db.0.query_row("PRAGMA application_id", [], |r| r.get(0))?;
         let version: i32 = db.0.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if id != APPLICATION_ID || version != SCHEMA {

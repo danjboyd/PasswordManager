@@ -259,7 +259,14 @@ impl Locked {
         cost: Cost,
     ) -> core::result::Result<Session, (Self, Error)> {
         let user = self.user;
-        match enlist(&mut self.db, user, code, passphrase, device_name, cost) {
+        let done = load_people(&self.db).and_then(|people| {
+            let log = people.get(&user).ok_or(Error::NotAVault)?;
+            let tx = self.db.begin()?;
+            let keys = enlist(&tx, log, code, passphrase, device_name, cost)?;
+            tx.commit()?;
+            Ok(keys)
+        });
+        match done {
             Ok((local, device)) => {
                 let Self { db, user, slot } = self;
                 Session::load(db, user, Some(local), device)
@@ -270,36 +277,31 @@ impl Locked {
     }
 }
 
-/// Use a recovery code to add a new device to the person in `db`.
+/// Use a recovery code to add a new device to a person.
 fn enlist(
-    db: &mut Db,
-    user: UserId,
+    tx: &Tx<'_>,
+    log: &UserLog,
     code: &[u8],
     passphrase: &[u8],
     device_name: &str,
     cost: Cost,
 ) -> Result<(Key32, DeviceKeys)> {
-    let people = load_people(db)?;
-    let log = people.get(&user).ok_or(Error::NotAVault)?;
     let recovery = DeviceKeys::from_recovery_code(code)?;
     let user_key = keyring::open_user_key(log, &recovery)?;
     let device = DeviceKeys::generate()?;
     let described = keyring::describe(&device, DeviceType::App, device_name, &user_key)?;
     let (signed, log) = keyring::add_device(log, &recovery, &user_key, described)?;
     let local = Key32::generate()?;
-    let tx = db.begin()?;
     tx.clear_settings()?;
-    store_user_item(&tx, &log, &signed)?;
-    store_device(&tx, user, &local, &device)?;
-    store_passphrase(&tx, user, &user_key, &local, passphrase, cost)?;
-    tx.commit()?;
+    store_user_item(tx, &log, &signed)?;
+    store_device(tx, log.id, &local, &device)?;
+    store_passphrase(tx, log.id, &user_key, &local, passphrase, cost)?;
     Ok((local, device))
 }
 
 /// Fill an empty database from a saved copy, checking everything in it.
-fn fill(db: &mut Db, copy: &Copy, log: &UserLog) -> Result<()> {
+fn fill(tx: &Tx<'_>, copy: &Copy, log: &UserLog) -> Result<()> {
     let people = People::from([(log.id, log.clone())]);
-    let tx = db.begin()?;
     tx.set_meta("user", &log.id.0)?;
     for (n, (s, sig)) in (1u64..).zip(&copy.statements) {
         tx.add_user_item(&log.id.0, n, s, sig)?;
@@ -315,7 +317,7 @@ fn fill(db: &mut Db, copy: &Copy, log: &UserLog) -> Result<()> {
             tx.add_item(v.id, item, None)?;
         }
     }
-    tx.commit()
+    Ok(())
 }
 
 impl Session {
@@ -328,22 +330,12 @@ impl Session {
         let (signed, log, user_key) = keyring::create_user(&device, device_name)?;
         let (first, vault, _) = keyring::create_vault(&log, &device)?;
         let local = Key32::generate()?;
-        let made = Db::create(path);
-        let mut db = made?;
-        let mut write = || -> Result<()> {
-            let tx = db.begin()?;
-            store_user_item(&tx, &log, &signed)?;
-            store_device(&tx, log.id, &local, &device)?;
-            store_passphrase(&tx, log.id, &user_key, &local, passphrase, cost)?;
-            tx.add_item(vault, &first, None)?;
-            tx.commit()
-        };
-        if let Err(e) = write() {
-            drop(db);
-            // Ours, made a moment ago, and it holds nothing.
-            let _ = std::fs::remove_file(path);
-            return Err(e);
-        }
+        let db = Db::create(path, |tx| {
+            store_user_item(tx, &log, &signed)?;
+            store_device(tx, log.id, &local, &device)?;
+            store_passphrase(tx, log.id, &user_key, &local, passphrase, cost)?;
+            tx.add_item(vault, &first, None)
+        })?;
         Self::load(db, log.id, Some(local), device).map_err(|(_, e)| e)
     }
 
@@ -353,8 +345,7 @@ impl Session {
     /// [`Error::WrongKey`], [`Error::NotAVault`] or [`Error::Damaged`].
     pub fn open_copy(file: &[u8], key: &CopyKey<'_>) -> Result<Self> {
         let (copy, log, user_key) = Copy::open(file, key)?;
-        let mut db = Db::in_memory()?;
-        fill(&mut db, &copy, &log)?;
+        let db = Db::in_memory(|tx| fill(tx, &copy, &log))?;
         Self::with_user_key(db, log.id, None, None, user_key).map_err(|(_, e)| e)
     }
 
@@ -372,17 +363,14 @@ impl Session {
         cost: Cost,
     ) -> Result<Self> {
         let (copy, log, _) = Copy::open(file, &CopyKey::Recovery(code))?;
-        let mut db = Db::create(path)?;
-        let done = fill(&mut db, &copy, &log)
-            .and_then(|()| enlist(&mut db, log.id, code, passphrase, device_name, cost));
-        match done {
-            Ok((local, device)) => Self::load(db, log.id, Some(local), device).map_err(|(_, e)| e),
-            Err(e) => {
-                drop(db);
-                let _ = std::fs::remove_file(path);
-                Err(e)
-            }
-        }
+        let mut keys = None;
+        let db = Db::create(path, |tx| {
+            fill(tx, &copy, &log)?;
+            keys = Some(enlist(tx, &log, code, passphrase, device_name, cost)?);
+            Ok(())
+        })?;
+        let (local, device) = keys.ok_or(Error::NotFound)?;
+        Self::load(db, log.id, Some(local), device).map_err(|(_, e)| e)
     }
 
     #[allow(clippy::result_large_err)]
@@ -520,7 +508,12 @@ impl Session {
                 })
             })
             .collect();
-        out.sort_by_cached_key(|l| (l.summary.text(field::TITLE).to_lowercase(), l.id));
+        out.sort_by_cached_key(|l| {
+            (
+                Blob::from(l.summary.text(field::TITLE).to_lowercase().into_bytes()),
+                l.id,
+            )
+        });
         out
     }
 
