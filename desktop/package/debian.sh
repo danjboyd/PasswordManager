@@ -58,7 +58,7 @@ Section: utils
 Priority: optional
 Installed-Size: $(du -sk --exclude DEBIAN "$root" | cut -f1)
 Depends: $needs
-Recommends: xdg-utils
+Recommends: xdg-utils, tpm-udev
 Suggests: cups-client
 Conflicts: vault
 Description: Vault password manager

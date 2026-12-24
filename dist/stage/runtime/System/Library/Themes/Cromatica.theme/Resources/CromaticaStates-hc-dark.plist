@@ -1,0 +1,50 @@
+{
+  cinnabar = {
+    normal = { top = "#A82718"; mid = "#A82718"; bottom = "#A82718"; label = "#FFFFFF"; };
+    hover = { top = "#B40400"; mid = "#B40400"; bottom = "#B40400"; label = "#FFFFFF"; };
+    pressed = { top = "#981810"; mid = "#981810"; bottom = "#981810"; label = "#FFFFFF"; };
+    selected = { top = "#A82718"; mid = "#A82718"; bottom = "#A82718"; label = "#FFFFFF"; };
+    disabled = { top = "#62332B"; mid = "#62332B"; bottom = "#62332B"; label = "#FFFFFF"; };
+    inactive = { top = "#D4907F"; mid = "#D4907F"; bottom = "#D4907F"; label = "#000000"; };
+  };
+  petrol = {
+    normal = { top = "#1D5F6F"; mid = "#1D5F6F"; bottom = "#1D5F6F"; label = "#FFFFFF"; };
+    hover = { top = "#005E6B"; mid = "#005E6B"; bottom = "#005E6B"; label = "#FFFFFF"; };
+    pressed = { top = "#125362"; mid = "#125362"; bottom = "#125362"; label = "#FFFFFF"; };
+    selected = { top = "#1D606F"; mid = "#1D606F"; bottom = "#1D606F"; label = "#FFFFFF"; };
+    disabled = { top = "#28444C"; mid = "#28444C"; bottom = "#28444C"; label = "#FFFFFF"; };
+    inactive = { top = "#8AA6A9"; mid = "#8AA6A9"; bottom = "#8AA6A9"; label = "#000000"; };
+  };
+  saffron = {
+    normal = { top = "#E1982B"; mid = "#E1982B"; bottom = "#E1982B"; label = "#000000"; };
+    hover = { top = "#FFC838"; mid = "#FFC838"; bottom = "#FFC838"; label = "#172C30"; };
+    pressed = { top = "#844200"; mid = "#844200"; bottom = "#844200"; label = "#FFFFFF"; };
+    selected = { top = "#DE9531"; mid = "#DE9531"; bottom = "#DE9531"; label = "#000000"; };
+    disabled = { top = "#725935"; mid = "#725935"; bottom = "#725935"; label = "#FFFFFF"; };
+    inactive = { top = "#E4BD8B"; mid = "#E4BD8B"; bottom = "#E4BD8B"; label = "#172C30"; };
+  };
+  olive = {
+    normal = { top = "#365C1F"; mid = "#365C1F"; bottom = "#365C1F"; label = "#FFFFFF"; };
+    hover = { top = "#2F5C29"; mid = "#2F5C29"; bottom = "#2F5C29"; label = "#FFFFFF"; };
+    pressed = { top = "#355B1E"; mid = "#355B1E"; bottom = "#355B1E"; label = "#FFFFFF"; };
+    selected = { top = "#395E22"; mid = "#395E22"; bottom = "#395E22"; label = "#FFFFFF"; };
+    disabled = { top = "#2E432C"; mid = "#2E432C"; bottom = "#2E432C"; label = "#FFFFFF"; };
+    inactive = { top = "#97AA86"; mid = "#97AA86"; bottom = "#97AA86"; label = "#000000"; };
+  };
+  aubergine = {
+    normal = { top = "#6E4966"; mid = "#6E4966"; bottom = "#6E4966"; label = "#FFFFFF"; };
+    hover = { top = "#6E4965"; mid = "#6E4965"; bottom = "#6E4965"; label = "#FFFFFF"; };
+    pressed = { top = "#583451"; mid = "#583451"; bottom = "#583451"; label = "#FFFFFF"; };
+    selected = { top = "#64415E"; mid = "#64415E"; bottom = "#64415E"; label = "#FFFFFF"; };
+    disabled = { top = "#443844"; mid = "#443844"; bottom = "#443844"; label = "#FFFFFF"; };
+    inactive = { top = "#AA949F"; mid = "#AA949F"; bottom = "#AA949F"; label = "#000000"; };
+  };
+  ivory = {
+    normal = { top = "#3A4345"; mid = "#3A4345"; bottom = "#3A4345"; label = "#FFFFFF"; };
+    hover = { top = "#475053"; mid = "#475053"; bottom = "#475053"; label = "#FFFFFF"; };
+    pressed = { top = "#343D3F"; mid = "#343D3F"; bottom = "#343D3F"; label = "#FFFFFF"; };
+    selected = { top = "#37484A"; mid = "#37484A"; bottom = "#37484A"; label = "#FFFFFF"; };
+    disabled = { top = "#2B3335"; mid = "#2B3335"; bottom = "#2B3335"; label = "#FFFFFF"; };
+    inactive = { top = "#3A4345"; mid = "#3A4345"; bottom = "#3A4345"; label = "#FFFFFF"; };
+  };
+}

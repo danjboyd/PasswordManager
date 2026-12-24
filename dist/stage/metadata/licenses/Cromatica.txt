@@ -1,0 +1,22 @@
+Cromatica: a GNUstep theme and design language.
+Copyright (C) 2026 The Cromatica authors.
+
+The theme (theme/) and the design kit (design-kit/) are licensed under the
+GNU Lesser General Public License, version 2.1 or (at your option) any
+later version. The licence text is in COPYING.
+
+Exception: the bundled font
+---------------------------
+Cromatica Sans (theme/Resources/Fonts/*.ttf and
+design-kit/cromatica-design-kit/fonts/*.ttf) is a renamed derivative of
+Alegreya Sans, Copyright 2013 The Alegreya Sans Project Authors
+(https://github.com/huertatipografica/Alegreya-Sans). It is licensed under
+the SIL Open Font License 1.1, not the LGPL. The licence (OFL.txt) and the
+record of changes (FONTLOG.txt) sit beside the font files and must ship
+with them. The unmodified Alegreya Sans web fonts in
+design-kit/cromatica-design-kit/reference/prototypes/prototype-alegreya/fonts/
+are under the same licence (OFL.txt in that folder). The font may be
+bundled and redistributed, but not sold by itself.
+
+All other art is drawn procedurally by the theme or was made for this
+project. No third-party artwork is included.

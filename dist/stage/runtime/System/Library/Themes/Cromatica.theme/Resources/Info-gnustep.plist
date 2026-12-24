@@ -1,0 +1,46 @@
+{
+    CFBundleIdentifier = "org.gnustep.themes.cromatica";
+    CFBundleShortVersionString = "0.1.0-dev";
+    GSThemeAuthors = (
+	"Daniel Boyd"
+    );
+    GSThemeDetails = "Cromatica: colour is architecture. Original GNUstep visual language (Trellis-forward).";
+    GSThemeDomain = {
+	GSBackBorderlessWindowAlpha = YES;
+	GSBackHandlesWindowDecorations = NO;
+	GSBackPopoverCornerRadius = 0;
+	GSBackPopoverShadows = YES;
+	GSBackWindowCornerRadius = 6;
+	GSBackWindowShadows = YES;
+	GSSuppressAppIcon = YES;
+	NSBoldFont = "CromaticaSans-Medium";
+	NSControlContentFont = "CromaticaSans-Regular";
+	NSFont = "CromaticaSans-Regular";
+	NSFontSize = 16;
+	NSLabelFont = "CromaticaSans-Regular";
+	NSLabelFontSize = 15;
+	NSMenuFont = "CromaticaSans-Regular";
+	NSMessageFont = "CromaticaSans-Regular";
+	NSPaletteFont = "CromaticaSans-Medium";
+	NSScrollViewInterfaceStyle = NSWindows95InterfaceStyle;
+	NSSmallFontSize = 13;
+	NSTitleBarFont = "CromaticaSans-Medium";
+	NSToolTipsFont = "CromaticaSans-Regular";
+	NSToolTipsFontSize = 15;
+	NSUserFont = "CromaticaSans-Regular";
+    };
+    GSThemeImages = {
+	DocsFolder = "common_DocsFolder";
+	DownloadFolder = "common_DownloadFolder";
+	Folder = "common_Folder";
+	HomeDirectory = "common_HomeDirectory";
+	ImageFolder = "common_ImageFolder";
+	NSStopProgressTemplate = GSStop;
+	Unknown = "common_Unknown";
+    };
+    GSThemeVersion = "0.1.0-dev";
+    NOTE = "Automatically generated, do not edit!";
+    NSExecutable = Cromatica;
+    NSMainNibFile = "";
+    NSPrincipalClass = CromaticaTheme;
+}

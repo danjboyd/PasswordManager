@@ -1,0 +1,47 @@
+<!-- PENDING: card-heading (CMP-33), for Trellis with the card-heading role
+     (gnustep-cssbox mail-roles-1223, after 815aece5). NOT in roles.trellis:
+     a pack defining a role its Trellis doesn't know is rejected whole, and
+     Mail pins d3c581d3. tools/splice-pending.py makes a test pack with it;
+     move it into roles.trellis.in when Mail's Trellis has the role. -->
+<!-- CSS -->
+  /* CMP-33 card header: the title plane in the content family (LAY-03,
+     -tr-theme-style CromaticaPlaneShaped-content) with a trailing sweep,
+     joined either to an info plane (status, in its kind's family) or to
+     the neutral command plane holding the card's commands (end slot). */
+  /* the card's top edge: out through the card's padding (12 16) */
+  .tr-card-heading { align-items: stretch; min-height: 54px; gap: 0; margin: -12px -16px 0 -16px;
+                     background-color: var(--tr-cro-card-head);
+                     border-radius: 5px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .tr-card-heading-title { flex-shrink: 1; min-width: 0; align-items: baseline; gap: 8px; padding-top: 12px; padding-right: 62px; padding-left: 20px;
+                           border-radius: 0; border-top-left-radius: 5px; border-top-right-radius: 4px;
+                           border-bottom-right-radius: 54px; background-color: var(--tr-cro-petrol-face);
+                           -tr-theme-style: CromaticaPlaneShaped-content; }
+  .tr-card-heading-title-text { flex-shrink: 1; min-width: 0; font-family: "Cromatica Sans"; font-weight: 500;
+                                font-size: 25px; color: var(--tr-cro-on-colour); }
+  .tr-card-heading-count { flex-shrink: 0; font-size: 16px; color: var(--tr-cro-on-colour); }
+  .tr-card-heading-count- { display: none; }
+  .tr-card-heading-status { flex-grow: 1; min-width: 0; align-items: center; padding: 0 20px 0 66px; margin-left: -48px;
+                            background-color: var(--tr-cro-ivory-face); -tr-theme-style: CromaticaPlane-ivory; }
+  .tr-card-heading-status- { display: none; }
+  .tr-card-heading-status-text { flex-shrink: 1; min-width: 0; font-size: 16px; color: var(--tr-cro-ink); }
+  .tr-card-heading-status-kind-info .tr-card-heading-status, .tr-card-heading-status-kind-accent .tr-card-heading-status {
+      background-color: var(--tr-cro-petrol-face); -tr-theme-style: CromaticaPlane-petrol; }
+  .tr-card-heading-status-kind-warning .tr-card-heading-status { background-color: var(--tr-cro-saffron-face); -tr-theme-style: CromaticaPlane-saffron; }
+  .tr-card-heading-status-kind-success .tr-card-heading-status { background-color: var(--tr-cro-olive-face); -tr-theme-style: CromaticaPlane-olive; }
+  .tr-card-heading-status-kind-error .tr-card-heading-status { background-color: var(--tr-cro-cinnabar-face); -tr-theme-style: CromaticaPlane-cinnabar; }
+  .tr-card-heading-status-kind-info .tr-card-heading-status-text, .tr-card-heading-status-kind-accent .tr-card-heading-status-text,
+  .tr-card-heading-status-kind-warning .tr-card-heading-status-text, .tr-card-heading-status-kind-success .tr-card-heading-status-text,
+  .tr-card-heading-status-kind-error .tr-card-heading-status-text { color: var(--tr-cro-on-colour); }
+  .tr-card-heading-end { flex-grow: 1; align-items: center; justify-content: flex-end; gap: 12px; padding: 0 12px 0 0; }
+<!-- COMPONENT -->
+<component name="card-heading" description="A card's heading: its title (and a count), a status or the card's commands">
+  <prop name="title" type="string" required="yes"/>
+  <prop name="count" type="string" default=""/>
+  <prop name="status" type="string" default=""/>
+  <prop name="status-kind" type="enum" values="neutral, info, accent, warning, success, error" default="neutral"/>
+  <row class="tr-card-heading tr-card-heading-status-kind-{status-kind}">
+    <row class="tr-card-heading-title"><label class="tr-card-heading-title-text" wraps="no">{title}</label><label class="tr-card-heading-count tr-card-heading-count-{count}">{count}</label></row>
+    <row class="tr-card-heading-status tr-card-heading-status-{status}"><label class="tr-card-heading-status-text" wraps="no">{status}</label></row>
+    <row class="tr-card-heading-end"><slot name="end"/></row>
+  </row>
+</component>

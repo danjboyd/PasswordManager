@@ -1,0 +1,28 @@
+/* APP-04 (c): built-in categories for known GNUstep applications, keyed
+ * by bundle identifier or, when an app declares none, by process name.
+ * Values: files, data, documents, web. A seed table: apps not listed are
+ * uncategorised (petrol) unless they declare CromaticaAppCategory or were
+ * launched from a .desktop file with Categories=. */
+{
+  GWorkspace = files;
+  "org.gnustep.GWorkspace" = files;
+  Terminal = files;
+  SystemPreferences = files;
+  Preferences = files;
+  Installer = files;
+  TextEdit = documents;
+  Ink = documents;
+  "org.gnustep.Ink" = documents;
+  Notes = documents;
+  PDFViewer = documents;
+  Mail = web;
+  GNUMail = web;
+  "com.collaboration-world.GNUMail" = web;
+  Addresses = web;
+  SimpleAgenda = web;
+  Vespucci = web;
+  Grr = web;
+  Calculator = data;
+  Spreadsheet = data;
+  Register = data;
+}

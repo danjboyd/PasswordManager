@@ -1,0 +1,9 @@
+GNUstep's base, gui and back libraries and its tools, Copyright the Free
+Software Foundation, Inc., and Trellis: LGPL-2.1-or-later, see LGPL-2.1.txt.
+The tools gdnc, gpbs, make_services and defaults: GPL-3.0-or-later.
+libobjc2, Copyright David Chisnall and contributors: MIT.
+libdispatch and libBlocksRuntime, Copyright Apple Inc. and the Swift project
+authors: Apache-2.0 with the Swift runtime library exception.
+
+These are separate files, so you can put your own build in their place.
+Source: https://github.com/danjboyd/PasswordManager says where each is from.

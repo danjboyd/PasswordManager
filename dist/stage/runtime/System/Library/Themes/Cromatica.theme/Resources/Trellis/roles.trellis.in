@@ -1,0 +1,519 @@
+<components roles-version="1" dialog-order="close, secondary, default, flat, undo, primary, destructive">
+<!-- Cromatica: Trellis roles-v1 pack. Generated from roles.trellis.in by
+     tools/gen-tokens.py; edit the .in file, not roles.trellis.
+     Spec: Cromatica-v1.1-spec/SPEC.md §17 (PACK) and spec/PROJECT-REQUIREMENTS.md
+     PR-01..03 (vanilla Trellis in, Cromatica out). Tokens: cromatica-tokens.json via tools/gen-tokens.py. Buttons: the theme draws every kind (CMP-01..03) through
+     -tr-theme-style; labels are Medium (TYP-02 button 16/500). -->
+<theme-tokens>
+  /* CMP-07 action bar (Trellis action-bar-d3c-1223+): room each side of a
+     label, and between commands for the GEO-03 seam (centred on the
+     boundary, so the room splits evenly; ~a at H 30). */
+  --tr-action-bar-item-padding: 14px;
+  --tr-action-bar-seam: 12px;
+  --tr-nav-rail-width: 56px;
+@TOKENS@
+</theme-tokens>
+<style>
+  /* CMP-30 status pills (tag) and counts (badge): flat family planes
+     (SUR-02: the theme paints the satin plane through -tr-theme-style;
+     background-color is the fallback where it can't), small corners
+     with the bottom-right sweep. Meaning is fixed by kind (TOK-04). */
+  .tr-tag { align-self: flex-start; align-items: center; min-height: 24px; padding: 0 12px;
+            border-radius: 2px; border-bottom-right-radius: 12px; background-color: var(--tr-cro-ivory-face);
+            -tr-theme-style: CromaticaPlane-ivory; }
+  .tr-tag-label { font-size: 15px; font-family: "Cromatica Sans"; font-weight: 500; color: var(--tr-cro-ink); }
+  .tr-tag-accent { background-color: var(--tr-cro-petrol-face); -tr-theme-style: CromaticaPlane-petrol; }
+  .tr-tag-success { background-color: var(--tr-cro-olive-face); -tr-theme-style: CromaticaPlane-olive; }
+  .tr-tag-warning { background-color: var(--tr-cro-saffron-face); -tr-theme-style: CromaticaPlane-saffron; }
+  .tr-tag-error { background-color: var(--tr-cro-cinnabar-face); -tr-theme-style: CromaticaPlane-cinnabar; }
+  /* draft (TOK-04: aubergine), e.g. an agent's draft (Trellis 0.14+; a pack
+     enum value older Trellis ignores) */
+  .tr-tag-draft { background-color: var(--tr-cro-aubergine-face); -tr-theme-style: CromaticaPlane-aubergine; }
+  .tr-tag-draft .tr-tag-label { color: var(--tr-cro-on-aubergine); }
+  /* In a list row's detail a tag is quiet (rows stay flat, INT-03): a
+     10 pt chip in the kind's family, then caption text, no plane. A
+     warning's text is darker saffron at 500; in a selected row the text
+     takes the selection's text colour. Elsewhere tags stay planes. */
+  .tr-tag-chip { display: none; }
+  /* CMP-31 initials tiles: the pack's avatar (below) has the tile
+     corner; apps that draw their own tile (AIManager .av) read
+     --tr-avatar-radius and --tr-avatar-N (gen-tokens.py), the same
+     corner and colours. */
+  .tr-list-row-detail .tr-tag { background-color: transparent; -tr-theme-style: none; padding: 0; min-height: 0;
+                                gap: 6px; border-radius: 0; align-self: center; }
+  .tr-list-row-detail .tr-tag-chip { display: flex; width: 10px; height: 10px; border-radius: 1px;
+                                     border-bottom-right-radius: 5px; background-color: var(--tr-muted); }
+  .tr-list-row-detail .tr-tag-accent .tr-tag-chip { background-color: var(--tr-cro-petrol-face); }
+  .tr-list-row-detail .tr-tag-success .tr-tag-chip { background-color: var(--tr-cro-olive-face); }
+  .tr-list-row-detail .tr-tag-warning .tr-tag-chip { background-color: var(--tr-cro-saffron-face); }
+  .tr-list-row-detail .tr-tag-error .tr-tag-chip { background-color: var(--tr-cro-cinnabar-face); }
+  .tr-list-row-detail .tr-tag-draft .tr-tag-chip { background-color: var(--tr-cro-aubergine-face); }
+  .tr-list-row-detail .tr-tag .tr-tag-label { font-size: 13px; font-weight: 400; color: GrayText; }
+  .tr-list-row-detail .tr-tag-warning .tr-tag-label { font-weight: 500; color: var(--tr-cro-warning-text); }
+  .tr-list-row-selected-yes .tr-list-row-detail .tr-tag .tr-tag-label { color: var(--tr-highlight-text); }
+  /* labels on family planes: per family, so TOK-13 can give saffron ink */
+  .tr-tag-accent .tr-tag-label { color: var(--tr-cro-on-petrol); }
+  .tr-tag-success .tr-tag-label { color: var(--tr-cro-on-olive); }
+  .tr-tag-warning .tr-tag-label { color: var(--tr-cro-on-saffron); }
+  .tr-tag-error .tr-tag-label { color: var(--tr-cro-on-cinnabar); }
+  .tr-badge { align-self: center; align-items: center; min-height: 20px; padding: 0 8px;
+              border-radius: 2px; border-bottom-right-radius: 10px; background-color: var(--tr-cro-petrol-face);
+              -tr-theme-style: CromaticaPlane-petrol; }
+  .tr-badge-label { font-size: 13px; font-family: "Cromatica Sans"; font-weight: 500; color: var(--tr-cro-on-petrol); }
+
+  /* CMP-34 cards: content surface, radius 5, a fine ring. Callout kinds
+     follow CMP-39: the family tint with a 4 pt leading edge in the face. */
+  .tr-card { gap: var(--tr-space-s); padding: var(--tr-space-m) var(--tr-space-l); border-radius: 5px;
+             background-color: var(--tr-cro-content); border: 1px solid var(--tr-cro-ring); }
+  .tr-card-info { background-color: var(--tr-cro-petrol-tint); border-color: var(--tr-cro-petrol-tint); border-left: 4px solid var(--tr-cro-petrol-face); }
+  .tr-card-success { background-color: var(--tr-cro-olive-tint); border-color: var(--tr-cro-olive-tint); border-left: 4px solid var(--tr-cro-olive-face); }
+  .tr-card-warning { background-color: var(--tr-cro-saffron-tint); border-color: var(--tr-cro-saffron-tint); border-left: 4px solid var(--tr-cro-saffron-face); }
+  .tr-card-error { background-color: var(--tr-cro-cinnabar-tint); border-color: var(--tr-cro-cinnabar-tint); border-left: 4px solid var(--tr-cro-cinnabar-face); }
+
+  /* CMP-34 groups: heading 15/500, the rows on one framed content surface. */
+  .tr-group { gap: 6px; }
+  .tr-group-heading { font-size: 15px; font-family: "Cromatica Sans"; font-weight: 500; }
+  .tr-group-description { color: GrayText; font-size: var(--tr-small-font-size); }
+  .tr-group-body { border-radius: 5px; background-color: var(--tr-cro-content); border: 1px solid var(--tr-cro-ring);
+                   -tr-separators: 1px solid var(--tr-cro-ring); }
+
+  /* CMP-39 banners: the family tint across the window; ink text. No
+     leading edge: under the header it read as the identity plane
+     bleeding down (Daniel, chat #12762, 2026-12-23). */
+  .tr-banner { align-items: center; gap: var(--tr-space-s) var(--tr-space-m); padding: 10px var(--tr-space-l); flex-wrap: wrap;
+               background-color: var(--tr-cro-petrol-tint); }
+  .tr-banner-text { flex-grow: 1; flex-shrink: 1; flex-basis: 200px; min-width: 160px; color: var(--tr-cro-ink); }
+  .tr-banner-title { font-family: "Cromatica Sans"; font-weight: 500; flex-shrink: 0; color: var(--tr-cro-ink); }
+  .tr-banner-actions { margin-left: auto; gap: var(--tr-space-s); }
+  .tr-banner-success { background-color: var(--tr-cro-olive-tint); }
+  .tr-banner-warning { background-color: var(--tr-cro-saffron-tint); }
+  .tr-banner-error { background-color: var(--tr-cro-cinnabar-tint); }
+
+  /* ---- batch 2 ---- */
+  /* CMP-26 lists: content surface, 38 pt rows, row rules, petrol-mist selection. */
+  .tr-row-list { gap: var(--tr-space-s); }
+  .tr-row-list-head { align-items: baseline; gap: var(--tr-space-s); }
+  .tr-row-list-heading { font-family: "Cromatica Sans"; font-weight: 500; font-size: 17px; }
+  .tr-row-list-count { color: GrayText; }
+  /* CMP-26a family header: a row-list with heading-kind gets its heading
+     on a family plane (SUR-02 through -tr-theme-style from Trellis 0.14;
+     the face colour before that), square leading corners, a 4 pt
+     top-right and a full-height sweep at its trailing end. neutral keeps
+     the plain heading. */
+  .tr-row-list-heading-kind-info { align-items: center; min-height: 40px; padding: 0 44px 0 20px; border-radius: 0;
+      border-top-right-radius: 4px; border-bottom-right-radius: 40px; background-color: var(--tr-cro-petrol-face);
+      -tr-theme-style: CromaticaPlaneShaped-petrol; }
+  .tr-row-list-heading-kind-info .tr-row-list-heading, .tr-row-list-heading-kind-info .tr-row-list-count { color: var(--tr-cro-on-petrol); }
+  .tr-row-list-heading-kind-accent { align-items: center; min-height: 40px; padding: 0 44px 0 20px; border-radius: 0;
+      border-top-right-radius: 4px; border-bottom-right-radius: 40px; background-color: var(--tr-cro-petrol-face);
+      -tr-theme-style: CromaticaPlaneShaped-petrol; }
+  .tr-row-list-heading-kind-accent .tr-row-list-heading, .tr-row-list-heading-kind-accent .tr-row-list-count { color: var(--tr-cro-on-petrol); }
+  .tr-row-list-heading-kind-warning { align-items: center; min-height: 40px; padding: 0 44px 0 20px; border-radius: 0;
+      border-top-right-radius: 4px; border-bottom-right-radius: 40px; background-color: var(--tr-cro-saffron-face);
+      -tr-theme-style: CromaticaPlaneShaped-saffron; }
+  .tr-row-list-heading-kind-warning .tr-row-list-heading, .tr-row-list-heading-kind-warning .tr-row-list-count { color: var(--tr-cro-on-saffron); }
+  .tr-row-list-heading-kind-success { align-items: center; min-height: 40px; padding: 0 44px 0 20px; border-radius: 0;
+      border-top-right-radius: 4px; border-bottom-right-radius: 40px; background-color: var(--tr-cro-olive-face);
+      -tr-theme-style: CromaticaPlaneShaped-olive; }
+  .tr-row-list-heading-kind-success .tr-row-list-heading, .tr-row-list-heading-kind-success .tr-row-list-count { color: var(--tr-cro-on-olive); }
+  .tr-row-list-heading-kind-error { align-items: center; min-height: 40px; padding: 0 44px 0 20px; border-radius: 0;
+      border-top-right-radius: 4px; border-bottom-right-radius: 40px; background-color: var(--tr-cro-cinnabar-face);
+      -tr-theme-style: CromaticaPlaneShaped-cinnabar; }
+  .tr-row-list-heading-kind-error .tr-row-list-heading, .tr-row-list-heading-kind-error .tr-row-list-count { color: var(--tr-cro-on-cinnabar); }
+  .tr-row-list-head-space { flex-grow: 1; }
+  .tr-row-list-head-end { align-items: center; gap: var(--tr-space-s); }
+  .tr-row-list-toggle { align-self: center; width: 24px; height: 24px; margin-inline-start: -4px; }
+  .tr-row-list-foldable-no { display: none; }
+  .tr-row-list-rows { background-color: var(--tr-cro-content); border: 1px solid var(--tr-cro-ring); border-radius: 5px;
+                      -tr-separators: 1px solid var(--tr-cro-rule); }
+  .tr-list-row { align-items: center; gap: 12px; min-height: 38px; padding: 4px 14px; }
+  .tr-list-row-start { align-items: center; gap: var(--tr-space-xs); }
+  .tr-list-row-end { align-items: center; gap: var(--tr-space-s); }
+  .tr-list-row-text { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+  /* explicit, so a row that loses selection (or unread) goes back to ink
+     at 400: Trellis keeps a colour or weight the matching rule no longer
+     names (white-on-white after deselection in high contrast) */
+  .tr-list-row-title { font-family: "Cromatica Sans"; font-weight: 400; color: var(--tr-cro-ink); }
+  .tr-list-row-subtitle { color: GrayText; font-size: 13px; }
+  .tr-list-row-meta { color: GrayText; font-size: 13px; }
+  .tr-list-row-detail { gap: var(--tr-space-xs); flex-wrap: wrap; padding-top: var(--tr-space-xs); }
+  .tr-list-row-unread-yes .tr-list-row-title { font-family: "Cromatica Sans"; font-weight: 500; }
+  /* color on the row itself: from Trellis 0.14 text in a row's slots
+     (an app's detail line) inherits it; a no-op on 0.13 */
+  .tr-list-row-selected-yes { background-color: var(--tr-highlight); color: var(--tr-highlight-text); }
+  .tr-list-row-selected-yes .tr-list-row-subtitle, .tr-list-row-selected-yes .tr-list-row-meta { color: var(--tr-cro-highlight-secondary); }
+  .tr-list-row-selected-yes .tr-list-row-title { font-family: "Cromatica Sans"; font-weight: 500; color: var(--tr-highlight-text); }
+
+  /* CMP-27 disclosure: ink-60 chevron, 16 pt indent per level. */
+  .tr-disclosure { gap: var(--tr-space-xs); }
+  .tr-disclosure-head { align-items: center; }
+  .tr-disclosure-toggle { color: GrayText; }
+  .tr-disclosure-content { gap: var(--tr-space-xs); padding-inline-start: 22px; }
+
+  /* CMP-32 sidebar: mineral surface, 40 pt items, 17/400 labels; the
+     selection is a petrol plane flush left with the bottom-right sweep. */
+  /* The surface is on the sidebar pane (split-pane kind=sidebar), so it
+     fills the pane below the items and behind several nav-sidebars with
+     captions; the nav-sidebar itself is transparent. */
+  .tr-nav-sidebar { gap: 2px; padding: 10px 0; background-color: transparent; }
+  .tr-nav-item { align-items: center; gap: 12px; min-height: 40px; padding: 0 18px; margin-right: 10px;
+                 border-radius: 0; border-top-right-radius: 3px; border-bottom-right-radius: 20px; }
+  /* in a narrow sidebar the title gives way (ellipsis); icon and badge keep their size */
+  .tr-nav-item-title { font-size: 17px; color: var(--tr-cro-ink); flex-shrink: 1; min-width: 0; }
+  .tr-nav-item-selected-yes { background-color: var(--tr-cro-petrol-face); -tr-theme-style: CromaticaPlaneShaped-petrol; }
+  .tr-nav-item-selected-yes .tr-nav-item-icon { color: var(--tr-cro-on-petrol); }
+  .tr-nav-item-selected-yes .tr-nav-item-title { font-family: "Cromatica Sans"; font-weight: 500; color: var(--tr-cro-on-petrol); }
+  .tr-nav-item-icon { width: 18px; height: 18px; flex-shrink: 0; }
+  .tr-nav-item-icon- { display: none; }
+  .tr-nav-item-space { flex-grow: 1; }
+  .tr-nav-item-badge-text { font-family: "Cromatica Sans"; font-weight: 500; font-size: 13px; color: var(--tr-cro-on-petrol); }
+  .tr-nav-item-badge-kind-warning .tr-nav-item-badge-text { color: var(--tr-cro-on-saffron); }
+  .tr-nav-item-badge-kind-error .tr-nav-item-badge-text { color: var(--tr-cro-on-cinnabar); }
+  .tr-nav-item-badge { flex-shrink: 0; align-items: center; background-color: var(--tr-cro-petrol-face); -tr-theme-style: CromaticaPlane-petrol; padding: 0 7px; border-radius: 2px; border-bottom-right-radius: 8px; }
+  .tr-nav-item-badge- { display: none; }
+  .tr-nav-item-badge-kind-neutral { background-color: var(--tr-cro-ivory-face); -tr-theme-style: CromaticaPlane-ivory; }
+  .tr-nav-item-badge-kind-neutral .tr-nav-item-badge-text { color: var(--tr-cro-ink); }
+  .tr-nav-item-badge-kind-warning { background-color: var(--tr-cro-saffron-face); -tr-theme-style: CromaticaPlane-saffron; }
+  .tr-nav-item-badge-kind-error { background-color: var(--tr-cro-cinnabar-face); -tr-theme-style: CromaticaPlane-cinnabar; }
+  .tr-nav-item-selected-yes .tr-nav-item-badge { background-color: var(--tr-cro-on-colour); -tr-theme-style: none; }
+  .tr-nav-item-selected-yes .tr-nav-item-badge-text { color: var(--tr-cro-petrol-face); }
+  .tr-nav-item-key { color: GrayText; font-size: 13px; }
+  .tr-nav-item-selected-yes .tr-nav-item-key { color: var(--tr-cro-on-petrol); }
+  /* The rail (nav-sidebar collapsed="icons"): icons only, centred in
+     --tr-nav-rail-width; a badge becomes a small family dot after the
+     icon; the selected item keeps its swept petrol plane. */
+  .tr-nav-item-dot { display: none; }
+  .tr-nav-sidebar-collapsed-icons { width: var(--tr-nav-rail-width); }
+  .tr-nav-item-collapsed-yes { justify-content: center; gap: 3px; padding: 0; margin-right: 6px; }
+  .tr-nav-item-collapsed-yes .tr-nav-item-title,
+  .tr-nav-item-collapsed-yes .tr-nav-item-space,
+  .tr-nav-item-collapsed-yes .tr-nav-item-badge,
+  .tr-nav-item-collapsed-yes .tr-nav-item-key { display: none; }
+  .tr-nav-item-collapsed-yes .tr-nav-item-dot { display: flex; width: 7px; height: 7px; flex-shrink: 0; border-radius: 1px; border-bottom-right-radius: 4px; background-color: var(--tr-cro-petrol-face); }
+  .tr-nav-item-collapsed-yes .tr-nav-item-dot-kind-neutral { background-color: var(--tr-cro-ink); }
+  .tr-nav-item-collapsed-yes .tr-nav-item-dot-kind-warning { background-color: var(--tr-cro-saffron-face); }
+  .tr-nav-item-collapsed-yes .tr-nav-item-dot-kind-error { background-color: var(--tr-cro-cinnabar-face); }
+  .tr-nav-item-selected-yes .tr-nav-item-dot { background-color: var(--tr-cro-on-petrol); }
+  .tr-nav-item-collapsed-yes .tr-nav-item-dot- { background-color: transparent; }  /* keeps the slot, so every icon sits in the same column */
+
+  /* Settings rows inside a group (CMP-34): 52 pt, 16 pt side padding. */
+  .tr-switch-row { align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px; }
+  .tr-switch-row-start { align-items: center; flex-shrink: 0; }
+  .tr-switch-row-text { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+  .tr-switch-row-subtitle { color: GrayText; font-size: 13px; }
+  .tr-switch-row-end { align-items: center; flex-shrink: 0; gap: var(--tr-space-s); }
+  .tr-switch-row-state { color: GrayText; }
+  .tr-entry-row { align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px; }
+  .tr-entry-row-label { flex-shrink: 0; }
+  .tr-entry-row-field { flex-grow: 1; flex-shrink: 1; min-width: 0; }
+  .tr-entry-row-end { align-items: center; gap: var(--tr-space-xs); }
+  .tr-entry-row-meta { gap: var(--tr-space-s); margin: 0 16px 8px 16px; }
+  .tr-entry-row-help { color: GrayText; font-size: 13px; flex-grow: 1; flex-shrink: 1; min-width: 0; }
+  .tr-entry-row-status { font-family: "Cromatica Sans"; font-weight: 500; font-size: 13px; flex-shrink: 0; }
+  .tr-entry-row-status-success { color: var(--tr-cro-olive-face); }
+  .tr-entry-row-status-error { color: var(--tr-cro-cinnabar-face); }
+  .tr-entry-row-count { color: GrayText; font-size: 13px; flex-shrink: 0; }
+
+  /* CMP-26 empty state: centred outline glyph at ink 55%, one line of guidance. */
+  .tr-empty-state { flex-grow: 1; align-items: center; justify-content: center; gap: 10px; padding: var(--tr-space-xl); }
+  .tr-empty-state-icon { width: 40px; height: 40px; color: GrayText; }
+  .tr-empty-state-icon- { display: none; }
+  .tr-empty-state-title { font-family: "Cromatica Sans"; font-weight: 500; font-size: 20px; }
+  .tr-empty-state-text { color: GrayText; font-size: 15px; text-align: center; }
+  .tr-empty-state-actions { gap: var(--tr-space-s); padding-top: 6px; }
+  .tr-empty-state-compact-yes { flex-grow: 0; gap: 6px; padding: var(--tr-space-m) 0; }
+  .tr-empty-state-compact-yes .tr-empty-state-icon { width: 24px; height: 24px; }
+
+  /* DLG-01/02: content surface, padding 20 22 18, title 21.5/500, message
+     16/400 at ink 82%, buttons 12 apart. Safe actions first, the
+     destructive one last (dialog-order); the first button takes the
+     flexible space, so "Cancel | space | Delete" and DLG-02's
+     "Skip | space | Keep both | Replace" both come out. */
+  .tr-dialog { width: 480px; gap: 12px; padding: 20px 22px 18px; background-color: var(--tr-cro-content);
+               border: 1px solid var(--tr-cro-ring); border-radius: 5px; }
+  .tr-dialog-title { font-family: "Cromatica Sans"; font-weight: 500; font-size: 21.5px; color: var(--tr-cro-ink); }
+  .tr-dialog-text { font-size: 16px; color: var(--tr-cro-message); }
+  .tr-dialog-content { gap: var(--tr-space-s); }
+  .tr-dialog-actions { justify-content: flex-end; gap: 12px; padding-top: 8px; }
+  .tr-dialog-actions > button:first-child { margin-right: auto; }
+  .tr-dialog-actions > button:only-child { margin-right: 0; }
+  /* CMP-37 status bar: H 34-38 on the chrome, a top rule, padding 0 14,
+     NOT IN EFFECT for now: the pack carries no status-bar component, so
+     that it loads on Trellis builds without the role (Mail's d3c581d3
+     rejected the whole pack). Trellis scopes a pack's CSS to the pack's
+     own templates, so these rules don't reach Trellis's fallback
+     <status-bar>, which keeps its own look (small text, 24 pt). Put the
+     component back once Trellis skips unknown roles (after 0.14).
+     text 15/400 at ink 72%, one line ending in an ellipsis; trailing items
+     (a flat Undo as a link, CMP-24 storage, a compact switch) at the end. */
+  .tr-status-bar { align-items: center; gap: 12px; flex-shrink: 0; min-height: 36px; padding: 0 14px;
+                   background-color: var(--tr-window); border-top: 1px solid var(--tr-cro-rule); }
+  .tr-status-bar-text { flex-grow: 1; flex-shrink: 1; min-width: 0; font-family: "Cromatica Sans";
+                        font-size: 15px; font-weight: 400; color: var(--tr-muted);
+                        white-space: nowrap; text-overflow: ellipsis; }
+  .tr-status-bar-end { align-items: center; gap: 10px; flex-shrink: 0; }
+  .tr-form-actions { align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 16px;
+                     border-top: 1px solid var(--tr-cro-rule-strong); }
+  .tr-form-actions-hint { flex-grow: 1; flex-shrink: 1; min-width: 0; align-items: center; gap: var(--tr-space-xs); color: GrayText; }
+  .tr-form-actions-buttons { align-items: center; gap: 10px; flex-shrink: 0; }
+
+  /* Keycap: ivory face, ring, deeper bottom edge. */
+  .tr-kbd { align-self: center; padding: 0 6px; background-color: var(--tr-cro-ivory-lip);
+            border: 1px solid var(--tr-cro-ring); border-bottom: 2px solid var(--tr-cro-ivory-shade); border-radius: 3px; }
+  .tr-kbd-label { font-size: 13px; color: var(--tr-cro-ink); }
+
+  /* ---- batch 3 ---- */
+  /* Avatars: CMP-31 tiles (small corners, the elliptical bottom-right
+     sweep; Daniel approved them in AIManager's mockup, 2026-12-23; they
+     were circles before) in the four
+     non-alarm families; cinnabar is kept for error/destructive meaning.
+     Trellis hashes the name to colour 1-14; we cycle the families. */
+  .tr-avatar { align-items: center; justify-content: center; flex-shrink: 0; border-radius: 3px 3px 12px 3px;
+               border: 2px solid var(--tr-cro-content); background-color: var(--tr-cro-petrol-face); }
+  .tr-avatar-initials { font-family: "Cromatica Sans"; font-weight: 500; color: var(--tr-cro-on-colour); }
+  .tr-avatar-color-1 { background-color: var(--tr-cro-petrol-face); }
+  .tr-avatar-color-2 { background-color: var(--tr-cro-aubergine-face); }
+  .tr-avatar-color-3 { background-color: var(--tr-cro-olive-face); }
+  .tr-avatar-color-4 { background-color: var(--tr-cro-saffron-face); }
+  .tr-avatar-color-5 { background-color: var(--tr-cro-petrol-face); }
+  .tr-avatar-color-6 { background-color: var(--tr-cro-aubergine-face); }
+  .tr-avatar-color-7 { background-color: var(--tr-cro-olive-face); }
+  .tr-avatar-color-8 { background-color: var(--tr-cro-saffron-face); }
+  .tr-avatar-color-9 { background-color: var(--tr-cro-petrol-face); }
+  .tr-avatar-color-10 { background-color: var(--tr-cro-aubergine-face); }
+  .tr-avatar-color-11 { background-color: var(--tr-cro-olive-face); }
+  .tr-avatar-color-12 { background-color: var(--tr-cro-saffron-face); }
+  .tr-avatar-color-13 { background-color: var(--tr-cro-petrol-face); }
+  .tr-avatar-color-14 { background-color: var(--tr-cro-aubergine-face); }
+  .tr-avatar-color-4 .tr-avatar-initials, .tr-avatar-color-8 .tr-avatar-initials,
+  .tr-avatar-color-12 .tr-avatar-initials { color: var(--tr-cro-on-saffron); }
+  .tr-avatar-group { align-items: center; align-self: flex-start; }
+  .tr-avatar-group-more { background-color: var(--tr-cro-ivory-face); }
+  .tr-avatar-group-more .tr-avatar-initials { color: var(--tr-cro-ink); }
+  .tr-person { align-items: center; gap: 8px; align-self: flex-start; }
+  .tr-person-picture { width: 28px; height: 28px; border-radius: 999px; background-color: var(--tr-cro-petrol-face);
+                       align-items: center; justify-content: center; flex-shrink: 0; }
+  .tr-person-initials { font-family: "Cromatica Sans"; font-weight: 500; color: var(--tr-cro-on-petrol); font-size: 13px; }
+  .tr-person-image { width: 28px; height: 28px; }
+  .tr-person-remove-no { display: none; }
+  .tr-page { flex-grow: 1; align-items: center; padding: var(--tr-space-l) var(--tr-space-m); }
+  .tr-page-body { width: 100%; max-width: 640px; gap: var(--tr-space-l); }
+</style>
+<kind element="button" name="default">-tr-theme-style: CromaticaSecondary; color: var(--tr-cro-ink); font-family: "Cromatica Sans"; font-weight: 500</kind>
+<kind element="button" name="secondary">-tr-theme-style: CromaticaSecondary; color: var(--tr-cro-ink); font-family: "Cromatica Sans"; font-weight: 500</kind>
+<kind element="button" name="undo">font-family: "Cromatica Sans"; font-weight: 500</kind>
+<kind element="button" name="primary">-tr-theme-style: CromaticaPrimary; color: var(--tr-cro-on-colour); font-family: "Cromatica Sans"; font-weight: 500</kind>
+<kind element="button" name="destructive">-tr-theme-style: CromaticaDestructive; color: var(--tr-cro-on-colour); font-family: "Cromatica Sans"; font-weight: 500</kind>
+<!-- CMP-07 command bars and view switchers: 30 pt (Daniel's Mail
+     mockup, ask 13726). Older Trellis ignores these. -->
+<kind element="action-bar" name="default">height: 30px</kind>
+<kind element="view-switcher" name="default">height: 30px</kind>
+<!-- CMP-05 toggle (Trellis <button kind="pill" checked=>: filter chips):
+     the native push button, so the theme draws the Cromatica silhouette in
+     ivory; on, the control accent (petrol, TOK-04.control). Never a pill
+     (INT-02b). -->
+<!-- Toolbar buttons (Mail's rail: <button kind="toolbar" checked=>): both
+     states name the label and icon colour, so leaving the checked state
+     doesn't keep its white (Trellis restyles don't reset a colour the new
+     state leaves unnamed; mail-client, high contrast, 2026-12-23). A pack
+     kind replaces Trellis's own, so it restates the flat look (transparent,
+     3 px, 4 8 padding; a bordered plate otherwise); literals only, as a
+     var() Trellis doesn't define makes the app's markup fail to load. -->
+<kind element="button" name="toolbar">background-color: transparent; border-radius: 3px; padding: 4px 8px; color: var(--tr-cro-ink)</kind>
+<kind element="button" name="toolbar-checked">background-color: var(--tr-cro-highlight); color: var(--tr-cro-highlight-text)</kind>
+<kind element="button" name="pill">font-family: "Cromatica Sans"; font-weight: 500</kind>
+<kind element="button" name="pill-checked">-tr-theme-style: CromaticaSuggested; color: var(--tr-cro-on-colour)</kind>
+<!-- CMP-16: a composer's page (textarea kind=document, and the quoted
+     message under it, kind=quote: one sheet of paper) is the white
+     editor surface, not the window behind it; DLG-04 / TOK-02.inspector:
+     an inspector side pane (split-pane kind=inspector) is the inspector
+     surface, not the sidebar's mineral. Sizes as Trellis's fallback. -->
+<kind element="textarea" name="document">background-color: var(--tr-cro-editor); padding: 16px 24px</kind>
+<kind element="textarea" name="quote">background-color: var(--tr-cro-editor); color: var(--tr-cro-muted); padding: 8px 24px</kind>
+<!-- Kinds name --tr-cro- tokens and literal sizes only: inside a kind a
+     Trellis default of the same name wins over this pack's token
+     (--tr-sidebar resolved to the window background in Mail). -->
+<kind element="split-pane" name="sidebar">background-color: var(--tr-cro-sidebar)</kind>
+<kind element="split-pane" name="inspector">background-color: var(--tr-cro-inspector); border-left: 1px solid var(--tr-cro-ring); width: 300px; min-width: 220px</kind>
+<component name="tag" description="A short status label on a row">
+  <prop name="kind" type="enum" values="neutral, accent, warning, success, error, draft" default="neutral"/>
+  <prop name="text" type="string" default=""/>
+  <row class="tr-tag tr-tag-{kind}"><box class="tr-tag-chip"/><label id="tr-tag-text" class="tr-tag-label">{text}</label></row>
+</component>
+<component name="badge" description="A count">
+  <prop name="count" type="string" default=""/>
+  <row class="tr-badge"><label class="tr-badge-label">{count}</label></row>
+</component>
+<component name="card" description="A grouped block of content; kind tints it as a callout">
+  <prop name="kind" type="enum" values="neutral, info, success, warning, error" default="neutral"/>
+  <column class="tr-card tr-card-{kind}"><slot/></column>
+</component>
+<component name="group" description="A titled set of rows">
+  <prop name="heading" type="string" default=""/>
+  <prop name="description" type="string" default=""/>
+  <column class="tr-group">
+    <label class="tr-group-heading">{heading}</label>
+    <label class="tr-group-description" wraps="yes">{description}</label>
+    <column class="tr-group-body"><slot/></column>
+  </column>
+</component>
+<component name="banner" description="A lasting message across the window">
+  <prop name="kind" type="enum" values="info, warning, error, success" default="info"/>
+  <prop name="text" type="string" default=""/>
+  <prop name="title" type="string" default=""/>
+  <row class="tr-banner tr-banner-{kind}">
+    <label id="tr-banner-title" class="tr-banner-title">{title}</label>
+    <label id="tr-banner-text" class="tr-banner-text" wraps="yes">{text}</label>
+    <row class="tr-banner-actions"><slot/></row>
+  </row>
+</component>
+<component name="row-list" description="A list of things to act on">
+  <prop name="heading" type="string" default=""/>
+  <prop name="count" type="string" default=""/>
+  <prop name="foldable" type="boolean" default="no"/>
+  <prop name="folded" type="boolean" default="no"/>
+  <prop name="action" type="string" default=""/>
+  <prop name="autosave" type="string" default=""/>
+  <prop name="heading-kind" type="enum" values="neutral, info, accent, warning, success, error" default="neutral"/>
+  <column class="tr-row-list">
+    <row class="tr-row-list-head tr-row-list-heading-kind-{heading-kind}"><label class="tr-row-list-heading">{heading}</label><label class="tr-row-list-count">{count}</label><button id="tr-fold-toggle" class="tr-row-list-toggle tr-row-list-foldable-{foldable}" bordered="no" icon="chevron-down"/><box class="tr-row-list-head-space"/><row class="tr-row-list-head-end"><slot name="heading-end"/></row></row>
+    <column class="tr-row-list-rows"><slot/></column>
+  </column>
+</component>
+<component name="list-row" description="One row of a row-list">
+  <prop name="title" type="string" default=""/>
+  <prop name="subtitle" type="string" default=""/>
+  <prop name="meta" type="string" default=""/>
+  <prop name="unread" type="boolean" default="no"/>
+  <prop name="selected" type="boolean" default="no"/>
+  <prop name="action" type="string" default=""/>
+  <row class="tr-list-row tr-list-row-unread-{unread} tr-list-row-selected-{selected}">
+    <row class="tr-list-row-start"><label class="tr-list-row-icon tr-list-row-icon-{icon}" icon="{icon}"/><slot name="start"/></row>
+    <column class="tr-list-row-text"><label class="tr-list-row-title">{title}</label><label class="tr-list-row-subtitle">{subtitle}</label><row class="tr-list-row-detail"><slot name="detail"/></row></column>
+    <label class="tr-list-row-meta">{meta}</label>
+    <row class="tr-list-row-end"><slot name="end"/></row>
+  </row>
+</component>
+<component name="dialog" description="A question the window asks">
+  <prop name="title" type="string" default=""/>
+  <prop name="text" type="string" default=""/>
+  <column class="tr-dialog">
+    <label id="tr-dialog-title" class="tr-dialog-title" wraps="yes">{title}</label>
+    <label id="tr-dialog-text" class="tr-dialog-text" wraps="yes">{text}</label>
+    <column class="tr-dialog-content"><slot/></column>
+    <row id="tr-dialog-actions" class="tr-dialog-actions"/>
+  </column>
+</component>
+<component name="nav-sidebar" description="The window's top-level places">
+  <prop name="collapsed" type="enum" values="no, icons" default="no"/>
+  <column class="tr-nav-sidebar tr-nav-sidebar-collapsed-{collapsed}"><slot/></column>
+</component>
+<component name="nav-item" description="One place in a nav-sidebar">
+  <prop name="title" type="string" required="yes"/>
+  <prop name="action" type="string" required="yes"/>
+  <prop name="badge" type="string" default=""/>
+  <prop name="key" type="string" default=""/>
+  <prop name="selected" type="boolean" default="no"/>
+  <prop name="badge-kind" type="enum" values="neutral, accent, warning, error" default="neutral"/>
+  <prop name="collapsed" type="boolean" default="no"/>
+  <row class="tr-nav-item tr-nav-item-selected-{selected} tr-nav-item-collapsed-{collapsed}">
+    <label class="tr-nav-item-icon tr-nav-item-icon-{icon}" icon="{icon}"/>
+    <box id="tr-nav-item-dot" class="tr-nav-item-dot tr-nav-item-dot-kind-{badge-kind} tr-nav-item-dot-{badge}"/>
+    <button class="tr-nav-item-title" bordered="no" action="{action}" arg="{arg}">{title}</button>
+    <box class="tr-nav-item-space"/>
+    <row class="tr-nav-item-badge tr-nav-item-badge-kind-{badge-kind} tr-nav-item-badge-{badge}"><label class="tr-nav-item-badge-text">{badge}</label></row>
+    <label class="tr-nav-item-key">{key}</label>
+  </row>
+</component>
+<component name="disclosure" description="A line that opens to show more (an expander)">
+  <prop name="title" type="string" required="yes"/>
+  <prop name="expanded" type="boolean" default="no"/>
+  <prop name="action" type="string" default=""/>
+  <prop name="autosave" type="string" default=""/>
+  <column class="tr-disclosure tr-disclosure-expanded-{expanded}">
+    <row class="tr-disclosure-head"><button id="tr-fold-toggle" class="tr-disclosure-toggle" bordered="no" icon="chevron-right">{title}</button></row>
+    <column class="tr-disclosure-content"><slot/></column>
+  </column>
+</component>
+<component name="form-actions" description="A form's commit buttons (and a hint), placed by the pack">
+  <row class="tr-form-actions">
+    <row class="tr-form-actions-hint"><slot name="hint"/></row>
+    <row class="tr-form-actions-buttons"><slot/></row>
+  </row>
+</component>
+<component name="switch-row" description="An on/off setting: a title (and subtitle) with a switch at the end">
+  <prop name="title" type="string" default=""/>
+  <prop name="subtitle" type="string" default=""/>
+  <row class="tr-switch-row">
+    <row class="tr-switch-row-start"><slot name="start"/></row>
+    <column class="tr-switch-row-text">
+      <label class="tr-switch-row-title" wraps="yes">{title}</label>
+      <label class="tr-switch-row-subtitle" wraps="yes">{subtitle}</label>
+    </column>
+    <row class="tr-switch-row-end"><label id="tr-switch-row-state" class="tr-switch-row-state"></label><slot/></row>
+  </row>
+</component>
+<component name="kbd" description="A key, as on the keyboard (a keycap)">
+  <prop name="text" type="string" default=""/>
+  <row class="tr-kbd"><label id="tr-kbd-text" class="tr-kbd-label">{text}</label></row>
+</component>
+<component name="entry-row" description="A labelled field (a field, tokens or textarea child)">
+  <prop name="label" type="string" default=""/>
+  <prop name="help" type="string" default=""/>
+  <prop name="invalid" type="string" default=""/>
+  <prop name="status" type="string" default=""/>
+  <prop name="status-kind" type="enum" values="none, success, error" default="none"/>
+  <prop name="count" type="string" default=""/>
+  <prop name="layout" type="enum" values="stacked, inline" default="stacked"/>
+  <column class="tr-entry-row-wrap tr-entry-row-layout-{layout}">
+    <row class="tr-entry-row">
+      <label id="tr-entry-row-label" class="tr-entry-row-label">{label}</label>
+      <column class="tr-entry-row-field"><slot/></column>
+      <row class="tr-entry-row-end"><slot name="end"/></row>
+    </row>
+    <row id="tr-entry-row-meta" class="tr-entry-row-meta">
+      <label id="tr-entry-row-help" class="tr-entry-row-help" wraps="yes">{help}</label>
+      <label id="tr-entry-row-status" class="tr-entry-row-status tr-entry-row-status-{status-kind}">{status}</label>
+      <label id="tr-entry-row-count" class="tr-entry-row-count">{count}</label>
+    </row>
+  </column>
+</component>
+<component name="empty-state" description="Nothing to show yet">
+  <prop name="title" type="string" default=""/>
+  <prop name="text" type="string" default=""/>
+  <prop name="compact" type="enum" values="no, yes" default="no"/>
+  <column class="tr-empty-state tr-empty-state-compact-{compact}">
+    <label class="tr-empty-state-icon tr-empty-state-icon-{icon}" icon="{icon}"/>
+    <label class="tr-empty-state-title">{title}</label>
+    <label id="tr-empty-state-text" class="tr-empty-state-text" wraps="yes">{text}</label>
+    <row class="tr-empty-state-actions"><slot/></row>
+  </column>
+</component>
+<component name="avatar" description="A person's initials on a colour picked from their name (AdwAvatar)">
+  <prop name="name" type="string" required="yes"/>
+  <prop name="size" type="number" min="16" max="128" default="32"/>
+  <row class="tr-avatar tr-avatar-color-{color}"><label id="tr-avatar-initials" class="tr-avatar-initials">{initials}</label></row>
+</component>
+<component name="avatar-group" description="People's avatars stacked, each overlapping the last (a chat's members)">
+  <prop name="max" type="number" min="1" max="20" default="3"/>
+  <prop name="size" type="number" min="16" max="128" default="24"/>
+  <row class="tr-avatar-group"><slot/><row id="tr-avatar-group-more" class="tr-avatar tr-avatar-group-more"><label id="tr-avatar-group-more-text" class="tr-avatar-initials">{more}</label></row></row>
+</component>
+<component name="person" description="A person: their picture (or initials) and name, optionally removable">
+  <prop name="name" type="string" default=""/>
+  <prop name="initials" type="string" default=""/>
+  <prop name="image" type="string" default=""/>
+  <prop name="removable" type="enum" values="no, yes" default="no"/>
+  <row class="tr-person">
+    <row class="tr-person-picture">
+      <label id="tr-person-initials" class="tr-person-initials">{initials}</label>
+      <image id="tr-person-image" class="tr-person-image" name="{image}"/>
+    </row>
+    <label id="tr-person-name" class="tr-person-name">{name}</label>
+    <row class="tr-person-remove-{removable}"><slot name="remove"/></row>
+  </row>
+</component>
+<component name="page" description="A page of content, centred at a readable width (AdwClamp)">
+  <column class="tr-page"><column class="tr-page-body"><slot/></column></column>
+</component>
+</components>

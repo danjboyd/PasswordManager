@@ -1,0 +1,76 @@
+/* Theme Settings (gnustep-themes schema v1): the defaults keys Cromatica
+   reads that a person may change. Check with gnustep-themes'
+   scripts/validate-theme.sh Cromatica.theme. */
+{
+  SchemaVersion = 1;
+  Theme = Cromatica;
+  ThemeIdentifier = "org.gnustep.themes.cromatica";
+  Settings = (
+    {
+      Identifier = "cromatica.appearance";
+      Key = CromaticaAppearance;
+      Type = enum;
+      Values = ( { Value = light; Title = "Light"; },
+                 { Value = dark; Title = "Dark"; },
+                 { Value = system; Title = "Follow GNOME"; } );
+      Scopes = ( global, application );
+      Title = "Appearance";
+      Help = "Light or dark surfaces. Follow GNOME reads its colour scheme when the app starts.";
+      Unset = { Behavior = static; Value = light; };
+      Apply = restart;
+    },
+    {
+      Identifier = "cromatica.contrast";
+      Key = CromaticaContrast;
+      Type = enum;
+      Values = ( { Value = normal; Title = "Normal"; },
+                 { Value = high; Title = "High"; },
+                 { Value = system; Title = "Follow GNOME"; } );
+      Scopes = ( global, application );
+      Title = "Contrast";
+      Help = "High contrast uses ink labels on every coloured plane and stronger outlines.";
+      Unset = { Behavior = static; Value = normal; };
+      Apply = restart;
+    },
+    {
+      Identifier = "cromatica.reduce-motion";
+      Key = CromaticaReduceMotion;
+      Type = bool;
+      Scopes = ( global, application );
+      Title = "Reduce motion";
+      Help = "Menus and pop-up lists open instantly, and fades are skipped.";
+      Unset = { Behavior = dynamic; Help = "follows GNOME's animations setting"; };
+      Apply = newWindows;
+    },
+    {
+      Identifier = "cromatica.menu-open-duration";
+      Key = CromaticaMenuOpenDuration;
+      Type = number; Minimum = 0; Maximum = 1000;
+      Scopes = ( global, application );
+      Title = "Menu opening time (ms)";
+      Help = "How long the app menu and pop-up lists take to fade in. 0 opens them instantly.";
+      Unset = { Behavior = static; Value = 200; };
+      Apply = newWindows;
+    },
+    {
+      Identifier = "cromatica.menu-open-drop";
+      Key = CromaticaMenuOpenDrop;
+      Type = number; Minimum = 0; Maximum = 24;
+      Scopes = ( global, application );
+      Title = "Menu drop distance (pt)";
+      Help = "How far a menu's rows slide down into place as it fades in. 0 only fades.";
+      Unset = { Behavior = static; Value = 6; };
+      Apply = newWindows;
+    },
+    {
+      Identifier = "cromatica.stock-window-chrome";
+      Key = CromaticaStockWindowChrome;
+      Type = bool;
+      Scopes = ( global, application );
+      Title = "Use the stock window frame";
+      Help = "Draw windows with GNUstep's own frame instead of Cromatica's title planes.";
+      Unset = { Behavior = static; Value = NO; };
+      Apply = restart;
+    }
+  );
+}

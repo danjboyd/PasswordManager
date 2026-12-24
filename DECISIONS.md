@@ -391,10 +391,10 @@ in `core/store/tests/removed.rs` repeat the worst of the attacks.
 - **At least 6 characters.** We refuse a TPM that allows a new guess more often than every 32 seconds, so a million PINs take a year. The usual pace is one in 10 minutes. We don't change the TPM's lockout settings: other programs depend on them.
 - **5 wrong ones, then the passphrase,** even if the chip would allow more. Someone who puts an old copy of the file back after each try only meets the chip's own limit. Both are tested.
 - **Setting a PIN asks for the passphrase.** Otherwise someone at an unlocked computer could let themselves in later.
-- **A user may not be allowed to use the TPM.** On Debian and Ubuntu, `/dev/tpmrm0` belongs to the group `tss`, and Vault can't change that without administrator rights. The setting appears only where it works. An administrator can allow it with `sudo usermod -aG tss NAME`, then signing in again.
+- **A user may not be allowed to use the TPM.** On Debian and Ubuntu it belongs to the group `tss` with the package `tpm-udev` (our package recommends it), and to root alone without it. Vault can't change that without administrator rights, so the setting appears only where it works. An administrator can allow it with `sudo usermod -aG tss NAME`, then signing in again.
 - **OpenVault's `platform-tpm` wasn't enough:** it seals without a PIN and in the owner hierarchy. `core/pin` uses the same library, `tss-esapi`, and is 250 lines. It could move to OpenVault later.
 - `tss-esapi` brings 15 packages, about 160,000 lines, mostly generated bindings. They're exempted in `cargo vet` like the others, not read. They're only in the Linux app: the server, the command and the other systems are built without them.
-- Tried only with a software TPM (`swtpm`), never a real one.
+- Tried with a software TPM (`swtpm`), and with the installed Debian package on a virtual machine that has one as its `/dev/tpmrm0`, through a restart. Never on a real chip.
 
 ## The Linux installers (Dec 24, 2026)
 
