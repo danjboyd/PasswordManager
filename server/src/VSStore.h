@@ -16,6 +16,11 @@
   @"(u.signed_in IS NULL OR u.work IS NOT NULL AND u.signed_in > now()" \
   @" - coalesce((SELECT value FROM policy WHERE name = 'sign-in-days'), 30) * interval '1 day')"
 
+/// Tables of things meant to last minutes or days. They're swept when their
+/// time is up, and never go into a backup.
+#define VSShortLived @[ @"sessions", @"challenges", @"pairings", @"limits", @"invitations", \
+  @"sign_ins", @"sign_in_codes", @"sends" ]
+
 /// Who is asking.
 @interface VSCaller : NSObject
 @property NSData *device;
@@ -26,6 +31,9 @@
 
 - (instancetype) initWithDatabase: (ALNPg *)database;
 @property (readonly) ALNPg *database;
+
+/// Never returns. For a thread of its own.
+- (void) sweep;
 
 /// The server's row: id, name, restores.
 - (NSDictionary *) server: (VSRefusal **)no;

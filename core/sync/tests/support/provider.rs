@@ -18,6 +18,8 @@ pub const CLIENT: &str = "vault-test";
 pub struct Says {
     pub person: String,
     pub email: String,
+    /// As it goes in JSON, so it may hold escapes.
+    pub username: String,
     pub verified: bool,
     pub audience: String,
     pub nonce: Option<String>,
@@ -87,6 +89,7 @@ impl Provider {
         let says = Arc::new(Mutex::new(Says {
             person: "person-1".into(),
             email: "ada@company.example".into(),
+            username: "ada".into(),
             verified: true,
             audience: CLIENT.into(),
             nonce: None,
@@ -193,13 +196,14 @@ fn answer(
             let now = i64::try_from(vault_store::now()).unwrap();
             let head = base64(br#"{"alg":"RS256","typ":"JWT","kid":"k1"}"#, true);
             let claims = format!(
-                r#"{{"iss":"{at}","sub":"{}","aud":"{}","nonce":"{}","iat":{},"exp":{},"email":"{}","email_verified":{}}}"#,
+                r#"{{"iss":"{at}","sub":"{}","aud":"{}","nonce":"{}","iat":{},"exp":{},"email":"{}","preferred_username":"{}","email_verified":{}}}"#,
                 says.person,
                 says.audience,
                 says.nonce.as_ref().unwrap_or(&q["nonce"]),
                 now + says.lasts.min(0) - 600,
                 now + says.lasts,
                 says.email,
+                says.username,
                 says.verified
             );
             let text = format!("{head}.{}", base64(claims.as_bytes(), true));

@@ -171,6 +171,26 @@ settings(NSMutableDictionary *m, NSString **problem)
   return to;
 }
 
+/// What the administrator sees in a terminal. The person may have chosen it, so
+/// it's one line with nothing in it that a terminal would obey, and an address
+/// only counts if the provider checked it.
+static NSString *
+labelFrom(NSDictionary *claims)
+{
+  id verified = claims[@"email_verified"];
+  BOOL sure = [verified respondsToSelector: @selector(boolValue)] && [verified boolValue];
+  id label = (sure ? claims[@"email"] : nil) ?: claims[@"preferred_username"] ?: claims[@"name"];
+
+  if (![label isKindOfClass: [NSString class]] || [label length] > 200)
+    return @"";
+  /* This set has invisible characters too, such as those that turn text around. */
+  label = [[label componentsSeparatedByCharactersInSet: [NSCharacterSet controlCharacterSet]]
+            componentsJoinedByString: @""];
+  label = [[label componentsSeparatedByCharactersInSet: [NSCharacterSet newlineCharacterSet]]
+            componentsJoinedByString: @" "];
+  return [label stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceCharacterSet]];
+}
+
 - (NSString *) finishWithParameters: (NSDictionary *)parameters browser: (NSData *)browser
                             context: (ALNContext *)context refusal: (VSRefusal **)no
 {
@@ -201,9 +221,8 @@ settings(NSMutableDictionary *m, NSString **problem)
       return [back stringByAppendingFormat: @"error=%@", why];
     }
   NSDictionary *claims = who[@"claims"];
-  id label = claims[@"email"] ?: claims[@"preferred_username"] ?: claims[@"name"];
   NSString *code = [_store codeForWork: [NSString stringWithFormat: @"%@ %@", claims[@"iss"], subject]
-    label: [label isKindOfClass: [NSString class]] && [label length] <= 200 ? label : @""
+    label: labelFrom(claims)
     challenge: row[@"challenge"] refusal: no];
 
   return code == nil ? nil : [back stringByAppendingFormat: @"code=%@", code];

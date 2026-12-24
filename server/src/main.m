@@ -47,7 +47,10 @@ main(int argc, const char *argv[])
             fprintf(stderr, "vaultserver: there is no command called %s. See vaultserver help\n", argv[1]);
           return status < 0 ? 2 : status;
         }
-      [VSController setStore: [[VSStore alloc] initWithDatabase: database]];
+      VSStore *store = [[VSStore alloc] initWithDatabase: database];
+
+      [VSController setStore: store];
+      [NSThread detachNewThreadSelector: @selector(sweep) toTarget: store withObject: nil];
       /* Arlen reads its own options, such as --port, after the program's name. */
       if (argc > 1 && [command isEqual: @"serve"])
         {

@@ -638,11 +638,11 @@ fn one_address_that_asks_too_often_stops_only_itself() {
         let r = w.send("POST", "/v1/join", None, Some(&body)).unwrap();
         r.status
     };
-    let tries: Vec<u16> = (0..25).map(|_| join("198.51.100.7")).collect();
+    let tries: Vec<u16> = (0..105).map(|_| join("198.51.100.7")).collect();
     assert_eq!(tries.iter().filter(|s| **s == 429).count(), 5, "{tries:?}");
     assert_ne!(join("198.51.100.8"), 429);
     // One home's addresses count as one. A caller can't make up its own.
-    for n in 0..20 {
+    for n in 0..100 {
         join(&format!("2001:db8:1:2::{n}"));
     }
     assert_eq!(join("2001:db8:1:2:ffff::9"), 429);
@@ -1362,8 +1362,34 @@ fn people_join_with_a_work_account_and_sign_in_again_each_month() {
     let page = browser(&back, &jar, true);
     assert!(page.contains("has ended"), "{page}");
 
+    // A name is only what the provider checked, and can't command the
+    // administrator's terminal.
+    s.must(&["sign-in", &provider.issuer, CLIENT]);
+    provider.now(|p| {
+        p.person = "person-3".into();
+        p.verified = false;
+        p.username = r"\u001b[2JEve\r\n\u202e x".into();
+    });
+    elsewhere();
+    let mut e = new("e");
+    join(&mut e, &mut w, &sign_in(&s).unwrap()).unwrap();
+    // Nor can someone hide another by taking their ID as a name.
+    let id = s.sql("SELECT encode(id, 'hex') FROM users WHERE work LIKE '%person-1'");
+    s.sql(&format!(
+        "INSERT INTO users (id, label) VALUES (decode(repeat('00', 32), 'hex'), '{}')",
+        id.trim()
+    ));
+    assert_eq!(
+        s.must(&["devices", id.trim()]).matches("last seen").count(),
+        2
+    );
+    let list = s.must(&["users"]);
+    assert!(list.contains("[2JEve x\n"), "{list:?}");
+    assert!(!list.contains(['\u{1b}', '\r', '\u{202e}']), "{list:?}");
+    provider.now(|p| *p = good.clone());
+
     // Someone who lost everything starts over, and the old vault stays shut.
-    let id = s.sql("SELECT encode(id, 'hex') FROM users WHERE work IS NOT NULL");
+    let id = s.sql("SELECT encode(id, 'hex') FROM users WHERE work LIKE '%person-1'");
     s.must(&["unlink", id.trim()]);
     refused(a.sync(&mut w), "auth");
     s.must(&["enable", id.trim()]);
@@ -1374,7 +1400,7 @@ fn people_join_with_a_work_account_and_sign_in_again_each_month() {
 
     // It can't be tried without end, and the log tells no tales.
     elsewhere();
-    for _ in 0..20 {
+    for _ in 0..100 {
         let u = format!("{at}/v1/sign-in?challenge=00&state=00&port=1");
         assert!(browser(&u, &none, true).contains("Start again"));
     }
@@ -1497,6 +1523,41 @@ fn one_password_reaches_a_page_and_then_its_gone() {
     s.sql("UPDATE sends SET expires = now()");
     refused(a.send_to(&mut w, &to, id), "not-found");
     refused(b.look(&mut page), "not-found");
+
+    // One that's never collected goes too, and no backup has it.
+    let b = Browser::open(&mut page, &at).unwrap();
+    let to = a.look_at_send(&mut w, &b.code).unwrap();
+    a.send_to(&mut w, &to, id).unwrap();
+    s.must(&["backup"]);
+    let file = s.backups().pop().unwrap();
+    let dump = Command::new("pg_restore")
+        .args(["--data-only", "--file=-"])
+        .arg(file)
+        .output();
+    let dump = String::from_utf8(dump.unwrap().stdout).unwrap();
+    assert!(dump.contains("COPY public.items"));
+    for t in ["sends", "sign_ins", "sign_in_codes", "sessions"] {
+        assert!(!dump.contains(&format!("COPY public.{t} ")), "{t}");
+    }
+    s.sql("UPDATE sends SET expires = now()");
+    let gone = (0..80).any(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        s.sql("SELECT count(*) FROM sends").trim() == "0"
+    });
+    assert!(gone);
+
+    // Many pages in one office may wait at once. Only guesses are limited.
+    let b = Browser::open(&mut page, &at).unwrap();
+    for _ in 0..1500 {
+        assert!(b.look(&mut page).unwrap().is_none());
+    }
+    let guess = [(1, Value::bytes(&[0; 32]))];
+    let end = (0..200).find_map(|_| match ask(&mut page, "POST", &b.path(), &guess) {
+        Err(Error::Refused(c)) if c == "busy" => Some(()),
+        _ => None,
+    });
+    assert!(end.is_some());
+    assert!(b.look(&mut page).unwrap().is_none());
 
     // Only people of this server can send, and pages can't be made without end.
     refused(ask(&mut page, "GET", &b.path(), &[]), "auth");

@@ -275,7 +275,6 @@ makeCode(NSMutableString *text)
             refusal: (VSRefusal **)no
 {
   return [[self transaction: ^id(ALNPgConnection *c) {
-    run(c, @"DELETE FROM sign_ins WHERE expires < now()", @[]);
     run(c, @"INSERT INTO sign_ins (state, browser, challenge, app_state, port, flow, expires)"
            @" VALUES ($1, $2, $3, $4, $5, $6, now() + interval '5 minutes')",
         @[ VSHash([state dataUsingEncoding: NSUTF8StringEncoding]), VSHash(browser), challenge,
@@ -301,7 +300,6 @@ makeCode(NSMutableString *text)
   return [self transaction: ^id(ALNPgConnection *c) {
     NSMutableString *text = [NSMutableString string];
 
-    run(c, @"DELETE FROM sign_in_codes WHERE expires < now()", @[]);
     run(c, @"INSERT INTO sign_in_codes (hash, challenge, work, label, expires)"
            @" VALUES ($1, $2, $3, $4, now() + interval '2 minutes')",
         @[ invitationHash(makeCode(text)), challenge, work, label ]);
@@ -407,7 +405,9 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
                         @5: signature, @6: signing });
     /* Someone the server knows but had lost touch with may join again. */
     run(c, @"INSERT INTO users (id, label) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE"
-           @" SET label = CASE WHEN $2 = '' THEN users.label ELSE $2 END", @[ person[@1], label ]);
+           /* What the administrator calls them stands above what a provider does. */
+           @" SET label = CASE WHEN $2 = '' OR ($3 AND users.label <> '') THEN users.label ELSE $2 END",
+        @[ person[@1], label, @(work != nil) ]);
     NSArray *had = statementsOf(c, person[@1]);
 
     if ([had count] > [all count]
@@ -481,7 +481,6 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
     NSData *challenge = VSRandom(32);
 
     /* A device that isn't known gets one too, so that nobody can find out. */
-    run(c, @"DELETE FROM challenges WHERE expires < now()", @[]);
     run(c, @"INSERT INTO challenges (hash, device, expires)"
            @" VALUES ($1, $2, now() + interval '2 minutes')", @[ VSHash(challenge), device ]);
     return challenge;
@@ -515,7 +514,6 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
       refuse(@"sign-in", 401);
     NSData *token = VSRandom(32);
 
-    run(c, @"DELETE FROM sessions WHERE expires < now()", @[]);
     run(c, @"INSERT INTO sessions (hash, device, expires)"
            @" VALUES ($1, $2, now() + interval '15 minutes')", @[ VSHash(token), device ]);
     run(c, @"UPDATE devices SET last_seen = now() WHERE id = $1", @[ device ]);
@@ -808,7 +806,6 @@ column(NSArray *found, NSString *name)
 
     if ([offer length] > 8192)
       refuse(@"too-large", 413);
-    run(c, @"DELETE FROM pairings WHERE expires < now()", @[]);
     run(c, @"INSERT INTO pairings (id, offer, offer_mac, expires)"
            @" VALUES ($1, $2, $3, now() + interval '10 minutes')", @[ pairing, offer, mac ]);
     return @YES;
@@ -857,7 +854,6 @@ column(NSArray *found, NSString *name)
     /* An X-Wing public key. Whoever sends checks it against the page's code. */
     NSData *key = need(m, 1, 1216), *send = VSRandom(16), *secret = VSRandom(32);
 
-    run(c, @"DELETE FROM sends WHERE expires < now()", @[]);
     run(c, @"INSERT INTO sends (id, key, page, expires)"
            @" VALUES ($1, $2, $3, now() + interval '2 minutes')", @[ send, key, VSHash(secret) ]);
     return @{ @1: send, @2: secret };
@@ -902,6 +898,22 @@ column(NSArray *found, NSString *name)
 }
 
 /* ---- Limits ---- */
+
+/// What's meant to last minutes goes when its time is up, even on a quiet
+/// server. Every use checks the time as well.
+- (void) sweep
+{
+  for (;;)
+    @autoreleasepool
+      {
+        for (NSString *t in VSShortLived)
+          [_database executeCommand: [NSString stringWithFormat: @"DELETE FROM %@ WHERE %@", t,
+                                       [t isEqual: @"limits"] ? @"slot < extract(epoch FROM now())"
+                                                              : @"expires < now()"]
+                         parameters: @[] error: NULL];
+        [NSThread sleepForTimeInterval: 30];
+      }
+}
 
 - (BOOL) allow: (NSString *)what from: (NSString *)who most: (long long)most
        seconds: (long long)seconds refusal: (VSRefusal **)no

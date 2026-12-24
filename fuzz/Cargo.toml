@@ -18,6 +18,7 @@ tempfile = "3"
 vault-convert = { path = "../core/convert" }
 vault-crypto = { path = "../core/crypto-use" }
 vault-model = { path = "../core/model" }
+vault-send = { path = "../core/send" }
 vault-server-check = { path = "../server/check" }
 vault-store = { path = "../core/store" }
 vault-sync = { path = "../core/sync" }
@@ -48,5 +49,11 @@ bench = false
 [[bin]]
 name = "hostile"
 path = "fuzz_targets/hostile.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "send"
+path = "fuzz_targets/send.rs"
 test = false
 bench = false

@@ -18,7 +18,7 @@ A finding is useful even if it only says that the table claims too much.
 1. The [threat model](SPEC.md#threat-model) and the spec's section on cryptography.
 2. [FORMAT.md](../format/FORMAT.md), 9 sections. It is meant to be enough to write
    another reader, and `format/` has one in Python that shares no code with ours.
-3. [SERVER.md](../format/SERVER.md), for pairing, signing in and restoring.
+3. [SERVER.md](../format/SERVER.md), for pairing, signing in, restoring and sending.
 4. [DECISIONS.md](../DECISIONS.md), for where we left the spec and why.
 
 ## What matters most
@@ -31,8 +31,10 @@ A finding is useful even if it only says that the table claims too much.
 | 4 | Sharing, and company recovery | `core/store/src/session/shared.rs`, `company.rs` | 530 |
 | 5 | Keys: making, wrapping and replacing them | `core/store/src/keyring.rs`, `seal.rs`, `core/crypto-use` | 1,100 |
 | 6 | Unlocking, saved copies and the recovery code | `core/store/src/session.rs`, `copy.rs` | 1,700 |
-| 7 | The server's own checks and its limits | `server/` | 2,900 |
-| 8 | The C interface, the only `unsafe` code besides the server's | `core/ffi` | 2,000 |
+| 7 | Sending one password to a browser | `core/send`, `core/store/src/session/send.rs` | 460 |
+| 8 | Work accounts, over Arlen's OpenID Connect client | `core/sync/src/signin.rs`, `server/src/VSSignIn.m` | 480 |
+| 9 | The server's own checks and its limits | `server/` | 2,900 |
+| 10 | The C interface, the only `unsafe` code besides the server's | `core/ffi` | 2,000 |
 
 Encryption, signatures and locked memory come from
 [OpenVault](https://github.com/danjboyd/OpenVault) at a fixed commit, over aws-lc-rs
@@ -59,7 +61,13 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
    HKDF. The first 20 bits are its name in the encrypted list. Is that wise?
 7. **Two signatures.** Ed25519 and ML-DSA-65 must both verify. Is their joint encoding
    free of ways to swap one half?
-8. **What the server learns** from sizes and times. Is the table honest about it?
+8. **Work accounts.** An account decides who may connect, never who can read. Someone who
+   opens a sign-in link that a program on their own computer made gives that program a
+   place on the server under their name. We think that's all it gives. Is it?
+9. **Sending to a browser.** Someone can send a colleague the picture of a code from
+   their own screen and ask them to send a password to it. The two words can't show that,
+   so the app has to ask plainly. Is there more it should do?
+10. **What the server learns** from sizes and times. Is the table honest about it?
 
 ## What we've done ourselves
 
@@ -67,16 +75,16 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 - Random days on three computers, with failures and restores, through a simulated and
   a real server.
 - The vault file and the server's database, stopped dead at each write step.
-- Two security reviews of our own code, on December 24, 2026. DECISIONS.md lists what
+- Three security reviews of our own code, on December 24, 2026. DECISIONS.md lists what
   they found. Three of the findings were critical, which is why we want an outside one.
 - Coverage-guided fuzzing of every format, import and server answer (`fuzz/`).
 - Test vectors, and the separate Python reader.
 - `cargo deny` for known faults in what we use. `cargo vet` is set up, but passes only
-  because we listed what nobody has audited: 273 crates.
+  because we listed what nobody has audited: 274 crates.
 
 ## What isn't there yet
 
-Screens for sharing, unlocking with hardware, the phone and Mac apps, and signed
+Screens for sharing, work accounts and sending, the page that receives a password, unlocking with hardware, the phone and Mac apps, and signed
 releases. A review now would cover the core before those are built on it. They'd need
 their own.
 

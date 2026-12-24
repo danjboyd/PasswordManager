@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fuzz one target: fuzz/run.sh TARGET SECONDS [JOBS]
-# TARGET is formats, files, server or hostile. It needs cargo-fuzz and clang.
+# TARGET is formats, files, server, hostile or send. It needs cargo-fuzz and clang.
 # Finds are kept in fuzz/artifacts.
 set -eu
 cd "$(dirname "$0")/.."

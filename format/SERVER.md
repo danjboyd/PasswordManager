@@ -202,7 +202,8 @@ So the TLS proxy must set `X-Forwarded-For`.
 ## 8. What the server keeps
 
 - Invitations, challenges and tokens only as hashes.
-- A sealed password on its way to a page, for 2 minutes at most.
+- A sealed password on its way to a page, for 2 minutes, or half a minute more if nobody
+  collects it. Backups leave out this and everything else that's meant to be short-lived.
 - For rate limits, a hash of the address, the kind of request and the time slot, until
   that slot ends.
 - For the administrator: who joined and whose devices changed, by ID, and any name

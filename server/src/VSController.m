@@ -117,7 +117,7 @@ static const Route routes[] = {
   return who;
 }
 
-/// Things anyone may ask are limited by address.
+/// Things anyone may ask are limited by address, which a whole office may share.
 - (BOOL) allow: (NSString *)what most: (long long)most
 {
   VSRefusal *no = nil;
@@ -177,7 +177,7 @@ static NSString *const cookie = @"__Host-vault-sign-in";
   NSData *state = VSUnhex([q queryValueForName: @"state"], 16);
   long long port = [[q queryValueForName: @"port"] longLongValue];
 
-  if (![self allow: @"sign-in" most: 20])
+  if (![self allow: @"sign-in" most: 100])
     return [self toBrowser: nil refusal: _no];
   if (challenge == nil || state == nil || port < 1024 || port > 65535)
     return [self toBrowser: nil refusal: [VSRefusal code: @"malformed" status: 400]];
@@ -195,7 +195,7 @@ static NSString *const cookie = @"__Host-vault-sign-in";
 
 - (id) signInReturn: (ALNContext *)ctx
 {
-  if (![self allow: @"sign-in-return" most: 20])
+  if (![self allow: @"sign-in-return" most: 100])
     return [self toBrowser: nil refusal: _no];
   ALNRequest *q = self.context.request;
   VSRefusal *no = nil;
@@ -208,7 +208,7 @@ static NSString *const cookie = @"__Host-vault-sign-in";
 - (id) join: (ALNContext *)ctx
 {
   (void)ctx;
-  NSDictionary *m = [self allow: @"join" most: 20] ? [self body] : nil;
+  NSDictionary *m = [self allow: @"join" most: 100] ? [self body] : nil;
   VSRefusal *no = _no;
   BOOL ok = m != nil && [store join: m refusal: &no];
 
@@ -422,12 +422,16 @@ static NSString *const cookie = @"__Host-vault-sign-in";
 - (id) collectSend: (ALNContext *)ctx
 {
   (void)ctx;
-  NSData *send = [self allow: @"collect" most: 1200] ? [self idOfLength: 16] : nil;
+  NSData *send = [self idOfLength: 16];
   NSDictionary *m = send == nil ? nil : [self body];
   VSRefusal *no = _no;
   NSDictionary *sent = m == nil ? nil : [store collectSend: send with: m refusal: &no];
 
   _no = no;
+  /* A page asks every second, and an office may share an address. So only
+   * wrong guesses count. */
+  if (sent == nil && [self allow: @"collect" most: 100])
+    _no = no;
   return [self reply: sent];
 }
 

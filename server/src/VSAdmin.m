@@ -115,9 +115,11 @@ person(ALNPg *db, NSString *which)
                             invertedSet];
   NSString *hex = [which lowercaseString];
   BOOL isID = [hex length] >= 4 && [hex rangeOfCharacterFromSet: other].length == 0;
-  NSArray *a = [db executeQuery: @"SELECT id, label, disabled FROM users"
-    @" WHERE ($1 <> '' AND label = $1) OR ($2 <> '' AND encode(id, 'hex') LIKE $2 || '%')"
-    parameters: @[ which, isID ? hex : @"" ] error: NULL];
+  NSString *query = @"SELECT id, label, disabled FROM users WHERE ($1 <> '' AND label = $1)"
+    @" OR ($2 <> '' AND encode(id, 'hex') LIKE $2 || '%')";
+  /* Some people choose their own names. A whole ID is never taken for one. */
+  NSArray *a = [db executeQuery: query parameters: @[ isID && [hex length] == 64 ? @"" : which,
+                                                      isID ? hex : @"" ] error: NULL];
 
   if ([a count] == 1)
     return a[0];
@@ -481,7 +483,7 @@ writeBackup(ALNPg *db, NSString *folder, NSString *prefix)
   NSMutableArray *a = [@[ @"--format=custom", @"--no-owner", @"--no-privileges",
                           [@"--file=" stringByAppendingString: part] ] mutableCopy];
 
-  for (NSString *t in @[ @"sessions", @"challenges", @"pairings", @"limits", @"invitations" ])
+  for (NSString *t in VSShortLived)
     [a addObject: [@"--exclude-table-data=" stringByAppendingString: t]];
   BOOL ok = runProgram(@"pg_dump", a, env);
 

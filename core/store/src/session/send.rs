@@ -40,7 +40,9 @@ impl Session {
     /// `not-found` if the page has waited too long.
     pub fn look_at_send(&mut self, wire: &mut dyn Wire, code: &Code) -> Result<Waiting> {
         let link = self.link()?.ok_or(Error::NoServer)?;
-        if link.address != code.address {
+        // A browser leaves the usual port out of the page's address.
+        let plain = |a: &str| a.strip_suffix(":443").unwrap_or(a).to_ascii_lowercase();
+        if plain(&link.address) != plain(&code.address) {
             return Err(Error::Refused("send-elsewhere".into()));
         }
         let mut m = self.ask(wire, "GET", code, None)?;

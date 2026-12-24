@@ -305,7 +305,7 @@ What sharing can't do:
 
 ## What our own security review found (Dec 24, 2026)
 
-Two reviews of our own code before anyone relied on it. All of these are fixed. The tests
+Three reviews of our own code before anyone relied on it. All of these are fixed. The tests
 in `core/store/tests/removed.rs` repeat the worst of the attacks.
 
 - **A removed computer, working with the server,** could offer a false vault, undo its own
@@ -319,5 +319,11 @@ in `core/store/tests/removed.rs` repeat the worst of the attacks.
 - **Everyone behind the TLS proxy shared one limit on tries.**
 - **A backup put back** let removed computers sign in again.
 - **A slow server could keep the app from locking.** Locking now waits for nothing.
+- **A password sent to a page could stay on the server,** sealed, if nobody collected it,
+  and go into that night's backup. So could a half-finished sign-in. Both are now swept
+  every half minute and left out of backups.
+- **A work account's name** went to the administrator's terminal as the person had written
+  it, with an address the provider hadn't checked.
+- **One office behind one address** could use up its tries by working normally.
 - **Locking while the vault was being opened** did nothing. And the app said it locks with
   the screen on desktops that never tell it.

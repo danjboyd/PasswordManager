@@ -1100,6 +1100,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
 name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1670,6 +1676,7 @@ dependencies = [
  "vault-convert",
  "vault-crypto",
  "vault-model",
+ "vault-send",
  "vault-server-check",
  "vault-store",
  "vault-sync",
@@ -1684,9 +1691,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vault-send"
+version = "0.0.1"
+dependencies = [
+ "vault-crypto",
+ "vault-model",
+ "zeroize",
+]
+
+[[package]]
 name = "vault-server-check"
 version = "0.0.1"
 dependencies = [
+ "qrcodegen",
  "vault-crypto",
  "vault-model",
  "vault-verify",
@@ -1699,6 +1716,7 @@ dependencies = [
  "rusqlite",
  "vault-crypto",
  "vault-model",
+ "vault-send",
  "vault-verify",
  "zeroize",
 ]

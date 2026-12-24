@@ -139,7 +139,7 @@ END
     address=$answer
   fi
   address=${address#https://}
-  address=${address%%/}
+  address=$(echo "${address%%/}" | tr '[:upper:]' '[:lower:]')
   echo "$address" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$' ||
     die "\"$address\" isn't a name or number, such as vault.example.com or 192.168.1.5"
   host=${address%:*}
