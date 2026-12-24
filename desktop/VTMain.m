@@ -98,6 +98,45 @@ isTyping(id responder)
   return [responder isKindOfClass: [NSText class]] && [responder isEditable];
 }
 
+static NSView *
+validFrom(NSView *v, BOOL back)
+{
+  if (v == nil || [v canBecomeKeyView])
+    return v;
+  return back ? [v previousValidKeyView] : [v nextValidKeyView];
+}
+
+/* The search field and Add are in the window's title bar, which has an order
+ * of its own for the Tab key. This makes them one: search, Add, then what's
+ * below, and round again. */
+- (BOOL) tab: (BOOL)back from: (id)r
+{
+  TRBoxView *below = (TRBoxView *)[_window contentView];
+  NSView *first = validFrom([below firstKeyView], NO), *at = r, *next = nil;
+
+  if ([r isKindOfClass: [NSText class]] && [r isFieldEditor])
+    at = (NSView *)[r delegate];
+  if (![at isKindOfClass: [NSView class]])
+    return NO;
+  if (at == _searchField)
+    next = back && first != nil ? [first previousValidKeyView] : _addButton;
+  else if (at == _addButton)
+    next = back || first == nil ? _searchField : first;
+  else if (![at isDescendantOf: below])
+    return NO;
+  else if (back && at == first)
+    next = _addButton;
+  else if (!back && [at nextValidKeyView] == first)
+    next = _searchField;
+  if (next == nil)
+    return NO;
+  if ([next isKindOfClass: [NSTextField class]] && next != _searchField)
+    [(NSTextField *)next selectText: nil];
+  else
+    [_window makeFirstResponder: next];
+  return YES;
+}
+
 /* The list's keys work wherever the keyboard is, except in a field that has
  * its own use for them. */
 - (BOOL) screenKeyDown: (NSEvent *)e
@@ -119,23 +158,33 @@ isTyping(id responder)
       [self escape];
       return YES;
     }
+  if ((c == '\t' || c == NSBackTabCharacter) && mods == 0 && !area)
+    return [self tab: c == NSBackTabCharacter || ([e modifierFlags] & NSShiftKeyMask) != 0 from: r];
   if (c == '\r' || c == 3 || c == '\n')
     {
       if (area && !(mods & NSControlKeyMask))
         return NO;
-      if ([_selected isEqual: draftKey] && (typing || !searching))
+      if ([r isKindOfClass: [NSSegmentedControl class]])
         {
-          if ([r isKindOfClass: [NSButton class]] && !typing)
-            return NO;
-          [self saveDraft: nil];
+          /* A bar only answers to the space bar. */
+          [r keyDown: [NSEvent keyEventWithType: NSKeyDown location: NSZeroPoint modifierFlags: 0
+            timestamp: [e timestamp] windowNumber: [_window windowNumber] context: nil
+            characters: @" " charactersIgnoringModifiers: @" " isARepeat: NO keyCode: 0]];
+          return YES;
         }
+      if ([r isKindOfClass: [NSButton class]])
+        {
+          [r performClick: nil];
+          return YES;
+        }
+      if ([r isKindOfClass: [TRBoxView class]])
+        return NO;                       /* a value: Return starts the edit */
+      if ([_selected isEqual: draftKey] && (typing || !searching))
+        [self saveDraft: nil];
       else if (_generated != nil)
         [self replacePassword: nil];
       else if (typing)
         [self commitEdit];
-      else if ([r isKindOfClass: [NSButton class]] || [r isKindOfClass: [TRBoxView class]]
-               || [r isKindOfClass: [NSSegmentedControl class]])
-        return NO;                       /* Return presses what has the focus */
       else
         [self copyMain: nil];
       return YES;
@@ -175,7 +224,10 @@ isTyping(id responder)
       [self focusSearch: nil];
     }
   else if (_reportLines != nil || _panel != nil)
-    [self selectKey: [self firstKey]];
+    {
+      [self selectKey: [self firstKey]];
+      [self focusSearch: nil];
+    }
   else if (_narrow && _cardInFront)
     [self showList: nil];
   else
@@ -508,12 +560,70 @@ planeOfKind(VKKind kind)
     [v removeFromSuperview];
 }
 
+/* What on the card can have the keyboard, in order. */
+static void
+collectStops(NSView *box, NSMutableArray *found)
+{
+  for (NSView *v in [box subviews])
+    {
+      if ([v isHidden])
+        continue;
+      if ([v canBecomeKeyView])
+        [found addObject: v];
+      if (![v isKindOfClass: [NSControl class]])
+        collectStops(v, found);
+    }
+}
+
+static BOOL
+sameStop(NSView *a, NSView *b)
+{
+  if ([a class] != [b class] || [a tag] != [b tag])
+    return NO;
+  return ![a isKindOfClass: [NSControl class]]
+    || sel_isEqual([(NSControl *)a action], [(NSControl *)b action]);
+}
+
+/* The card is made anew after every change, so the keyboard goes back to what
+ * is now in the same place: the second "Copy", say. */
 - (void) buildCard
 {
-  VKEntry *e = nil;
+  NSView *had = (NSView *)[_window firstResponder], *stop = nil;
+  NSMutableArray *stops = [NSMutableArray array];
+  NSUInteger n = 0;
 
   if (_building || _doc == nil || ![_vault isUnlocked])
     return;
+  if (![had isKindOfClass: [NSView class]] || [had isKindOfClass: [NSText class]]
+      || ![had isDescendantOf: _cardHolder])
+    {
+      [self makeCard];
+      return;
+    }
+  collectStops(_cardHolder, stops);
+  for (NSView *v in stops)
+    {
+      if (v == had)
+        break;
+      n += sameStop(v, had) ? 1 : 0;
+    }
+  [self makeCard];
+  [stops removeAllObjects];
+  collectStops(_cardHolder, stops);
+  for (NSView *v in stops)
+    if (sameStop(v, had) && n-- == 0)
+      {
+        stop = v;
+        break;
+      }
+  [_window makeFirstResponder: stop ?: _searchField];
+  [_window update];
+}
+
+- (void) makeCard
+{
+  VKEntry *e = nil;
+
   _building = YES;
   _input = nil;
   _codeLabel = nil;
@@ -530,6 +640,8 @@ planeOfKind(VKKind kind)
     [self buildEmpty];
   [_cardHolder layoutTrellisIfNeeded];
   _building = NO;
+  /* The focus ring only follows after a key or a click. */
+  [_window update];
 }
 
 - (void) buildEmpty
@@ -1232,59 +1344,12 @@ textIn(id input)
  * kind of programs, and shows an alert when there are none. */
 - (void) openPage: (NSURL *)page failed: (void (^)(void))failed
 {
-  NSProcessInfo *me = [NSProcessInfo processInfo];
-  NSMutableDictionary *env = [[me environment] mutableCopy];
-  NSString *inside = env[@"APPDIR"];
-  NSMutableArray *libraries = [NSMutableArray array];
-  NSTask *t = [[NSTask alloc] init];
-  __block id seen = nil;
+  NSTask *t = page != nil ? VTTask(@"xdg-open", @[[page absoluteString]]) : nil;
 
-  /* The libraries an AppImage brings are for us, not for a browser. */
-  for (NSString *l in [env[@"LD_LIBRARY_PATH"] componentsSeparatedByString: @":"])
-    if ([l length] > 0 && ([inside length] == 0 || ![l hasPrefix: inside]))
-      [libraries addObject: l];
-  env[@"LD_LIBRARY_PATH"] = [libraries componentsJoinedByString: @":"];
-  if ([libraries count] == 0)
-    [env removeObjectForKey: @"LD_LIBRARY_PATH"];
-  for (NSString *dir in [env[@"PATH"] componentsSeparatedByString: @":"])
-    {
-      NSString *tool = [dir stringByAppendingPathComponent: @"xdg-open"];
-
-      if (![dir isAbsolutePath] || ![[NSFileManager defaultManager] isExecutableFileAtPath: tool])
-        continue;
-      [t setLaunchPath: tool];
-      break;
-    }
-  if (page == nil || [t launchPath] == nil)
-    {
-      failed();
-      return;
-    }
-  [t setArguments: @[[page absoluteString]]];
-  [t setEnvironment: env];
-  [t setStandardInput: [NSFileHandle fileHandleWithNullDevice]];
-  [t setStandardOutput: [NSFileHandle fileHandleWithNullDevice]];
-  [t setStandardError: [NSFileHandle fileHandleWithNullDevice]];
-  seen = [[NSNotificationCenter defaultCenter]
-    addObserverForName: NSTaskDidTerminateNotification object: t queue: nil
-            usingBlock: ^(NSNotification *n) {
-      NSTask *ended = [n object];
-
-      [[NSNotificationCenter defaultCenter] removeObserver: seen];
-      seen = nil;
-      if ([ended terminationStatus] != 0)
-        failed();
-    }];
-  @try
-    {
-      [t launch];
-    }
-  @catch (NSException *e)
-    {
-      [[NSNotificationCenter defaultCenter] removeObserver: seen];
-      seen = nil;
-      failed();
-    }
+  if (t == nil)
+    failed();
+  else
+    VTRun(t, nil, ^(BOOL ok) { if (!ok) failed(); });
 }
 
 /* After the selected entry leaves the list, select the one that took its
@@ -1552,15 +1617,30 @@ textIn(id input)
   }];
 }
 
+- (void) showCodeDialog: (NSString *)code
+{
+  [_codeText setStringValue: code];
+  [_printButton setHidden: !VTCanPrint()];
+  [_codeDialog beginForWindow: _window completion: ^(NSButton *b) {
+    [self->_codeText setStringValue: @""];
+    if (b == nil || b != self->_printButton || ![self->_vault isUnlocked])
+      return;
+    /* It stays up until it's known to be on paper. */
+    VTPrintCode(code, ^(BOOL ok) {
+      if (![self->_vault isUnlocked] || [self->_window screenOwner] != self)
+        return;
+      [self->_vault say: ok ? @"Sent to your printer. Check that you can read it."
+        : @"It couldn’t be printed. Write the code down instead."];
+      [self showCodeDialog: code];
+    });
+  }];
+}
+
 - (void) showCode: (NSString *)code error: (NSError *)error
 {
   if (![_vault isUnlocked] || ![self check: code != nil error: error])
     return;
-  [_codeText setStringValue: code];
-  [_codeDialog beginForWindow: _window completion: ^(NSButton *b) {
-    (void)b;
-    [self->_codeText setStringValue: @""];
-  }];
+  [self showCodeDialog: code];
   [self rebuildLater];
 }
 

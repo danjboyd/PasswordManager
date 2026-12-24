@@ -171,6 +171,14 @@ each author's own. Nothing is built, and nothing needs it before M3.
 - **Locking with the computer** (`VTWatch`) uses systemd-logind for sleep, the screen
   lock and user switching, and the desktop's screen saver signal. libdbus is loaded
   only if it's there. The settings card names only what this computer really reports.
+- **Everything works without a mouse.** F10 opens the app menu, and Tab goes round the
+  search field, **Add** and the card. The theme puts the first two in the title bar, where
+  Trellis gives them an order of their own, so the app joins the two. When the card is
+  made anew, the keyboard goes back to the same place on it. Return presses what has the
+  focus, or copies the password when that is the search field.
+- **Printing the recovery code** hands it to the computer's own `lp`, through a pipe and not
+  a file. **Print it** only shows where there is one. The printing system may keep a job
+  for a day where only administrators can read it. Paper by hand avoids that.
 - **File panels** are GNUstep's own, drawn by the theme. Everything else on screen
   is a Trellis file in `desktop/Screens`.
 - **Only web addresses open.** A site that isn't http or https has no open button,

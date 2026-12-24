@@ -31,7 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
 }
 @property (nonatomic, strong) TRWindowHeader *header;
 @property (nonatomic, strong) NSTextField *searchField, *messageLabel, *reminderLabel, *nothing;
-@property (nonatomic, strong) NSButton *addButton, *undoButton, *listButton, *whyButton;
+@property (nonatomic, strong) NSButton *addButton, *undoButton, *listButton, *whyButton, *printButton;
 @property (nonatomic, strong) TRBoxView *body, *side, *cardHolder;
 @property (nonatomic, strong) NSScrollView *cardScroll;
 @property (nonatomic, strong) TRVirtualBox *list;

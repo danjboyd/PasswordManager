@@ -32,5 +32,12 @@ NSString *VTGrouped(NSString *s);
 /* Ask for a file. nil if the user changed their mind. */
 NSString *_Nullable VTChooseFile(NSArray<NSString *> *types);
 NSString *_Nullable VTChooseNewFile(NSString *name, NSString *type);
+/* One of the system's own programs, ready to run, or nil if it isn't here. */
+NSTask *_Nullable VTTask(NSString *name, NSArray<NSString *> *arguments);
+/* Run it, with this to read. Says whether it went well. */
+void VTRun(NSTask *task, NSString *_Nullable input, void (^done)(BOOL ok));
+/* Whether this computer can print at all. */
+BOOL VTCanPrint(void);
+void VTPrintCode(NSString *code, void (^done)(BOOL ok));
 
 NS_ASSUME_NONNULL_END

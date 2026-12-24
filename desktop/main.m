@@ -3,6 +3,7 @@
 #import "VTFirst.h"
 #import "VTMain.h"
 #import "VTWatch.h"
+#include <signal.h>
 
 @interface VTApp : NSObject <NSApplicationDelegate>
 @end
@@ -191,6 +192,8 @@ group(NSMenu *menu, NSString *title)
 int
 main(int argc, const char **argv)
 {
+  /* A program we write to may be gone already. That is an error, not our end. */
+  signal(SIGPIPE, SIG_IGN);
   VKProtectProcess();
   @autoreleasepool
     {

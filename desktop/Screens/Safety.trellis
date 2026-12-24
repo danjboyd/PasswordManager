@@ -7,6 +7,7 @@
     <text class="say">A recovery code opens your vault without the passphrase. Write it on paper and keep it somewhere safe, because it’s only shown once.</text>
     <button id="codeButton" class="one" action="makeCode:">Make a recovery code</button>
     <box id="paper" class="paper" hidden="yes"><label id="codeLabel" class="code" selectable="yes" wraps="yes"/></box>
+    <button id="printButton" class="one" action="printCode:" hidden="yes">Print it</button>
     <text class="say">A saved copy, on a memory stick for instance, brings your passwords back if this computer breaks. It’s encrypted.</text>
     <button id="saveButton" class="one" action="saveCopy:">Save a copy…</button>
     <text id="problem" class="problem"/>

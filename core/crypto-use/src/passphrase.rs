@@ -32,7 +32,7 @@ impl Cost {
     /// [`Error::InvalidInput`].
     pub fn check(&self) -> Result<()> {
         let ok = (Self::MINIMUM.memory_kib..=Self::MAX_MEMORY_KIB).contains(&self.memory_kib)
-            && (Self::MINIMUM.passes..=64).contains(&self.passes)
+            && (Self::MINIMUM.passes..=16).contains(&self.passes)
             && (Self::MINIMUM.lanes..=16).contains(&self.lanes);
         if ok { Ok(()) } else { Err(Error::InvalidInput) }
     }

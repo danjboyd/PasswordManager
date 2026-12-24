@@ -81,6 +81,15 @@ VTGrouped(NSString *s)
   return [a componentsJoinedByString: @" "];
 }
 
+/* GNUstep leaves the keyboard with our window, so that a file could only be
+ * chosen with the mouse. The panel can take it once it's running. */
+static void
+giveKeyboard(NSSavePanel *p)
+{
+  [p performSelector: @selector(makeKeyWindow) withObject: nil afterDelay: 0
+             inModes: @[NSModalPanelRunLoopMode]];
+}
+
 NSString *
 VTChooseFile(NSArray<NSString *> *types)
 {
@@ -89,6 +98,7 @@ VTChooseFile(NSArray<NSString *> *types)
   [p setAllowsMultipleSelection: NO];
   [p setCanChooseDirectories: NO];
   [p setAllowedFileTypes: types];
+  giveKeyboard(p);
   if ([p runModal] != NSOKButton)
     return nil;
   return [[p filenames] lastObject];
@@ -100,5 +110,95 @@ VTChooseNewFile(NSString *name, NSString *type)
   NSSavePanel *p = [NSSavePanel savePanel];
 
   [p setAllowedFileTypes: @[type]];
+  giveKeyboard(p);
   return [p runModalForDirectory: nil file: name] == NSOKButton ? [p filename] : nil;
+}
+
+NSTask *
+VTTask(NSString *name, NSArray<NSString *> *arguments)
+{
+  NSMutableDictionary *env = [[[NSProcessInfo processInfo] environment] mutableCopy];
+  NSString *inside = env[@"APPDIR"];
+  NSMutableArray *libraries = [NSMutableArray array];
+
+  /* The libraries an AppImage brings are for us, not for other programs. */
+  for (NSString *l in [env[@"LD_LIBRARY_PATH"] componentsSeparatedByString: @":"])
+    if ([l length] > 0 && ([inside length] == 0 || ![l hasPrefix: inside]))
+      [libraries addObject: l];
+  env[@"LD_LIBRARY_PATH"] = [libraries componentsJoinedByString: @":"];
+  if ([libraries count] == 0)
+    [env removeObjectForKey: @"LD_LIBRARY_PATH"];
+  for (NSString *dir in [env[@"PATH"] componentsSeparatedByString: @":"])
+    {
+      NSString *tool = [dir stringByAppendingPathComponent: name];
+      NSTask *t;
+
+      if (![dir isAbsolutePath] || ![[NSFileManager defaultManager] isExecutableFileAtPath: tool])
+        continue;
+      t = [[NSTask alloc] init];
+      [t setLaunchPath: tool];
+      [t setArguments: arguments];
+      [t setEnvironment: env];
+      [t setStandardOutput: [NSFileHandle fileHandleWithNullDevice]];
+      [t setStandardError: [NSFileHandle fileHandleWithNullDevice]];
+      return t;
+    }
+  return nil;
+}
+
+void
+VTRun(NSTask *task, NSString *input, void (^done)(BOOL))
+{
+  NSPipe *pipe = input != nil ? [NSPipe pipe] : nil;
+  __block id seen = nil;
+  void (^end)(BOOL) = ^(BOOL ok) {
+    if (seen == nil)
+      return;
+    [[NSNotificationCenter defaultCenter] removeObserver: seen];
+    seen = nil;
+    done(ok);
+  };
+
+  [task setStandardInput: pipe ?: (id)[NSFileHandle fileHandleWithNullDevice]];
+  seen = [[NSNotificationCenter defaultCenter]
+    addObserverForName: NSTaskDidTerminateNotification object: task queue: nil
+            usingBlock: ^(NSNotification *n) { end([(NSTask *)[n object] terminationStatus] == 0); }];
+  @try
+    {
+      [task launch];
+      if (pipe != nil)
+        {
+          [[pipe fileHandleForWriting] writeData: [input dataUsingEncoding: NSUTF8StringEncoding]];
+          [[pipe fileHandleForWriting] closeFile];
+        }
+    }
+  @catch (NSException *e)
+    {
+      end(NO);
+    }
+}
+
+BOOL
+VTCanPrint(void)
+{
+  return VTTask(@"lp", @[]) != nil;
+}
+
+/* Straight to the printing system, so that no file of ours ever holds it. */
+void
+VTPrintCode(NSString *code, void (^done)(BOOL))
+{
+  NSTask *t = VTTask(@"lp", @[@"-t", @"Vault"]);
+  NSDateFormatter *f = [[NSDateFormatter alloc] init];
+
+  if (t == nil)
+    {
+      done(NO);
+      return;
+    }
+  [f setDateFormat: @"yyyy-MM-dd"];
+  VTRun(t, [NSString stringWithFormat: @"\n\n\n    Vault recovery code\n\n    %@\n\n"
+    @"    It opens your passwords without the passphrase.\n"
+    @"    Keep this paper somewhere safe, and show it to nobody.\n\n"
+    @"    Made on %@.\n", code, [f stringFromDate: [NSDate date]]], done);
 }

@@ -2,7 +2,7 @@
 #import "TRDialog.h"
 
 @interface VTFirst () <NSTextFieldDelegate>
-@property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton;
+@property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton, *printButton;
 @property (nonatomic, strong) NSTextField *codeField, *serverField, *passphraseField, *againField;
 @property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading;
 @property (nonatomic, strong) TRDialog *fingerprint;
@@ -311,6 +311,7 @@
 {
   [self busy: NO saying: words];
   [_window makeFirstResponder: field];
+  [_window update];
 }
 
 - (IBAction) makeVault: (id)sender
@@ -386,13 +387,24 @@
     [me->_problem setStringValue: code != nil ? @"" : [error localizedDescription]];
     if (code == nil)
       return;
-    /* First, or its ring stays behind for a moment. */
-    [me->_window makeFirstResponder: me->_saveButton];
     [me->_codeLabel setStringValue: code];
     [column setHidden: NO forSubview: me->_paper];
     [column setHidden: YES forSubview: me->_codeButton];
+    [column setHidden: !VTCanPrint() forSubview: me->_printButton];
     [column layoutTrellisIfNeeded];
+    [me->_window makeFirstResponder: VTCanPrint() ? me->_printButton : me->_saveButton];
+    /* The focus ring only follows after a key or a click, and this is neither. */
+    [me->_window update];
   }];
+}
+
+- (IBAction) printCode: (id)sender
+{
+  [_problem setStringValue: @"Printing…"];
+  VTPrintCode([_codeLabel stringValue], ^(BOOL ok) {
+    [self->_problem setStringValue: ok ? @"Sent to your printer. Check that you can read it."
+      : @"It couldn’t be printed. Write the code down instead."];
+  });
 }
 
 - (IBAction) saveCopy: (id)sender
