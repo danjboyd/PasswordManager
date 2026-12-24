@@ -93,25 +93,25 @@ struct ListScreen: View {
             .plainRow(Look.canvas).listRowSeparator(.hidden)
     }
 
-    private struct Group { let name: String, kind: VKKind?, rows: [VKRow] }
+    private struct Bunch { let name: String, kind: VKKind?, rows: [VKRow] }
 
     /// By category if there are any, and by kind if not.
-    private func grouped() -> [Group] {
+    private func grouped() -> [Bunch] {
         let rows = vault.rows.filter { !$0.isDraft }
         if vault.hasCategories {
-            var out: [Group] = []
+            var out: [Bunch] = []
             for r in rows {
                 if let last = out.last, last.rows[0].category == r.category {
-                    out[out.count - 1] = Group(name: last.name, kind: nil, rows: last.rows + [r])
+                    out[out.count - 1] = Bunch(name: last.name, kind: nil, rows: last.rows + [r])
                 } else {
-                    out.append(Group(name: r.category.isEmpty ? "Others" : r.category, kind: nil, rows: [r]))
+                    out.append(Bunch(name: r.category.isEmpty ? "Others" : r.category, kind: nil, rows: [r]))
                 }
             }
             return out
         }
         return [VKKind.login, .wiFi, .card, .note].compactMap { k in
             let some = rows.filter { $0.kind == k }
-            return some.isEmpty ? nil : Group(name: k.plural, kind: k, rows: some)
+            return some.isEmpty ? nil : Bunch(name: k.plural, kind: k, rows: some)
         }
     }
 
