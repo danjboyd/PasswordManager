@@ -56,7 +56,8 @@ make -C server ARLEN=/path/to/Arlen
 VAULT_SERVER_TEST=$PWD/server/test-server.sh cargo test -p vault-sync -p vault
 ```
 
-`server/build/vaultserver help` lists the administrator's commands.
+`server/build/vaultserver help` lists the administrator's commands. Put a TLS proxy in
+front of it that sets `X-Forwarded-For`.
 
 ## License
 

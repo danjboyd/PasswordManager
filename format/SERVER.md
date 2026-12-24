@@ -23,6 +23,7 @@ of it. [FORMAT.md](FORMAT.md) defines the items, statements and hashes named her
 | 409 | `forged` `not-allowed` `chain` `log-hash` `key-number` |
 | 413 | `too-large` |
 | 429 | `busy` |
+| 507 | `full`: this person has stored as much as the administrator allows |
 | 503 | `unavailable` `not-set-up` |
 
 A device that isn't a member gets the same reply for a vault as for one that
@@ -31,7 +32,8 @@ doesn't exist.
 ## 2. Joining and signing in
 
 `GET /server` gives `1` protocol version, 1; `2` the server's ID, 16 random bytes;
-`3` its name; `4` how often it was restored.
+`3` its name; `4` how often it was restored; `5` 1 if the request came with the address of
+whoever asked, or 0.
 
 **An invitation** is `https://address#CODE`, or `https://address#CODE.FINGERPRINT` for
 a server with its own certificate. The code is 20 letters of Crockford's base 32,
@@ -69,11 +71,19 @@ It gives at most 1,000 at a time, so ask again from the last one until there are
 `POST /users/{user}/log` takes `1` new statements and `2` `[[vault ID, item], …]`: the
 new vault keys that removing a device needs. The server stores all of it or none.
 
-`GET /vaults` gives `1` the IDs of the person's vaults.
+This works for the person's own list, and for anyone who was ever in a vault they are in.
+
+`GET /people/{first 13 bytes of a user ID}/log` is the same for anyone on the server, by
+their code. The last 4 bits are zero.
+
+`GET /vaults` gives `1` the IDs of the vaults the person is in, `2` `[[user ID, number of
+statements], …]` for everyone else who was ever in one of them, and `3` the IDs of vaults
+they were removed from.
 
 `GET /vaults/{vault}/log?after=n&limit=k` gives `1` `[[log hash, item], …]` in order,
 `2` the last number, and `3` the log hash at `n`, left out if there is none. A page
-holds at most 100 items and stops after about 8 MB.
+holds at most 100 items and stops after about 8 MB. Company recovery gets revisions
+without their contents.
 
 `POST /vaults/{vault}/log` takes `1` items in order and gives `1` `[[number, log hash], …]`
 for those stored and, if it stopped before the end, `2` the code for the first one it
@@ -108,7 +118,8 @@ into a device that has the vault. Every key here is `KDF(code, label, length)`.
    Then it adds the device to the person's list, and sends `PUT` with `1` an answer and
    `2` its HMAC, with label `vault/pairing-answer/v1`.
 3. The new device polls `GET`, which now also holds `3` the answer and `4` its HMAC. It
-   signs in, fetches the person's statements and checks them against the answer.
+   signs in, fetches the person's statements and checks them against the answer. Its
+   first sync must find every vault in key `8`, with that log hash at that number.
 
 | Offer | | Answer | |
 | --- | --- | --- | --- |
@@ -118,6 +129,7 @@ into a device that has the vault. Every key here is `KDF(code, label, length)`.
 | `4` | Name, sealed with `KDF(code, "vault/pairing-name/v1", 32)` and the device ID | `4` | Server ID |
 | `5` | Server ID | `5` | Certificate fingerprint, or empty |
 | | | `6` `7` | Number and hash of the person's last statement |
+| | | `8` | For each vault, `[vault ID, last log number, log hash]` |
 
 A pairing expires in 10 minutes and takes one answer. The server never sees the
 code. A new device may connect to a server whose certificate it can't check, because
@@ -132,10 +144,16 @@ comes every 15 seconds. The data is JSON whose `payload` may hold `vault` and
 `number`, but a device needn't read it: it syncs, and believes only what it checks.
 
 Notices aren't kept. A device syncs once after connecting, and tries again if it hears
-nothing for 40 seconds. The token is checked on connecting. After that, the server
+nothing for 40 seconds. One person can have 32 of these connections. The token is checked on connecting. After that, the server
 looks every 15 seconds whether the device still belongs, and hangs up if not.
 
-## 6. What the server keeps
+## 6. Limits
+
+A request may hold at most 20,000 CBOR values, and a device reads at most 4,000,000 in
+one reply. Asking to join or sign in is limited by address, taking an IPv6 /64 as one.
+So the TLS proxy must set `X-Forwarded-For`.
+
+## 7. What the server keeps
 
 - Invitations, challenges and tokens only as hashes.
 - For rate limits, a hash of the address, the kind of request and the time slot, until

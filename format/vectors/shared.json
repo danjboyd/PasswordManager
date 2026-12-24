@@ -1,0 +1,51 @@
+{
+  "recovery_code": "97MT-56D1-HC9F-AB46-59H7-0RS2-G1X9-8G4B",
+  "vaults": [
+    {
+      "id": "4c46e20aa8db072bb5700cf6ccb622ad",
+      "members": [
+        [
+          "731f8c4119e23a1b6851102e9b451cc634efe05a81eb042cc669147f4ee86a90",
+          1
+        ]
+      ],
+      "name": null,
+      "private": true,
+      "recovered": [],
+      "titles": [
+        "Mine"
+      ]
+    },
+    {
+      "id": "926b7b0732ab015142a55118cb41aa93",
+      "members": [
+        [
+          "731f8c4119e23a1b6851102e9b451cc634efe05a81eb042cc669147f4ee86a90",
+          1
+        ],
+        [
+          "9806d31828552dc4360aa4598f7a94b4ea24c596ff38cd10b5163f43a9f5e15d",
+          2
+        ],
+        [
+          "b0a671c9a44f4856b5fdf6ed369faa8bd30c13d7d4006477ac75bbd9dc4f88e7",
+          1
+        ],
+        [
+          "ce31aa2caf5279c0e5ecac302598f02ab1905744fad9a07dc271c4917bc25722",
+          3
+        ]
+      ],
+      "name": "Home",
+      "private": false,
+      "recovered": [
+        "b0a671c9a44f4856b5fdf6ed369faa8bd30c13d7d4006477ac75bbd9dc4f88e7"
+      ],
+      "titles": [
+        "Bo's gate",
+        "Front door",
+        "Last"
+      ]
+    }
+  ]
+}

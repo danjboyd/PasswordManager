@@ -198,7 +198,7 @@ Statements are signed with the label `vault/vault/v1`:
 | Key | Holds |
 | --- | --- |
 | `1` | Format version, 1 |
-| `2` | Type: 1 create, 2 members or keys changed, 3 restored |
+| `2` | Type: 1 create, 2 members, keys or name changed, 3 restored, 4 let in by company recovery |
 | `3` | Vault ID |
 | `4` | Hash of the previous statement about this vault, or 32 zeros |
 | `5` | Author device ID |
@@ -208,12 +208,21 @@ Statements are signed with the label `vault/vault/v1`:
 | `9` | Keys: `[[user ID, user key number, wrap], …]`, by rising user ID, for everyone whose wrap is new |
 | `10` | Create only: 16 random bytes |
 | `11` | Restored only: `[log number, log hash]` up to which the log still stands |
+| `12` | Shared vaults only: the name, as `[n, SEAL(KDF(vault key n, "vault/vault-name/v1", 32), vault ID || u64(n), name)]` |
 
 - The vault ID is the first 16 bytes of
   `H("vault/vault-id/v1" || random bytes (key 10) || author device ID || key check (key 7))`.
 - `wrap = WRAP(user's public key, "vault/wrap-vault-keys/v1" || vault ID || u64(vault key number) || user ID, vault keys 1 to n joined)`.
-- The author of any statement but the first MUST belong to an owner. Removing a
-  member MUST raise the key number.
+- There MUST always be an owner. Removing a member MUST raise the key number.
+- What a statement may do depends on its author's role:
+  - An **owner** may do anything but type 4.
+  - A **member** may only make a type 2 that raises the key number and leaves members
+    and name as they are. That's for removing a device of their own.
+  - **Recovery** may only make a type 4. It adds exactly one person, as an owner, and
+    leaves everything else as it was. It may not make revisions.
+- If a device is on the lists of several members, it acts for the one who may do most.
+- For each member, the user key number in key 9 MUST never go down.
+- Restored statements change neither members, keys nor name.
 - A revision MUST use the key number in force at its place in the log.
 - A **restored** statement's key 11 MUST be the number and log hash just before
   it. After it, a device accepts new numbers for changes it already holds. Without
@@ -223,9 +232,43 @@ Statements are signed with the label `vault/vault/v1`:
   restored statement follows it.
 - A header's keys 10 and 11 MUST be a number below the revision's own and the log hash
   at that number.
+- After a restored statement, a revision's keys 10 and 11 may name a number and hash
+  that were lost. That excuse ends for each device with its first revision that has
+  seen the latest restored statement: from then on they MUST match again.
 - A device that was removed still counts for changes it had not yet sent, but only
   while the vault's keys are sealed to a user key older than the one its removal
   made. Removing a device therefore also makes new vault keys, in the same request.
+- A statement by a removed device MUST NOT name, for its own person, the user key its
+  removal made or a later one.
+
+**What a device also checks for itself.** These depend on what it already knows, so
+the server doesn't check them:
+
+- It opens vault keys only from a wrap for its person's *current* user key. A vault
+  whose keys are sealed to an older one isn't taken from the server.
+- A restored statement counts only if one of a member's current devices signed it.
+- Once it holds a vault key that a device's removal made, it takes nothing more
+  signed by that device, whatever number the server gives it.
+- It believes a change of members by a since-removed device only once a later item
+  comes from one of that person's current devices.
+
+**Private and shared vaults.** A vault is private if this person made it, it has no
+name, and nobody but recovery was ever in it. Only a private vault takes new entries
+without being told to. A shared vault always has a name.
+
+If one of these checks fails in a vault that others are in, that vault stops syncing
+and the rest go on. In a vault that's this person's alone, everything stops. If two
+vaults hold the same entry ID, the one in this person's own vault counts.
+
+**Finding a person.** A person's code is the first 100 bits of their user ID, as 20
+letters of Crockford's base 32. People give it to each other by voice or by any means
+they trust. A device MUST check that the list of devices it gets for a code starts
+with the statement that ID is made from.
+
+**Company recovery** is a person whose only device has type 2 and whose seeds are
+`KDF(secret, "vault/company-recovery/v1", 96)`. The secret is 32 random bytes, split with
+OpenVault's Shamir pieces (`shamir::split`) so that any two make it whole. It is never
+stored. The user ID of that person is printed, as a code, with each piece.
 
 **A queued change under an old key.** If the server refuses a change because the
 key number moved on, its author first fetches the log and checks the change isn't
@@ -257,6 +300,7 @@ and `2` its signature.
 | `2` | Vaults: `[[vault ID, [log items], [items not yet sent]], …]` |
 | `3` | Optional passphrase: `[salt (16), memory in KiB, passes, lanes, box]` |
 | `4` | When it was made |
+| `5` | Optional: the same as `1` for each other person who was ever in one of the vaults |
 
 `box = SEAL(STRETCH(passphrase), "vault/copy-passphrase/v1" || user ID, user key seed)`.
 

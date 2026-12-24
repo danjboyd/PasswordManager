@@ -91,5 +91,43 @@ class SavedCopy(unittest.TestCase):
             r.open_copy(bytes(bad), code=self.want["recovery_code"])
 
 
+class SharedCopy(unittest.TestCase):
+    file = (VECTORS / "shared.vaultcopy").read_bytes()
+    want = load("shared.json")
+
+    def test_vaults_and_who_is_in_them(self):
+        vaults = r.open_vaults(self.file, code=self.want["recovery_code"])
+        got = []
+        for v in vaults:
+            titles = [r.merge(h).fields[1][0][2] for h in v.entries.values()]
+            got.append({"id": v.id.hex(), "name": v.name, "private": v.is_private,
+                        "members": [[u.hex(), role] for u, role in v.members.items()],
+                        "recovered": [u.hex() for u in v.recovered], "titles": sorted(titles)})
+        self.assertEqual(sorted(got, key=lambda v: v["id"]), self.want["vaults"])
+
+    def test_every_part_is_checked(self):
+        """No statement can be left out or swapped with the next, and no bit changed."""
+        copy = r.loads(self.file[10:-64])
+        person, *others = map(r.Person, [copy[1], *copy[5]])
+        people = {p.id: p for p in [person, *others]}
+        seed = person.open_with_code(r.read_code(self.want["recovery_code"]))
+        tried = 0
+        for vault_id, log, unsent in copy[2]:
+            r.Vault(vault_id, log, unsent, person, people, seed)
+            said = [n for n, i in enumerate(log) if 5 in i]
+            bad = [log[:n] + log[n + 1:] for n in said[:-1]]
+            bad += [log[:a] + [log[b]] + log[a + 1:b] + [log[a]] + log[b + 1:]
+                    for a, b in zip(said, said[1:])]
+            for n, item in enumerate(log):
+                for k, part in item.items():
+                    flipped = part[:-9] + bytes([part[-9] ^ 1]) + part[-8:]
+                    bad.append(log[:n] + [{**item, k: flipped}] + log[n + 1:])
+            for changed in bad:
+                tried += 1
+                with self.assertRaises(Exception):
+                    r.Vault(vault_id, changed, unsent, person, people, seed)
+        self.assertGreater(tried, 30)
+
+
 if __name__ == "__main__":
     unittest.main()

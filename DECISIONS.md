@@ -191,7 +191,6 @@ each author's own. Nothing is built, and nothing needs it before M3.
   keys. FORMAT.md section 7 has the rule.
 - **Restoring a backup** needs an owner's word on one device. Every device then sends
   again what the server lost.
-- **Only a person's own vaults** are fetched until sharing exists.
 - **The network client** is `ureq` over `rustls` with aws-lc-rs. It's in `core/sync`, so
   the rest of the core still has no network code.
 - **Back with the recovery code.** Opening a vault with its code makes a new device
@@ -219,3 +218,53 @@ each author's own. Nothing is built, and nothing needs it before M3.
   as a QR code, and running `nightly` each night.
 - **A first download holds the vault** until it's all in, so the app can stall while a
   large one arrives. Later changes are small and don't.
+
+## Sharing (Dec 24, 2026)
+
+In the core, the server and the command. The apps have no screens for it yet: the spec
+asks for those to be designed first.
+
+- **One private vault, and any number of shared ones.** The private one can't be shared,
+  so nothing private is shared by mistake. Entries move between vaults one at a time.
+- **People are named by code.** The owner types 20 letters that the other person reads
+  out. They're the start of a user ID, which is a hash of that person's first keys, so the
+  server can't answer with someone else. There's no list of people to look through.
+- **Names for people** exist only on the device where they were typed.
+- **A member can change the vault's key** but nothing else about it, so that removing a
+  lost phone works for members too.
+- **A fault in a shared vault stops that vault only.** Otherwise one hostile member could
+  stop a person's own passwords from syncing.
+- **Moving an entry** leaves its earlier passwords behind, in Recently deleted of the vault
+  it came from.
+- **Company recovery** is a person with no devices, whose key is in pieces. Any two
+  administrators can let one new owner into a vault that allows it. Everyone in the vault
+  sees that it was done and whom it let in. The server doesn't give recovery the contents
+  of entries. **It isn't proof against two administrators acting together**: they can let
+  themselves in, and then read everything. They can't do it unseen.
+
+What sharing can't do:
+
+- Someone who was in a vault may have kept what they saw. The command lists those entries.
+- A hostile member can spoil a shared vault for the others, though not read more by it.
+- A server can hide from others that someone removed a device a moment ago. New changes
+  then go on being readable by that device until the news arrives.
+- After removing a device, a person can no longer open vaults they had left before.
+
+## What our own security review found (Dec 24, 2026)
+
+Two reviews of our own code before anyone relied on it. All of these are fixed. The tests
+in `core/store/tests/removed.rs` repeat the worst of the attacks.
+
+- **A removed computer, working with the server,** could offer a false vault, undo its own
+  removal, swap the new vault key for its own, and make your computers delete entries.
+  FORMAT.md section 7 has the rules that stop it.
+- **After one confirmed restore,** a server could show devices different pasts for good.
+- **Removing a lost computer** didn't mention others it had let in.
+- **A new computer** could be shown older vaults than the one that let it in had.
+- **Small requests or files could take gigabytes of memory or hours,** on the server, in a
+  device and in an import. Each now has a limit.
+- **Everyone behind the TLS proxy shared one limit on tries.**
+- **A backup put back** let removed computers sign in again.
+- **A slow server could keep the app from locking.** Locking now waits for nothing.
+- **Locking while the vault was being opened** did nothing. And the app said it locks with
+  the screen on desktops that never tell it.

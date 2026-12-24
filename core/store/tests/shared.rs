@@ -389,3 +389,78 @@ fn two_administrators_get_a_vault_back() {
     let cy = lab.person("cy", "Cy");
     assert!(s.rescue(&mut line, private, &cy.person_code()).is_err());
 }
+
+/// `format/vectors/shared.vaultcopy`, for other readers. `VAULT_VECTORS=1`
+/// makes it anew. Otherwise this checks that the one there still opens.
+#[test]
+fn the_shared_sample_opens() {
+    use serde_json::json;
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../format/vectors");
+    let (file, about) = (dir.join("shared.vaultcopy"), dir.join("shared.json"));
+    let tell = |s: &Session| {
+        let mut all = s.vaults();
+        all.sort_by_key(|v| v.id);
+        let one = |v: &vault_store::session::shared::VaultInfo| {
+            let role = |r| match r {
+                Role::Owner => 1,
+                Role::Member => 2,
+                Role::Recovery => 3,
+            };
+            let members: Vec<_> = v
+                .members
+                .iter()
+                .map(|m| json!([m.id.to_string(), role(m.role)]))
+                .collect();
+            let let_in = v.members.iter().filter(|m| m.recovered);
+            let let_in: Vec<_> = let_in.map(|m| m.id.to_string()).collect();
+            let list = s.list();
+            let mut titles: Vec<_> = list
+                .iter()
+                .filter(|l| l.vault == v.id)
+                .map(|l| l.summary.text(field::TITLE))
+                .collect();
+            titles.sort_unstable();
+            json!({ "id": v.id.to_string(), "name": v.name, "private": v.private,
+                    "members": members, "recovered": let_in, "titles": titles })
+        };
+        serde_json::Value::Array(all.iter().map(one).collect())
+    };
+    if std::env::var_os("VAULT_VECTORS").is_some() {
+        use vault_store::company;
+        let lab = Lab::new();
+        let mut line = lab.line();
+        let invite = lab.server.borrow_mut().invite();
+        let (rescuer, pieces) = company::start(&mut line, "https://test", &[], &invite, 2).unwrap();
+        let who = rescuer.person_code();
+        let (mut ann, mut bo, v) = family(&lab);
+        add(&mut ann, "Mine", "invented-1");
+        put(&mut ann, v, "Front door", "invented-2");
+        ann.share(&mut line, v, &who, Role::Recovery, "Company")
+            .unwrap();
+        lab.sync(&mut bo);
+        put(&mut bo, v, "Bo's gate", "invented-3");
+        // Bo removes a computer, so the vault gets a new key by a member's hand.
+        let phone = lab.pair(&mut bo, "phone").device_id().unwrap();
+        bo.remove_devices(&[phone], Some(&mut line)).unwrap();
+        lab.sync(&mut bo);
+        ann.rename_vault(&mut line, v, "Home").unwrap();
+        let cy = lab.person("cy", "Cy");
+        let p = [0, 1].map(|i| company::read_piece(&pieces[i]).unwrap());
+        let mut s = company::open(&mut line, "https://test", &[], &who, &p).unwrap();
+        s.rescue(&mut line, v, &cy.person_code()).unwrap();
+        put(&mut bo, v, "Last", "invented-4");
+        lab.sync(&mut bo);
+        let code = ann.add_recovery_code(Some(&mut line)).unwrap();
+        lab.sync(&mut ann);
+        let j = json!({ "recovery_code": code.as_str(), "vaults": tell(&ann) });
+        let text = serde_json::to_string_pretty(&j).unwrap() + "\n";
+        std::fs::write(&about, text).unwrap();
+        std::fs::write(&file, ann.saved_copy().unwrap()).unwrap();
+    }
+    let about: serde_json::Value = serde_json::from_slice(&std::fs::read(about).unwrap()).unwrap();
+    let code = about["recovery_code"].as_str().unwrap();
+    let code = vault_store::session::read_recovery_code(code).unwrap();
+    let copy = std::fs::read(file).unwrap();
+    let s = Session::open_copy(&copy, &CopyKey::Recovery(code.as_slice())).unwrap();
+    assert_eq!(tell(&s), about["vaults"]);
+}

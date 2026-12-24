@@ -276,7 +276,7 @@ def unpad(b):
 
 class Person:
     def __init__(self, statements):
-        self.devices, self.all, self.wraps = {}, {}, {}
+        self.devices, self.all, self.wraps, self.removed = {}, {}, {}, {}
         last, count, self.key_number, self.key_public = ZERO, 0, 0, b""
         for raw, signature in statements:
             s = loads(raw)
@@ -293,6 +293,7 @@ class Person:
             check_signature(author[2], b"vault/user/v1", raw, signature)
             for d in s[7]:
                 del self.devices[d]
+                self.removed[d] = s[8]
             names = [d for d, _ in s.get(11, [])]
             need(names == (sorted(self.devices) if s[7] else []), "device names")
             self.devices = {i: {**d, 5: dict(s[11])[i]} if s[7] else d
@@ -327,60 +328,135 @@ class Person:
 
 # --- 5 and 7. Vaults ---------------------------------------------------------
 
+OWNER, MEMBER, RECOVERY = 1, 2, 3
+
+
 class Vault:
-    def __init__(self, vault_id, log, unsent, person, user_seed):
-        self.id, self.person, self.key_number = vault_id, person, 0
-        self.previous, self.check, self.wrap = ZERO, ZERO, None
+    def __init__(self, vault_id, log, unsent, person, people, user_seed):
+        self.id, self.person, self.people, self.key_number = vault_id, person, people, 0
+        self.previous, self.check, self.sealed_name = ZERO, ZERO, None
+        self.members, self.wraps, self.ever, self.recovered = {}, {}, set(), []
+        self.made_by = None
         self.chains, self.revisions, replaced = {}, {}, set()
-        log_hash = ZERO
+        self.log, self.restored, self.saw = [ZERO], None, {}
         for n, item in enumerate(log + unsent):
             h = self.statement(item) if 5 in item else self.revision(item)
             if n < len(log):
-                log_hash = H(b"vault/log/v1", log_hash, h)
-        number, _, blob = self.wrap
+                self.log.append(H(b"vault/log/v1", self.log[-1], h))
+        # Someone who was removed from a vault can still read what was there then.
+        number, user_key, blob = self.wraps_of_mine
+        self.is_open = user_key == person.key_number
+        self.entries = {}
+        if not self.is_open:
+            return
         info = (b"vault/wrap-vault-keys/v1" + self.id
                 + number.to_bytes(8, "big") + person.id)
         joined, public = unwrap(user_seed, info, blob)
         need(public == person.key_public, "user key")
         self.keys = [joined[i:i + 32] for i in range(0, len(joined), 32)]
-        need(len(self.keys) == number == self.key_number, "vault keys")
-        need(CHECK(self.keys[-1], b"vault/vault-key/v1") == self.check, "vault key check")
+        need(len(self.keys) == number, "vault keys")
+        if person.id in self.members:
+            need(number == self.key_number, "vault key number")
+            need(CHECK(self.keys[-1], b"vault/vault-key/v1") == self.check, "vault key check")
+        self.name = None
+        if self.sealed_name and self.sealed_name[0] <= number:
+            n, sealed = self.sealed_name
+            self.name = unseal(KDF(self.keys[n - 1], b"vault/vault-name/v1", 32),
+                               self.id + n.to_bytes(8, "big"), sealed).decode()
+        self.is_private = (self.made_by == person.id and not self.sealed_name
+                           and all(self.roles[u] == {RECOVERY} for u in self.ever - {person.id}))
         for h, _ in self.revisions.values():
             replaced.update(h[5])
-        self.entries = {}
         for h, item in self.revisions.values():
             if h[4] not in replaced:
                 self.entries.setdefault(h[3], []).append(self.open(h, item))
+
+    def author(self, members, device):
+        """Whom a device acts for: (user ID, role, signing key, key its removal made)."""
+        found = []
+        for user, role in members.items():
+            p = self.people.get(user)
+            if p is None or device not in p.all:
+                continue
+            removed = p.removed.get(device)
+            # A removed device counts until the vault is sealed to a newer user key.
+            if removed is None or self.wraps.get(user, (0, 0))[1] < removed:
+                found.append((role, user, p.all[device][2], removed))
+        need(found, "its author isn't a member")
+        role, user, key, removed = min(found, key=lambda f: f[0])
+        return user, role, key, removed
 
     def statement(self, item):
         raw = item[5]
         s = loads(raw)
         first = self.key_number == 0
-        need(set(s) <= set(range(1, 12)) and s[1] == 1 and s[3] == self.id, "vault statement")
+        need(set(s) <= set(range(1, 13)) and s[1] == 1 and s[3] == self.id, "vault statement")
+        need(s[2] in (1, 2, 3, 4) and (s[2] == 3) == (11 in s), "vault statement")
         need(s[4] == self.previous and (s[2] == 1) == first, "vault chain")
-        check_signature(self.person.all[s[5]][2], b"vault/vault/v1", raw, item[2])
+        members, name = {u: r for u, r in s[8]}, s.get(12)
+        need(list(members) == sorted(members) and len(members) == len(s[8]), "members")
+        user, role, key, removed = self.author(members if first else self.members, s[5])
+        check_signature(key, b"vault/vault/v1", raw, item[2])
         if first:
             need(self.id == H(b"vault/vault-id/v1", s[10], s[5], s[7])[:16], "vault ID")
+            self.made_by, self.roles, self.ever = user, {}, set()
+        need(OWNER in members.values(), "no owner")
+        raised = s[6] != self.key_number
         need(s[6] in (self.key_number, self.key_number + 1), "vault key number")
-        need([self.person.id, 1] in s[8], "not an owner")
-        for user, user_key, blob in s[9]:
-            if user == self.person.id:
-                self.wrap = (s[6], user_key, blob)
+        need(raised == (s[7] != self.check), "vault key")
+        same = members == self.members and name == self.sealed_name
+        new = [u for u in members if u not in self.members]
+        if s[2] == 4:
+            need(role == RECOVERY and not raised and name == self.sealed_name
+                 and len(new) == 1 and members == {**self.members, new[0]: OWNER}, "recovery")
+            self.recovered.append(new[0])
+        else:
+            need(role == OWNER or role == MEMBER and s[2] == 2 and raised and same, "not an owner")
+        if s[2] == 3:
+            number, seen = s[11]
+            need(same and not raised, "restored")
+            need(number < len(self.log) and self.log[number] == seen, "restored elsewhere")
+            lowest = min(number, self.restored[0]) if self.restored else number
+            self.restored = (lowest, len(self.log))
+        need(raised or set(self.members) <= set(members), "a removal without a new key")
+        wraps = {u: (s[6], n, blob) for u, n, blob in s[9]}
+        need(set(members if raised else new) <= set(wraps) <= set(members), "vault keys")
+        for u, (_, n, _) in wraps.items():
+            need(n >= self.wraps.get(u, (0, 0))[1], "an older user key")
+        need(removed is None or user not in wraps or wraps[user][1] < removed, "a removed device")
+        self.wraps = {u: w for u, w in {**self.wraps, **wraps}.items() if u in members}
+        if self.person.id in self.wraps:
+            self.wraps_of_mine = self.wraps[self.person.id]
+        self.members, self.sealed_name = members, name
+        self.ever |= set(members)
+        for u, r in members.items():
+            self.roles.setdefault(u, set()).add(r)
         self.key_number, self.check = s[6], s[7]
-        self.previous = H(b"vault/vault-statement/v1", raw)
-        return self.previous
+        digest = H(b"vault/vault-statement/v1", raw)
+        if s[2] != 3:
+            self.previous = digest
+        return digest
 
     def revision(self, item):
         raw = item[1]
         h = loads(raw)
         need(sorted(h) == list(range(1, 16)) and h[1] == 1 and h[2] == self.id, "header")
         need(h[6] == self.key_number, "vault key number")
-        check_signature(self.person.all[h[7]][2], b"vault/revision/v1", raw, item[2])
+        _, role, key, _ = self.author(self.members, h[7])
+        need(role != RECOVERY, "recovery can't write")
+        check_signature(key, b"vault/revision/v1", raw, item[2])
         count, last = self.chains.get(h[7], (0, ZERO))
         need(h[8] == count + 1 and h[9] == last, "a change is missing")
         need(h[5] == sorted(set(h[5])) and h[4] not in self.revisions, "revision")
         for p in h[5]:
             need(self.revisions[p][0][3] == h[3], "parent")
+        number, seen = h[10], h[11]
+        if number < len(self.log) and self.log[number] == seen:
+            self.saw[h[7]] = number
+        else:
+            # Numbers a restored server lost, unless it had seen the new ones.
+            need(self.restored and number > self.restored[0]
+                 and self.saw.get(h[7], 0) < self.restored[1], "another log")
         digest = H(b"vault/header/v1", raw)
         self.chains[h[7]] = (h[8], digest)
         self.revisions[h[4]] = (h, item)
@@ -403,8 +479,8 @@ class Vault:
 
 # --- 9. Saved copy ------------------------------------------------------------
 
-def open_copy(file, passphrase=None, code=None):
-    """Returns [(entry ID, merged Entry)], leaving out entries deleted forever."""
+def open_vaults(file, passphrase=None, code=None):
+    """Returns the copy's vaults, everything in them checked."""
     need(file[:10] == b"VAULTCOPY\x01", "not a saved copy")
     body, tag = file[:-64], file[-64:]
     copy = loads(body[10:])
@@ -418,11 +494,19 @@ def open_copy(file, passphrase=None, code=None):
         seed = unseal(key, b"vault/copy-passphrase/v1" + person.id, box)
     mac = hmac.digest(KDF(seed, b"vault/copy-mac/v1", 64), body, "sha512")
     need(hmac.compare_digest(mac, tag), "the file was changed")
-    out = []
-    for vault_id, log, unsent in copy[2]:
-        vault = Vault(vault_id, log, unsent, person, seed)
-        out += [(i, merge(heads)) for i, heads in vault.entries.items()]
-    return [(i, e) for i, e in out if e]
+    people = {p.id: p for p in [person, *map(Person, copy.get(5, []))]}
+    return [Vault(i, log, unsent, person, people, seed) for i, log, unsent in copy[2]]
+
+
+def open_copy(file, passphrase=None, code=None):
+    """Returns [(entry ID, merged Entry)], leaving out entries deleted forever."""
+    vaults = open_vaults(file, passphrase, code)
+    # If two vaults hold one entry ID, this person's own counts.
+    all_entries = {}
+    for v in sorted(vaults, key=lambda v: v.is_open and v.is_private):
+        all_entries.update(v.entries)
+    merged = [(i, merge(heads)) for i, heads in all_entries.items()]
+    return [(i, e) for i, e in merged if e]
 
 
 NAMES = {1: "title", 2: "kind", 3: "category", 4: "username", 5: "sites", 6: "network",
