@@ -422,7 +422,11 @@
   .tile { flex: none; width: 26px; height: 24px; align-items: center; justify-content: center; border-radius: 2px; border-bottom-right-radius: 11px; background-color: var(--tr-cro-petrol-face, #195d6c); }
   .tile-chosen { background-color: rgba(255,250,236,0.2); }
   .glyph { width: 16px; height: 16px; color: #fffdf6; }
-  .names { flex: 1; min-width: 0; }
+  /* Its own colour, not see-through: at a fraction of a pixel, text drawn again
+     over old text looks doubled. */
+  .names { flex: 1; min-width: 0; background-color: var(--tr-cro-sidebar, var(--tr-sidebar)); }
+  .chosen { padding-top: 0; padding-bottom: 0; }
+  .chosen .names { align-self: stretch; justify-content: center; -tr-theme-style: CromaticaPlaneShaped-petrol; background-color: var(--tr-cro-petrol-face, #195d6c); }
   .name { font-size: 17px; color: var(--tr-cro-ink, CanvasText); }
   .under { font-size: 14px; color: var(--tr-cro-muted, GrayText); }
   .on { color: #fffdf6; }

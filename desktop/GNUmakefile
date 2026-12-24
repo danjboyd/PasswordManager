@@ -33,8 +33,10 @@ Vault_RESOURCE_FILES = Screens $(wildcard Images/*.tiff)
 
 include $(GNUSTEP_MAKEFILES)/application.make
 
-# The command holds what's copied, so it goes along.
+# The command holds what's copied, so it goes along. make's own copying leaves
+# out screens that changed.
 after-all::
+	cp -r Screens Vault.app/Resources/
 	cp $(TARGET)/vault$(EXE) Vault.app/Resources/vault$(EXE)
 
 after-clean::
