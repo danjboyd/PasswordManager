@@ -1,0 +1,69 @@
+# The server, against real PostgreSQL. A branch try/server… runs it too.
+name: server
+on:
+  push:
+    branches: [main, 'try/server*']
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # What the server is built with; DECISIONS.md says why these.
+  ARLEN: a73353f6
+  GNUSTEP: https://github.com/danjboyd/gnustep-cli-new/releases/download/v0.1.16
+jobs:
+  server:
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - on: ubuntu-24.04
+            arch: amd64
+            sha256: c84d6927526201382dadb6f4a036d99367e2d3e22088cb4743fcaada7877669f
+          - on: ubuntu-24.04-arm
+            arch: arm64
+            sha256: c0cd450496eb69283b0415988c4fde8d0a9630589c680cf25e3cc709f02effa4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - name: What it's built with
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang lld make curl postgresql libpq-dev libssl-dev \
+            libcurl4-openssl-dev libcurl3t64-gnutls libgnutls28-dev libicu-dev libxml2-dev \
+            libxslt1-dev libffi-dev libzstd-dev libgmp-dev libavahi-client-dev >/dev/null
+          f=gnustep-toolchain-linux-ubuntu2404-${{ matrix.arch }}-clang-0.1.16.tar.gz
+          curl -sSfLO "$GNUSTEP/$f"
+          echo "${{ matrix.sha256 }}  $f" | sha256sum -c
+          G=$HOME/gnustep; mkdir "$G"; tar xzf "$f" -C "$G"; rm "$f"
+          grep -rlI __GNUSTEP_CLI_INSTALL_ROOT__ "$G" | xargs sed -i "s#__GNUSTEP_CLI_INSTALL_ROOT__#$G#g"
+          {
+            echo ". $G/System/Library/Makefiles/GNUstep.sh"
+            echo "export GNUSTEP_CONFIG_FILE=$G/etc/GNUstep/GNUstep.conf"
+            echo "export LD_LIBRARY_PATH=$G/lib:$G/Local/Library/Libraries:$G/System/Library/Libraries:\$LD_LIBRARY_PATH"
+            echo "export LIBRARY_PATH=$G/lib"
+          } >"$HOME/env.sh"
+      - name: Arlen
+        run: |
+          git clone -q https://github.com/danjboyd/Arlen.git "$HOME/Arlen"
+          git -C "$HOME/Arlen" checkout -q "$ARLEN"
+          set +u; . "$HOME/env.sh"
+          cd "$HOME/Arlen" && make arlen 2>&1 | tail -20
+          ls -l build/lib/libArlenFramework.a
+      - name: The server
+        run: |
+          . "$HOME/env.sh"
+          make -C server ARLEN="$HOME/Arlen"
+      - name: Its tests
+        run: |
+          . "$HOME/env.sh"
+          VAULT_SERVER_TEST=$PWD/server/test-server.sh \
+            cargo test --locked -p vault-sync -p vault -- --nocapture 2>&1 | tee log | grep -E '^test |test result|SKIPPED|panicked' || true
+          ! grep -E 'SKIPPED|FAILED|^error' log
+          grep -q 'test result: ok' log
