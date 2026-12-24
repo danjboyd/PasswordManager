@@ -2,7 +2,7 @@
 
 mod tls;
 
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::sync::Arc;
 use std::time::Duration;
 use tls::{Seen, Tls};
@@ -14,6 +14,10 @@ use vault_store::{Error, Result};
 
 /// The largest answer a server may give.
 const MOST: u64 = 32 * 1024 * 1024;
+/// The longest line in a notice.
+const LONGEST: u64 = 64 * 1024;
+/// The server says something every 15 seconds. After this long, it's gone.
+const QUIET: Duration = Duration::from_secs(40);
 
 fn offline(why: impl Into<String>) -> Error {
     Error::Offline(why.into())
@@ -167,10 +171,104 @@ impl Https {
         }
     }
 
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&[u8; 32]>,
+    ) -> Result<ureq::http::request::Builder> {
+        let mut request = ureq::http::Request::builder()
+            .method(method)
+            .uri(format!("{}{path}", self.address));
+        if let Some(t) = token {
+            let mut line = zeroize::Zeroizing::new(String::from("Bearer "));
+            for b in t {
+                line.push_str(&format!("{b:02x}"));
+            }
+            let mut value =
+                ureq::http::HeaderValue::from_str(&line).map_err(|e| offline(e.to_string()))?;
+            value.set_sensitive(true);
+            request = request.header("Authorization", value);
+        }
+        Ok(request)
+    }
+
+    fn explain(&self, e: &ureq::Error) -> Error {
+        match self.seen.refused() {
+            Some(_) => offline("its certificate isn't one this vault trusts"),
+            None => offline(e.to_string()),
+        }
+    }
+
+    /// Wait for the server to say that something changed. Sync once after
+    /// this returns, since notices from before it are lost, and then after each.
+    ///
+    /// # Errors
+    /// [`Error::Offline`], or [`Error::Refused`] with `auth` if the token has run out.
+    pub fn notices(&self, token: &[u8; 32]) -> Result<Notices> {
+        let request = self
+            .request("GET", "/v1/notices", Some(token))?
+            .header("Accept", "text/event-stream")
+            .body(())
+            .map_err(|e| offline(e.to_string()))?;
+        let request = self
+            .agent
+            .configure_request(request)
+            .timeout_global(None)
+            .timeout_recv_response(Some(Duration::from_secs(20)))
+            .timeout_per_read(Some(QUIET))
+            .build();
+        self.seen.clear();
+        let reply = self.agent.run(request).map_err(|e| self.explain(&e))?;
+        let events = reply
+            .headers()
+            .get("Content-Type")
+            .is_some_and(|t| t.as_bytes().starts_with(b"text/event-stream"));
+        match reply.status().as_u16() {
+            200 if events => Ok(Notices(BufReader::new(reply.into_body().into_reader()))),
+            401 => Err(Error::Refused("auth".into())),
+            n => Err(Error::Refused(format!("status-{n}"))),
+        }
+    }
+
     /// The address, in its one form.
     #[must_use]
     pub fn address(&self) -> &str {
         &self.address
+    }
+}
+
+/// A connection on which the server says when something changed.
+pub struct Notices(BufReader<ureq::BodyReader<'static>>);
+
+impl core::fmt::Debug for Notices {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Notices")
+    }
+}
+
+impl Notices {
+    /// Wait. `true` means something changed. `false` means nothing has, and
+    /// comes every 15 seconds, so that the caller can see whether to go on.
+    ///
+    /// # Errors
+    /// [`Error::Offline`] once the connection is gone. Make a new one.
+    pub fn wait(&mut self) -> Result<bool> {
+        // What a notice says doesn't matter: nothing the server says is
+        // believed until syncing has checked it.
+        let mut changed = false;
+        loop {
+            let mut line = Vec::new();
+            let n = (&mut self.0)
+                .take(LONGEST)
+                .read_until(b'\n', &mut line)
+                .map_err(|e| offline(e.to_string()))?;
+            match line.as_slice() {
+                _ if n == 0 || n as u64 == LONGEST => return Err(offline("the server hung up")),
+                b"\n" | b"\r\n" => return Ok(changed),
+                l => changed |= l.starts_with(b"data:"),
+            }
+        }
     }
 }
 
@@ -182,20 +280,9 @@ impl Wire for Https {
         token: Option<&[u8; 32]>,
         body: Option<&Value>,
     ) -> Result<Reply> {
-        let mut request = ureq::http::Request::builder()
-            .method(method)
-            .uri(format!("{}{path}", self.address))
+        let request = self
+            .request(method, path, token)?
             .header("Accept", "application/cbor");
-        if let Some(t) = token {
-            let mut line = zeroize::Zeroizing::new(String::from("Bearer "));
-            for b in t {
-                line.push_str(&format!("{b:02x}"));
-            }
-            let mut value =
-                ureq::http::HeaderValue::from_str(&line).map_err(|e| offline(e.to_string()))?;
-            value.set_sensitive(true);
-            request = request.header("Authorization", value);
-        }
         self.seen.clear();
         let sent = match body {
             Some(b) => request
@@ -208,10 +295,7 @@ impl Wire for Https {
                 .map_err(ureq::Error::from)
                 .and_then(|r| self.agent.run(r)),
         };
-        let mut reply = sent.map_err(|e| match self.seen.refused() {
-            Some(_) => offline("its certificate isn't one this vault trusts"),
-            None => offline(e.to_string()),
-        })?;
+        let mut reply = sent.map_err(|e| self.explain(&e))?;
         let status = reply.status().as_u16();
         let mut body = Vec::new();
         reply

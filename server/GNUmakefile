@@ -21,7 +21,7 @@ build/%.o: src/%.m $(wildcard src/*.h) check/include/vault_check.h
 
 build/vaultserver: $(OBJECTS) $(CHECK) $(FRAMEWORK)
 	@echo "  $@"
-	@$(CC) $(OBJECTS) $(FRAMEWORK) $(CHECK) $(shell gnustep-config --base-libs) -lcrypto -ldispatch -lcurl -ldl -lm -o $@
+	@$(CC) $(OBJECTS) $(FRAMEWORK) $(CHECK) $(shell gnustep-config --base-libs) -lssl -lcrypto -ldispatch -lcurl -ldl -lm -o $@
 
 clean:
 	rm -rf build

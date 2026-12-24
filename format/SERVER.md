@@ -123,10 +123,22 @@ code. A new device may connect to a server whose certificate it can't check, bec
 the answer names the right one: if they differ, pairing fails and nothing was given
 away but the sealed offer.
 
-## 5. What the server keeps
+## 5. Notices
+
+`GET /notices` stays open and sends server-sent events. One comes whenever a change to
+any of the person's vaults, or to their list of devices, has been committed. A comment
+comes every 15 seconds. The data is JSON whose `payload` may hold `vault` and
+`number`, but a device needn't read it: it syncs, and believes only what it checks.
+
+Notices aren't kept. A device syncs once after connecting, and tries again if it hears
+nothing for 40 seconds. The token is checked on connecting. After that, the server
+looks every 15 seconds whether the device still belongs, and hangs up if not.
+
+## 6. What the server keeps
 
 - Invitations, challenges and tokens only as hashes.
 - For rate limits, a hash of the address, the kind of request and the time slot, until
   that slot ends.
-- For the administrator: who joined and whose devices changed, by ID.
+- For the administrator: who joined and whose devices changed, by ID, and any name
+  the administrator gave with the invitation.
 - Its log holds no bodies, tokens, codes or addresses.

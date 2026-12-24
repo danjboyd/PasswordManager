@@ -1,5 +1,6 @@
 #import "VSStore.h"
 #import "VSCheck.h"
+#import "VSNotices.h"
 
 static const NSUInteger mostBytes = 8 * 1024 * 1024;
 
@@ -56,7 +57,11 @@ literals(NSArray *values)
 - (instancetype) initWithDatabase: (ALNPg *)database
 {
   if ((self = [super init]))
-    _database = database;
+    {
+      _database = database;
+      /* Rather than refuse when every connection is in use for a moment. */
+      _database.acquireTimeout = 5;
+    }
   return self;
 }
 
@@ -168,6 +173,13 @@ note(ALNPgConnection *c, NSString *what, NSData *user, NSData *device)
       @[ what, user ?: (id)[NSNull null], device ?: (id)[NSNull null] ]);
 }
 
+/// Goes out when this transaction is committed, and not if it isn't.
+static void
+announce(ALNPgConnection *c, NSString *what)
+{
+  rows(c, @"SELECT pg_notify($1, $2)", @[ VSNoticeChannel, what ]);
+}
+
 /* ---- The server itself ---- */
 
 - (NSDictionary *) server: (VSRefusal **)no
@@ -209,7 +221,7 @@ invitationHash(NSData *code)
   return VSHash(d);
 }
 
-- (NSString *) inviteForDays: (NSInteger)days error: (NSError **)error
+- (NSString *) invite: (NSString *)label days: (NSInteger)days error: (NSError **)error
 {
   /* 100 bits, as 20 letters: the last 4 bits of 13 bytes are zero. */
   static const char *letters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -228,8 +240,9 @@ invitationHash(NSData *code)
       [text appendFormat: @"%c", letters[pair >> (11 - bit % 8) & 31]];
     }
   NSInteger n = [_database executeCommand:
-    @"INSERT INTO invitations (hash, expires) VALUES ($1, now() + $2 * interval '1 day')"
-    parameters: @[ invitationHash(code), @(days) ] error: error];
+    @"INSERT INTO invitations (hash, expires, label)"
+    @" VALUES ($1, now() + $2 * interval '1 day', $3)"
+    parameters: @[ invitationHash(code), @(days), label ] error: error];
 
   NSDictionary *own = n != 1 ? nil : [[_database executeQuery:
     @"SELECT address, pin FROM server" parameters: @[] error: error] firstObject];
@@ -283,8 +296,10 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
     NSData *code = need(m, 1, 13), *device = need(m, 3, 16), *signature = need(m, 4, 0);
     NSArray *all = needList(m, 2);
 
-    if (run(c, @"DELETE FROM invitations WHERE hash = $1 AND expires > now()",
-            @[ invitationHash(code) ]) != 1)
+    NSString *label = [rows(c, @"DELETE FROM invitations WHERE hash = $1 AND expires > now()"
+                               @" RETURNING label", @[ invitationHash(code) ]) firstObject][@"label"];
+
+    if (label == nil)
       refuse(@"code", 403);
     NSDictionary *person = checked(VS_PERSON, @{ @1: all });
     NSData *signing = nil;
@@ -297,7 +312,8 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
     checked(VS_JOIN, @{ @1: serverID(c), @2: person[@1], @3: device, @4: code,
                         @5: signature, @6: signing });
     /* Someone the server knows but had lost touch with may join again. */
-    run(c, @"INSERT INTO users (id) VALUES ($1) ON CONFLICT DO NOTHING", @[ person[@1] ]);
+    run(c, @"INSERT INTO users (id, label) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE"
+           @" SET label = CASE WHEN $2 = '' THEN users.label ELSE $2 END", @[ person[@1], label ]);
     NSArray *had = statementsOf(c, person[@1]);
 
     if ([had count] > [all count]
@@ -356,6 +372,7 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
           refuse(done[@2], 409);
       }
     note(c, @"devices", caller.user, caller.device);
+    announce(c, VSHex(caller.user));
     return @YES;
   } refusal: no] boolValue];
 }
@@ -582,7 +599,11 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
           @[ vault, [places lastObject][0], [places lastObject][1] ]);
       run(c, @"DELETE FROM memberships WHERE vault = $1", @[ vault ]);
       for (NSData *user in done[@3])
-        run(c, @"INSERT INTO memberships (vault, user_id) VALUES ($1, $2)", @[ vault, user ]);
+        {
+          run(c, @"INSERT INTO memberships (vault, user_id) VALUES ($1, $2)", @[ vault, user ]);
+          announce(c, [NSString stringWithFormat: @"%@ %@ %@", VSHex(user), VSHex(vault),
+                                [places lastObject][0]]);
+        }
     }
   else if (new)
     {

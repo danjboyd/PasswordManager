@@ -67,8 +67,22 @@ impl Proxy {
                         let Some(m) = message(&mut server) else {
                             return;
                         };
+                        let stays = m.windows(17).any(|w| w == b"text/event-stream");
                         if client.write_all(&m).and_then(|()| client.flush()).is_err() {
                             return;
+                        }
+                        let mut some = [0; 4096];
+                        if !stays {
+                            continue;
+                        }
+                        loop {
+                            let n = server.read(&mut some).unwrap_or(0);
+                            if n == 0
+                                || client.write_all(&some[..n]).is_err()
+                                || client.flush().is_err()
+                            {
+                                return;
+                            }
                         }
                     }
                 });

@@ -96,14 +96,36 @@ impl Server {
     fn database(&self) -> String {
         format!("host={} user=vault dbname=postgres", self.dir.display())
     }
-    fn invite(&self) -> String {
-        let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/build/vaultserver");
-        let o = Command::new(bin)
-            .arg("invite")
+    /// Run one of the administrator's commands: whether it worked, and what it said.
+    fn admin(&self, args: &[&str]) -> (bool, String) {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server");
+        let o = Command::new(root.join("build/vaultserver"))
+            .args(args)
             .env("ARLEN_DATABASE_URL", self.database())
+            .env("ARLEN_APP_ROOT", root)
+            .env("VAULTSERVER_BACKUPS", self.dir.join("backups"))
+            .stdin(Stdio::null())
             .output()
             .unwrap();
-        let link = String::from_utf8(o.stdout).unwrap();
+        let mut said = String::from_utf8(o.stdout).unwrap();
+        said.push_str(&String::from_utf8_lossy(&o.stderr));
+        (o.status.success(), said)
+    }
+    fn must(&self, args: &[&str]) -> String {
+        let (ok, said) = self.admin(args);
+        assert!(ok, "{args:?}: {said}");
+        said
+    }
+    fn backups(&self) -> Vec<PathBuf> {
+        let mut all: Vec<_> = std::fs::read_dir(self.dir.join("backups"))
+            .unwrap()
+            .map(|f| f.unwrap().path())
+            .collect();
+        all.sort();
+        all
+    }
+    fn invite(&self) -> String {
+        let link = self.must(&["invite"]);
         let link = vault_sync::Invitation::read(&link).unwrap();
         assert_eq!(
             (&link.address, &link.pin),
@@ -470,4 +492,256 @@ fn computers_that_write_at_the_same_moment_all_end_identical() {
         assert_eq!(picture(s), first);
         assert!(s.check().unwrap().problems.is_empty());
     }
+}
+
+#[test]
+fn a_change_is_announced_at_once() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let mut a = server.first(&dir.path().join("a"));
+    let mail = add(&mut a, "Mail");
+    a.sync(&mut w).unwrap();
+    let mut b = server.pair(&mut a, &dir.path().join("b"));
+    b.sync(&mut w).unwrap();
+    assert!(matches!(w.notices(&[7; 32]), Err(Error::Refused(c)) if c == "auth"));
+
+    let token = b.token_for(&mut w).unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    let listener = server.line();
+    let thread = std::thread::spawn(move || {
+        let mut n = listener.notices(&token).unwrap();
+        tell.send(true).unwrap();
+        while let Ok(changed) = n.wait() {
+            if changed {
+                tell.send(true).unwrap();
+            }
+        }
+        tell.send(false).unwrap();
+    });
+    let wait = |most: u64| told.recv_timeout(std::time::Duration::from_secs(most));
+    assert!(wait(10).unwrap());
+    for i in 0..5 {
+        set(&mut a, mail, &format!("Change {i}"));
+        let start = std::time::Instant::now();
+        a.sync(&mut w).unwrap();
+        assert!(wait(2).unwrap());
+        b.sync(&mut w).unwrap();
+        assert_eq!(picture(&a), picture(&b));
+        eprintln!("seen by the other computer after {:?}", start.elapsed());
+    }
+
+    // Someone else's change isn't announced.
+    let p = &server.proxy;
+    let mut c = Session::create(&dir.path().join("c"), PASS, "C", COST).unwrap();
+    c.join(&mut w, &p.address, &p.pin, &server.invite())
+        .unwrap();
+    add(&mut c, "Private");
+    c.sync(&mut w).unwrap();
+    assert!(wait(2).is_err());
+
+    // PostgreSQL drops the listening connection: it comes back, and says so.
+    server.sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query LIKE 'LISTEN%'");
+    assert!(wait(10).unwrap());
+
+    // A removed computer hears of its own removal, and then nothing.
+    let id = b.device_id().unwrap();
+    a.remove_devices(&[id], Some(&mut w)).unwrap();
+    while wait(25).unwrap() {}
+    thread.join().unwrap();
+}
+
+#[test]
+fn the_administrators_commands() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let link = server.must(&["invite", "Sam", "Example"]);
+    let link = vault_sync::Invitation::read(&link).unwrap();
+    let mut a = Session::create(&dir.path().join("a"), PASS, "Computer A", COST).unwrap();
+    a.join(&mut w, &link.address, &link.pin, &link.code)
+        .unwrap();
+    let mail = add(&mut a, "Mail");
+    a.sync(&mut w).unwrap();
+    let mut b = server.pair(&mut a, &dir.path().join("b"));
+    b.sync(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+    let users = server.must(&["users"]);
+    assert!(
+        users.contains("Sam Example") && users.contains("2 devices"),
+        "{users}"
+    );
+    assert_eq!(server.must(&["devices", "Sam Example"]).lines().count(), 3);
+
+    // Someone disabled can't sync, and can again once enabled.
+    server.must(&["disable", "Sam Example"]);
+    assert!(matches!(a.sync(&mut w), Err(Error::Refused(c)) if c == "auth"));
+    assert!(server.must(&["users"]).contains("(disabled)"));
+    server.must(&["enable", &users[..8]]);
+    a.sync(&mut w).unwrap();
+    for wrong in [
+        &["disable"][..],
+        &["disable", "Nobody"],
+        &["policy", "nonsense", "3"],
+        &["policy", "invitation-days", "0"],
+        &["policy", "replaced-days", "5"],
+        &["policy", "backup-days", "3x"],
+        &["restore"],
+        &["restore", "/nowhere"],
+        &["nonsense"],
+    ] {
+        let (ok, said) = server.admin(wrong);
+        assert!(
+            !ok && said.starts_with("vaultserver: "),
+            "{wrong:?}: {said}"
+        );
+    }
+    server.must(&["policy", "invitation-days", "2"]);
+    assert!(server.must(&["policy"]).contains("invitation-days      2"));
+    server.must(&["invite"]);
+    assert_eq!(
+        server
+            .sql("SELECT count(*) FROM invitations WHERE expires < now() + interval '49 hours'")
+            .trim(),
+        "1"
+    );
+
+    // A backup holds nothing readable, and only its owner may open the file.
+    server.must(&["backup"]);
+    let file = server.backups().pop().unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let file = file.to_str().unwrap();
+
+    // Changes on both computers after it, then someone else is shut out.
+    set(&mut a, mail, "After the backup");
+    a.sync(&mut w).unwrap();
+    let extra = add(&mut b, "Also after");
+    b.sync(&mut w).unwrap();
+    let p = &server.proxy;
+    let link = server.must(&["invite", "Other"]);
+    let link = vault_sync::Invitation::read(&link).unwrap();
+    let mut c = Session::create(&dir.path().join("c"), PASS, "C", COST).unwrap();
+    c.join(&mut w, &p.address, &p.pin, &link.code).unwrap();
+    let made = server.must(&["backup"]);
+    let named = |said: &str| said[6..said.rfind(", ").unwrap()].to_owned();
+    let both = named(&made);
+    assert_ne!(both, file, "a backup never replaces another");
+    let unused = server.invite();
+
+    // Nothing happens without a yes, or with a file that isn't whole.
+    let state = "SELECT restores || ' ' || (SELECT count(*) FROM items) FROM server";
+    let before = server.sql(state);
+    assert!(!server.admin(&["restore", file]).0);
+    let bytes = std::fs::read(file).unwrap();
+    let bad = server.dir.join("bad");
+    for cut in [0, 100, bytes.len() / 2, bytes.len() - 40] {
+        std::fs::write(&bad, &bytes[..cut]).unwrap();
+        let (ok, said) = server.admin(&["restore", bad.to_str().unwrap(), "--yes"]);
+        assert!(!ok && said.contains("nothing was changed"), "{cut}: {said}");
+        assert_eq!(server.sql(state), before);
+    }
+
+    // Put back while the server runs and devices are connected.
+    let token = a.token_for(&mut w).unwrap();
+    let mut notices = server.line().notices(&token).unwrap();
+    server.must(&["restore", file, "--yes"]);
+    assert!(notices.wait().unwrap(), "devices hear of it");
+    assert!(server.sql(state).starts_with("1 "));
+    let e = a.sync(&mut w).unwrap_err();
+    assert!(matches!(e, Error::Restored(1)), "{e:?} {}", server.log());
+    a.sync_restored(&mut w).unwrap();
+    b.sync(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+    assert_eq!(picture(&a), picture(&b));
+    assert!(a.entry(extra).is_ok());
+
+    // The other backup is from a past that devices have left behind.
+    let before = server.sql(state);
+    let (ok, said) = server.admin(&["restore", &both, "--yes"]);
+    assert!(!ok && said.contains("before an earlier restore"), "{said}");
+    assert_eq!(server.sql(state), before);
+
+    // Whoever was shut out since a backup stays out, and old invitations are dead.
+    let latest = named(&server.must(&["backup"]));
+    set(&mut a, mail, "After the second backup");
+    a.sync(&mut w).unwrap();
+    server.must(&["disable", "Sam Example"]);
+    server.must(&["restore", &latest, "--yes"]);
+    assert!(server.sql(state).starts_with("2 "));
+    let users = server.must(&["users"]);
+    assert!(users.contains("Sam Example  (disabled)"), "{users}");
+    let mut d = Session::create(&dir.path().join("d"), PASS, "D", COST).unwrap();
+    let e = d.join(&mut w, &p.address, &p.pin, &unused);
+    assert!(matches!(e, Err(Error::Refused(c)) if c == "code"));
+    server.must(&["enable", "Sam Example"]);
+    a.sync_restored(&mut w).unwrap();
+    b.sync(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+    assert_eq!(picture(&a), picture(&b));
+
+    // Another server's backup is refused.
+    let other = Server::start().unwrap();
+    other.must(&["backup"]);
+    let theirs = other.backups().pop().unwrap();
+    let (ok, said) = server.admin(&["restore", theirs.to_str().unwrap(), "--yes"]);
+    assert!(!ok && said.contains("nothing was changed"), "{said}");
+
+    // Every night: old backups and the contents of old replaced changes go.
+    let old = server
+        .dir
+        .join("backups/nightly-20200101-000000.vaultbackup");
+    let kept = server.dir.join("backups/mine-20200101-000000.vaultbackup");
+    for f in [&old, &kept] {
+        let f = std::fs::File::create(f).unwrap();
+        f.set_modified(std::time::UNIX_EPOCH).unwrap();
+    }
+    server.sql("UPDATE items SET replaced = now() - interval '91 days' WHERE replaced IS NOT NULL");
+    let said = server.must(&["nightly"]);
+    assert!(!said.contains("of 0 replaced"), "{said}");
+    assert!(!old.exists() && kept.exists());
+    let mut e = server.pair(&mut a, &dir.path().join("e"));
+    e.sync(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+    assert_eq!(picture(&e), picture(&a));
+
+    // The doctor finds what's wrong, and nothing when nothing is.
+    let said = server.must(&["doctor"]);
+    assert!(said.contains("No faults found"), "{said}");
+    server.sql("UPDATE vaults SET number = number + 1");
+    server.sql("UPDATE server SET pin = '\\x00'");
+    server.sql("DELETE FROM events WHERE what = 'backup'");
+    let (ok, said) = server.admin(&["doctor"]);
+    assert!(!ok && said.matches("FAULT").count() == 3, "{said}");
+}
+
+#[test]
+fn an_older_database_is_upgraded() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let mut a = server.first(&dir.path().join("a"));
+    add(&mut a, "Mail");
+    a.sync(&mut w).unwrap();
+    // As the first version left it.
+    server.sql(
+        "ALTER TABLE users DROP COLUMN label; ALTER TABLE invitations DROP COLUMN label; \
+         DROP TABLE policy; DROP INDEX items_replaced; DROP INDEX events_what; \
+         DELETE FROM arlen_schema_migrations WHERE version LIKE '2026122401%'",
+    );
+    assert!(server.admin(&["doctor"]).1.contains("vaultserver upgrade"));
+    assert!(server.must(&["upgrade"]).contains("before-upgrade"));
+    assert!(server.must(&["upgrade"]).contains("up to date"));
+    add(&mut a, "Bank");
+    a.sync(&mut w).unwrap();
+    assert!(server.must(&["users"]).contains("1 devices"));
 }

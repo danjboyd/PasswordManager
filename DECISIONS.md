@@ -193,5 +193,15 @@ each author's own. Nothing is built, and nothing needs it before M3.
   device's name. That happens to edits made before the recovery code was used.
 - **Removing a device seals the other names again** (FORMAT.md section 6, key 11).
   Until Dec 24 they were left under the old user key and showed as blank.
-- **Not built yet:** instant notices, the administrator's other commands, and
-  installing. Until notices exist, syncing happens when asked.
+- **Notices** come from PostgreSQL's own `NOTIFY` inside the transaction, so they go out
+  only after the commit and reach every worker. They aren't stored.
+- **An administrator can name people** when inviting them, or there would be no telling
+  whom to disable. Only the administrator sees that name.
+- **Restoring** happens in one database transaction, after a backup of what's there.
+  It keeps the server's address and whoever is disabled, and cancels invitations. It
+  refuses another server's backup, and one from before an earlier restore: devices
+  never accept a second version of a past they've seen.
+- **`vaultserver nightly`** makes the backup, then clears old backups and the contents
+  of changes replaced over 90 days ago. The spec allows no less than 90.
+- **Not built yet:** installing, which includes making the certificate, the invitation
+  as a QR code, and running `nightly` each night. The apps don't listen for notices yet.

@@ -52,6 +52,8 @@ make -C server ARLEN=/path/to/Arlen
 VAULT_SERVER_TEST=$PWD/server/test-server.sh cargo test -p vault-sync -p vault
 ```
 
+`server/build/vaultserver help` lists the administrator's commands.
+
 ## License
 
 ISC. See [LICENSE](LICENSE). The parts it's built with keep their own licenses:

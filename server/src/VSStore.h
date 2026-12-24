@@ -56,6 +56,7 @@
 - (BOOL) setUpWithName: (NSString *)name address: (NSString *)address pin: (NSData *)pin
                  error: (NSError **)error;
 /// Returns the invitation to give to someone. It works once.
-- (NSString *) inviteForDays: (NSInteger)days error: (NSError **)error;
+/// `label` is what the administrator calls them.
+- (NSString *) invite: (NSString *)label days: (NSInteger)days error: (NSError **)error;
 
 @end

@@ -18,6 +18,7 @@ static const Route routes[] = {
   { "GET", "/v1/vaults", "vaults", 0 },
   { "GET", "/v1/vaults/:id/log", "vaultLog", 0 },
   { "POST", "/v1/vaults/:id/log", "addVaultLog", 24 << 20 },
+  { "GET", "/v1/notices", "notices", 0 },
   { "POST", "/v1/pairings/:id", "offer", 16384 },
   { "GET", "/v1/pairings/:id", "pairing", 0 },
   { "PUT", "/v1/pairings/:id", "answer", 16384 },
@@ -254,6 +255,22 @@ static const Route routes[] = {
 
   _no = no;
   return [self reply: done];
+}
+
+/// Stays open, and says when something has changed.
+- (id) notices: (ALNContext *)ctx
+{
+  VSCaller *who = [self caller];
+
+  if (who == nil)
+    return [self reply: nil];
+  NSString *user = VSHex(who.user);
+
+  ctx.stash[ALNContextAuthSubjectStashKey]
+    = [NSString stringWithFormat: @"%@ %@", user, VSHex(who.device)];
+  if (![self renderSSEStream: user afterSequence: @0 limit: 1 replayWindow: 1 error: NULL])
+    return [self refuse: @"unavailable" status: 503];
+  return nil;
 }
 
 - (id) offer: (ALNContext *)ctx
