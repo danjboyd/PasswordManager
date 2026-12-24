@@ -62,6 +62,7 @@ iPhone app in Apple's simulator.
 
 ```sh
 make -C mac              # mac/build/Vault.app, signed for this Mac only
+make -C mac SIGN="Apple Development: …"   # the same with Touch ID and password filling
 make -C mac pictures     # drives it and keeps pictures of its screens
 xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination 'name=iPhone 17'
 ```

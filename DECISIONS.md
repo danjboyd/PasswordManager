@@ -434,14 +434,19 @@ GitHub's ARM machine found it: every request to the server kept its whole conten
 ## Filling passwords on Apple devices (Dec 24, 2026)
 
 - **The hardware holds a random key, not the passphrase or the local key.** It opens only this device's file. Making a new one, forgetting it and recovering the vault each make the old one useless for today's file. As with the PIN, an old copy of the file still opens as it did.
-- **The extension only reads,** in a connection that SQLite itself opens read-only. On an iPhone the app no longer keeps the file locked while it's open: iOS stops an app that does so in the background, and the extension couldn't read. On other systems it still does.
+- **The extension only reads,** in a connection that SQLite itself opens read-only. On an iPhone the app no longer keeps the file locked while it's open: iOS stops an app that does so in the background, and the extension couldn't read. On a Mac it doesn't either, but it holds a lock on a second, empty file, so that no other program opens the vault to write. On Linux and Windows it still keeps the file to itself.
 - If the app was stopped in the middle of a write, the extension can't put that right, and asks the person to open Vault once.
 - **5,000 entries open in 0.16 seconds and take about 55 MB,** measured on Linux. Apple doesn't publish an extension's limit; developers report about 120 MB. Still to measure on an iPhone.
 - **A login is offered on a page with the same host or the same registered domain,** by the public suffix list (the crate `psl`, exempted in `cargo vet` like the others). So `bank.com` is offered on `www.bank.com`, never on `bank.com.evil.net`, and one `github.io` site's login never on another's. An unknown ending needs the same host. Everything else is under search, where the person chooses.
+- **Turning on a face or a finger asks for the passphrase,** as setting a PIN does. Someone at an unlocked device could otherwise add their own way in.
+- **After a face or a finger is added or removed, the system drops the key.** The next unlock with the passphrase makes a new one, without asking again.
+- **The iPhone's own passcode isn't a way in,** though the spec allows it after a restart. The passphrase is. A passcode is often seen over a shoulder.
+- **Suggestions are on as soon as Face ID or Touch ID is,** and one line in Settings says what Apple's list then holds: sites and sign-in names. They stay while the vault is locked, or they would be of no use.
+- **The Mac's Touch ID and filling need a build signed by a registered Apple developer.** macOS ends a program that claims them without one. Our own test builds leave them out, so GitHub tests everything but Touch ID's question and the system's part. `make -C mac SIGN="…"` puts them in.
 
-## The Windows app so far
+## The Windows app so far (Dec 24, 2026)
 
-Tried on GitHub's Windows machines on December 24, 2026. The command, VaultKit
+Tried on GitHub's Windows machines. The command, VaultKit
 and the app build and run there, and a locked Windows session locks the vault.
 
 - **The theme is GNUstep's plain one.** Cromatica draws its window frames
