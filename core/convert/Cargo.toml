@@ -1,0 +1,24 @@
+[package]
+name = "vault-convert"
+description = "KeePass and CSV files, in and out."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vault-crypto.workspace = true
+vault-model.workspace = true
+vault-store.workspace = true
+zeroize.workspace = true
+chrono = { version = "0.4", default-features = false }
+csv = "1"
+keepass = { version = "0.18.9", features = ["save_kdbx4"] }
+
+[dev-dependencies]
+tempfile = "3"

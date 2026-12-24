@@ -9,7 +9,7 @@ use std::path::Path;
 use vault_crypto::keys::{DeviceKeys, KemSecret};
 use vault_crypto::passphrase::{Cost, RECOVERY_LEN, from_code, stretch, to_code};
 use vault_crypto::{Key32, rng};
-use vault_model::entry::{Change, Dot, Editor};
+use vault_model::entry::{Change, Dot, Editor, imported};
 use vault_model::merge::{Merged, merge, merge_summaries};
 use vault_model::{
     Blob, DeviceId, Entry, EntryId, RevisionId, Summary, UserId, Value, VaultId, field,
@@ -73,6 +73,22 @@ pub struct Listed<'a> {
     /// What the list shows and searches.
     pub summary: &'a Summary,
 }
+
+/// An entry to import.
+#[derive(Debug, Clone)]
+pub struct Draft {
+    /// Its ID, which must be the same each time the same thing is imported.
+    pub id: EntryId,
+    /// Its fields: number, when set, and value.
+    pub fields: Vec<(u64, u64, Value)>,
+    /// Earlier passwords and when they were set, oldest first.
+    pub earlier: Vec<(u64, Value)>,
+    /// When it last changed.
+    pub changed: u64,
+}
+
+/// An entry's ID, the revisions this one replaces, and its new contents.
+type Written = (EntryId, Vec<RevisionId>, Entry);
 
 /// A change that can be undone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -617,6 +633,36 @@ impl Session {
         self.write(vault, EntryId(rng::array()), Vec::new(), &entry)
     }
 
+    /// Add many entries at once: all of them or none. Entries whose IDs this
+    /// vault has ever held are left alone, so importing twice adds nothing.
+    /// Returns the ones added.
+    ///
+    /// # Errors
+    /// As [`Session::add`].
+    pub fn import(&mut self, vault: VaultId, drafts: Vec<Draft>) -> Result<Vec<EntryId>> {
+        let mut changes: Vec<Written> = Vec::new();
+        let mut ids = BTreeSet::new();
+        for d in drafts {
+            if self.entries.contains_key(&d.id)
+                || self.unreadable.contains(&d.id)
+                || !ids.insert(d.id)
+            {
+                continue;
+            }
+            let mut editor = imported(self.change()?, d.earlier)?;
+            for (f, time, value) in d.fields {
+                editor.at(time);
+                editor.set(f, value);
+            }
+            editor.at(d.changed);
+            if let Some(entry) = editor.save()? {
+                changes.push((d.id, Vec::new(), entry));
+            }
+        }
+        let added = self.write_all(vault, changes)?;
+        Ok(added.into_iter().map(|u| u.entry).collect())
+    }
+
     /// Change an entry. Nothing is written if nothing changed.
     ///
     /// # Errors
@@ -728,61 +774,72 @@ impl Session {
         parents: Vec<RevisionId>,
         entry: &Entry,
     ) -> Result<Undo> {
+        self.write_all(vault, vec![(id, parents, entry.clone())])?
+            .pop()
+            .ok_or(Error::NotFound)
+    }
+
+    /// Seal, sign and store changes, all together or not at all.
+    fn write_all(&mut self, vault: VaultId, changes: Vec<Written>) -> Result<Vec<Undo>> {
         let (device, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
         let state = self.vaults.get(&vault).ok_or(Error::NotFound)?;
         let key = state
             .keys
             .get(state.log.key_number)
             .ok_or(Error::Damaged(Fault::KeyNumber))?;
-        let (count, previous) = state
-            .log
-            .chains
-            .get(device)
-            .copied()
-            .unwrap_or((0, vault_verify::NO_HASH));
-        let header = Header {
-            vault,
-            entry: id,
-            revision: RevisionId(rng::array()),
-            parents,
-            key_number: state.log.key_number,
-            author: *device,
-            count: count.saturating_add(1),
-            previous,
-            seen_number: state.log.number,
-            seen_hash: state.log.hash,
-            summary: (vault_verify::NO_HASH, 0),
-            secrets: (vault_verify::NO_HASH, 0),
-        };
-        let item = seal::seal_revision(header, entry, key, &keys.sign)?;
-        // Check our own work exactly as another device would.
         let mut log = state.log.clone();
-        log.apply(&item, &self.people, Judge::New, false)?;
-        let Item::Revision { header, .. } = &item else {
-            return Err(Fault::Malformed.into());
-        };
-        let header = Header::decode(header)?;
-        let revision = header.revision;
-
+        let mut done = Vec::new();
         let tx = self.db.begin()?;
-        tx.add_item(vault, &item, None)?;
-        if entry.summary.purged.is_some() {
-            tx.drop_contents(Some(id), u64::from(u32::MAX))?;
+        for (id, parents, entry) in changes {
+            let (count, previous) = log
+                .chains
+                .get(device)
+                .copied()
+                .unwrap_or((0, vault_verify::NO_HASH));
+            let header = Header {
+                vault,
+                entry: id,
+                revision: RevisionId(rng::array()),
+                parents,
+                key_number: log.key_number,
+                author: *device,
+                count: count.saturating_add(1),
+                previous,
+                seen_number: log.number,
+                seen_hash: log.hash,
+                summary: (vault_verify::NO_HASH, 0),
+                secrets: (vault_verify::NO_HASH, 0),
+            };
+            let item = seal::seal_revision(header, &entry, key, &keys.sign)?;
+            // Check our own work exactly as another device would.
+            log.apply(&item, &self.people, Judge::New, false)?;
+            let Item::Revision { header, .. } = &item else {
+                return Err(Fault::Malformed.into());
+            };
+            let header = Header::decode(header)?;
+            tx.add_item(vault, &item, None)?;
+            if entry.summary.purged.is_some() {
+                tx.drop_contents(Some(id), u64::from(u32::MAX))?;
+            }
+            done.push((header, entry.summary));
         }
         tx.commit()?;
-
         if let Some(state) = self.vaults.get_mut(&vault) {
             state.log = log;
         }
-        let head = Head {
-            header,
-            summary: entry.summary.clone(),
-        };
-        self.entries.insert(id, EntryState::new(vault, vec![head]));
-        Ok(Undo {
-            entry: id,
-            revision,
-        })
+        Ok(done
+            .into_iter()
+            .map(|(header, summary)| {
+                let undo = Undo {
+                    entry: header.entry,
+                    revision: header.revision,
+                };
+                let head = Head { header, summary };
+                self.entries
+                    .insert(undo.entry, EntryState::new(vault, vec![head]));
+                undo
+            })
+            .collect())
     }
 
     /// Delete forever what has been in Recently deleted for 30 days, and drop

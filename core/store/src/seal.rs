@@ -34,6 +34,12 @@ pub fn secret_blob(bytes: &[u8]) -> Result<Blob> {
     Ok(Blob::new(Arc::new(Locked(locked_copy(bytes)?))))
 }
 
+/// Hand over locked memory without copying it.
+#[must_use]
+pub fn locked_blob(buf: LockedBuf) -> Blob {
+    Blob::new(Arc::new(Locked(buf)))
+}
+
 /// Secret text as a field value, in locked memory. Empty text is null.
 ///
 /// # Errors

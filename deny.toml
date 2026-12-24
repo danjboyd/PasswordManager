@@ -5,11 +5,20 @@ all-features = true
 [advisories]
 yanked = "deny"
 unmaintained = "all"
-ignore = []
+ignore = [
+  # chrono is no longer maintained, but no flaw is known. The keepass crate has
+  # it in its interface, so it goes when keepass drops it.
+  { id = "RUSTSEC-2026-0543", reason = "only through keepass, for dates in KeePass files" },
+]
 
 [licenses]
 allow = ["ISC", "MIT", "MIT-0", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "Unicode-3.0", "Zlib"]
 confidence-threshold = 0.9
+# As permissive as ISC. Only in Windows builds, through arboard.
+exceptions = [
+  { crate = "clipboard-win", allow = ["BSL-1.0"] },
+  { crate = "error-code", allow = ["BSL-1.0"] },
+]
 
 [bans]
 multiple-versions = "warn"

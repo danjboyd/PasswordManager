@@ -1,1 +1,655 @@
-fn main() {}
+//! `vault`, the command-line tool. It does what the apps do.
+
+mod ask;
+mod clip;
+
+use lexopt::prelude::*;
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use vault_convert::{csv, keepass};
+use vault_crypto::passphrase::Cost;
+use vault_model::entry::Editor;
+use vault_model::{EntryId, Kind, Summary, Value, field};
+use vault_store::copy::CopyKey;
+use vault_store::session::read_recovery_code;
+use vault_store::{Locked, Session, generate};
+use zeroize::Zeroizing;
+
+type Failure = Box<dyn std::error::Error>;
+type Outcome = Result<(), Failure>;
+
+const HELP: &str = "\
+vault: a password manager that keeps everything in one encrypted file.
+
+  vault start [--from COPY]    Start a vault, or bring one back from a saved copy
+  vault list [WORDS]           List entries. --deleted lists deleted ones
+  vault get NAME [FIELD]       Copy a password for 30 seconds. --show prints it
+  vault add NAME               Add an entry, with a password made for you
+  vault edit NAME              Change an entry
+  vault rm NAME                Delete an entry. It can be brought back for 30 days
+  vault undelete NAME          Bring a deleted entry back
+  vault import FILE            Bring in a KeePass or CSV file
+  vault export FILE            Write a .kdbx, .csv or .vaultcopy file
+  vault check                  Verify every signature and hash
+  vault open COPY [COMMAND]    Read a saved copy: list, get, export or check
+  vault recovery-code          Make a recovery code and show it once
+  vault passphrase             Change the passphrase
+  vault generate               Print a new password
+
+For add and edit:
+  --username TEXT   --site TEXT (repeat for more)   --category TEXT
+  --kind login|wifi|card|note   --network TEXT   --title TEXT (edit)
+  --password        Ask for a password instead of making one
+  --generate        Make a new password (edit)
+  --notes           Ask for notes
+  --set FIELD       Ask for: code, security, card-name, card-number,
+                    card-expiry, card-code or text
+
+Fields for get: password (usual), code-address, username, notes, text,
+  security, card-name, card-number, card-expiry, card-code, earlier.
+
+For import: --key-file FILE for KeePass files that need one.
+For open: --recovery to use the recovery code instead of the passphrase.
+
+--file PATH chooses the vault file, and so does VAULT_FILE.
+Secrets are always asked for. When input isn't a terminal, they're read from
+it, one per line.
+";
+
+/// Names for the fields people can ask for.
+const FIELDS: [(&str, u64, &str); 10] = [
+    ("password", field::PASSWORD, "Password"),
+    (
+        "code",
+        field::ONE_TIME_CODE,
+        "One-time code address (otpauth://…)",
+    ),
+    (
+        "code-address",
+        field::ONE_TIME_CODE,
+        "One-time code address",
+    ),
+    ("notes", field::NOTES, "Notes"),
+    ("text", field::TEXT, "Text"),
+    ("security", field::WIFI_SECURITY, "Security"),
+    ("card-name", field::CARD_NAME, "Name on card"),
+    ("card-number", field::CARD_NUMBER, "Card number"),
+    ("card-expiry", field::CARD_EXPIRY, "Expiry"),
+    ("card-code", field::CARD_CODE, "Security code"),
+];
+
+#[derive(Default)]
+struct Args {
+    file: Option<PathBuf>,
+    words: Vec<String>,
+    from: Option<PathBuf>,
+    key_file: Option<PathBuf>,
+    title: Option<String>,
+    username: Option<String>,
+    category: Option<String>,
+    network: Option<String>,
+    sites: Vec<String>,
+    kind: Option<Kind>,
+    ask: Vec<u64>,
+    show: bool,
+    deleted: bool,
+    recovery: bool,
+    generate: bool,
+    help: bool,
+}
+
+fn args() -> Result<Args, Failure> {
+    let mut a = Args::default();
+    let mut p = lexopt::Parser::from_env();
+    while let Some(arg) = p.next()? {
+        match arg {
+            Value(v) => a.words.push(v.string()?),
+            Short('h') | Long("help") => a.help = true,
+            Long("file") => a.file = Some(p.value()?.into()),
+            Long("from") => a.from = Some(p.value()?.into()),
+            Long("key-file") => a.key_file = Some(p.value()?.into()),
+            Long("title") => a.title = Some(p.value()?.string()?),
+            Long("username") => a.username = Some(p.value()?.string()?),
+            Long("category") => a.category = Some(p.value()?.string()?),
+            Long("network") => a.network = Some(p.value()?.string()?),
+            Long("site") => a.sites.push(p.value()?.string()?),
+            Long("kind") => a.kind = Some(kind(&p.value()?.string()?)?),
+            Long("password") => a.ask.push(field::PASSWORD),
+            Long("notes") => a.ask.push(field::NOTES),
+            Long("set") => a.ask.push(named_field(&p.value()?.string()?)?),
+            Long("show") => a.show = true,
+            Long("deleted") => a.deleted = true,
+            Long("recovery") => a.recovery = true,
+            Long("generate") => a.generate = true,
+            _ => return Err(arg.unexpected().into()),
+        }
+    }
+    Ok(a)
+}
+
+fn kind(name: &str) -> Result<Kind, Failure> {
+    Ok(match name {
+        "login" => Kind::Login,
+        "wifi" | "wi-fi" => Kind::Wifi,
+        "card" => Kind::Card,
+        "note" => Kind::Note,
+        _ => return Err("the kinds are login, wifi, card and note".into()),
+    })
+}
+
+fn named_field(name: &str) -> Result<u64, Failure> {
+    FIELDS
+        .iter()
+        .find(|(n, ..)| *n == name)
+        .map(|(_, f, _)| *f)
+        .ok_or_else(|| format!("there is no field called {name}").into())
+}
+
+fn vault_file(a: &Args) -> Result<PathBuf, Failure> {
+    if let Some(f) = a
+        .file
+        .clone()
+        .or_else(|| std::env::var_os("VAULT_FILE").map(Into::into))
+    {
+        return Ok(f);
+    }
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute());
+    let data = data.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")));
+    Ok(data
+        .ok_or("no home folder; use --file")?
+        .join("Vault")
+        .join("Vault.db"))
+}
+
+fn unlock(a: &Args) -> Result<Session, Failure> {
+    let path = vault_file(a)?;
+    let locked = Locked::open(&path).map_err(|e| match e {
+        vault_store::Error::NotFound => format!(
+            "there is no vault at {}. Make one with: vault start",
+            path.display()
+        )
+        .into(),
+        e => Failure::from(e),
+    })?;
+    let mut session = locked
+        .unlock(ask::secret("Passphrase")?.as_slice())
+        .map_err(|(_, e)| e)?;
+    session.tidy()?;
+    Ok(session)
+}
+
+/// Find one entry by its title, or by part of its title, site or username.
+fn find(rows: &[vault_store::Listed<'_>], name: &str) -> Result<EntryId, Failure> {
+    let want = name.to_lowercase();
+    let exact: Vec<_> = rows
+        .iter()
+        .filter(|l| l.summary.text(field::TITLE).to_lowercase() == want)
+        .collect();
+    let found = if exact.is_empty() {
+        rows.iter().filter(|l| matches(l.summary, &want)).collect()
+    } else {
+        exact
+    };
+    match found[..] {
+        [] => Err(format!("nothing matches “{name}”").into()),
+        [one] => Ok(one.id),
+        _ => {
+            let mut all = format!("more than one entry matches “{name}”. Use its number:");
+            for l in found {
+                all.push_str(&format!("\n  {}  {}", short(l.id), line(l.summary)));
+            }
+            Err(all.into())
+        }
+    }
+}
+
+/// Enough of an entry's ID to tell it apart.
+fn short(id: EntryId) -> String {
+    let mut s = String::from("+");
+    for b in id.0.iter().take(4) {
+        s.push_str(&format!("{b:02x}"));
+    }
+    s
+}
+
+fn pick(rows: &[vault_store::Listed<'_>], words: &[String]) -> Result<EntryId, Failure> {
+    let name = words.first().ok_or("which entry? Give its name")?;
+    if let Some(l) = rows.iter().find(|l| short(l.id) == *name) {
+        return Ok(l.id);
+    }
+    find(rows, name)
+}
+
+fn matches(s: &Summary, want: &str) -> bool {
+    [
+        field::TITLE,
+        field::USERNAME,
+        field::CATEGORY,
+        field::NETWORK,
+    ]
+    .into_iter()
+    .map(|f| s.text(f))
+    .chain(s.sites())
+    .any(|t| t.to_lowercase().contains(want))
+}
+
+fn line(s: &Summary) -> String {
+    let mut parts = vec![s.text(field::TITLE)];
+    let sites = s.sites();
+    parts.extend([
+        s.text(field::USERNAME),
+        s.text(field::NETWORK),
+        sites.first().copied().unwrap_or_default(),
+        s.text(field::CATEGORY),
+    ]);
+    parts.retain(|p| !p.is_empty());
+    // Other people's text must not reach the terminal as commands to it.
+    parts
+        .join("  ·  ")
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+fn list(s: &Session, a: &Args, words: &[String]) -> Outcome {
+    let rows = if a.deleted { s.deleted() } else { s.list() };
+    let want: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    let mut out = io::stdout().lock();
+    for l in rows {
+        if want.iter().all(|w| matches(l.summary, w)) {
+            let choice = if s.needs_choice(l.id)? {
+                "  (choose a value)"
+            } else {
+                ""
+            };
+            writeln!(out, "{}  {}{choice}", short(l.id), line(l.summary))?;
+        }
+    }
+    if !s.unreadable().is_empty() {
+        eprintln!(
+            "{} entries need a newer version of Vault.",
+            s.unreadable().len()
+        );
+    }
+    Ok(())
+}
+
+fn get(s: &Session, a: &Args, words: &[String]) -> Outcome {
+    let id = pick(&s.list(), words)?;
+    let entry = s.entry(id)?;
+    let what = words.get(1).map_or(
+        match entry.summary.kind() {
+            Kind::Note => "text",
+            Kind::Card => "card-number",
+            _ => "password",
+        },
+        String::as_str,
+    );
+    if what == "username" {
+        println!("{}", entry.summary.text(field::USERNAME));
+        return Ok(());
+    }
+    if what == "earlier" {
+        if !a.show {
+            return Err("earlier passwords are only printed: add --show".into());
+        }
+        let mut out = io::stdout().lock();
+        for old in entry.secrets.earlier(field::PASSWORD) {
+            writeln!(out, "{}", old.value.as_text().unwrap_or_default())?;
+        }
+        return Ok(());
+    }
+    let f = named_field(what)?;
+    let choices = entry.secrets.choices(f);
+    let two = choices.len() > 1;
+    let values: Vec<&Value> = if two {
+        choices.iter().map(|c| &c.value).collect()
+    } else {
+        entry.secrets.get(f).into_iter().collect()
+    };
+    if two {
+        eprintln!("Two devices changed this. Set it again with vault edit to keep one:");
+        if !a.show {
+            return Err("add --show to see both".into());
+        }
+    }
+    let mut out = io::stdout().lock();
+    let mut any = false;
+    for v in values {
+        let text = v.as_text().unwrap_or_default();
+        any = true;
+        if a.show {
+            writeln!(out, "{text}")?;
+        } else {
+            clip::copy(text.as_bytes())?;
+            eprintln!(
+                "Copied. It leaves the clipboard in {} seconds.",
+                clip::SECONDS
+            );
+        }
+    }
+    if any {
+        Ok(())
+    } else {
+        Err(format!("this entry has no {what}").into())
+    }
+}
+
+/// Everything asked for on the command line, gathered before the change.
+fn asked(a: &Args) -> Result<Vec<(u64, Value)>, Failure> {
+    let mut v = Vec::new();
+    for f in &a.ask {
+        let name = FIELDS
+            .iter()
+            .find(|(_, n, _)| n == f)
+            .map_or("Value", |(.., l)| l);
+        let value = if matches!(*f, field::NOTES | field::TEXT) {
+            ask::text(name)?
+        } else {
+            ask::value(ask::new_secret(name)?)?
+        };
+        v.push((*f, value));
+    }
+    if a.generate {
+        v.push((field::PASSWORD, generate::words()?));
+    }
+    Ok(v)
+}
+
+fn apply(a: &Args, e: &mut Editor, secrets: Vec<(u64, Value)>) {
+    for (f, v) in [
+        (field::TITLE, &a.title),
+        (field::USERNAME, &a.username),
+        (field::CATEGORY, &a.category),
+        (field::NETWORK, &a.network),
+    ] {
+        if let Some(v) = v {
+            e.set_text(f, v);
+        }
+    }
+    if let Some(k) = a.kind {
+        e.set_kind(k);
+    }
+    if !a.sites.is_empty() {
+        e.set_sites(&a.sites);
+    }
+    for (f, v) in secrets {
+        e.set(f, v);
+    }
+}
+
+fn add(s: &mut Session, mut a: Args) -> Outcome {
+    let name = a.words.get(1).cloned().ok_or("what should it be called?")?;
+    let kind = a.kind.unwrap_or(Kind::Login);
+    a.kind = Some(kind);
+    a.title = Some(name);
+    match kind {
+        Kind::Login if !a.ask.contains(&field::PASSWORD) => a.generate = true,
+        Kind::Wifi if !a.ask.contains(&field::PASSWORD) => a.ask.insert(0, field::PASSWORD),
+        Kind::Note if !a.ask.contains(&field::TEXT) => a.ask.push(field::TEXT),
+        Kind::Card if !a.ask.contains(&field::CARD_NUMBER) => a.ask.insert(0, field::CARD_NUMBER),
+        _ => {}
+    }
+    let secrets = asked(&a)?;
+    let vault = s.default_vault()?;
+    let made = a.generate;
+    let done = s.add(vault, |e| apply(&a, e, secrets))?;
+    println!("Added {}.", short(done.entry));
+    if made {
+        println!(
+            "It has a new password. Copy it with: vault get {}",
+            short(done.entry)
+        );
+    }
+    Ok(())
+}
+
+fn edit(s: &mut Session, a: &Args) -> Outcome {
+    let id = pick(&s.list(), a.words.get(1..).unwrap_or_default())?;
+    let secrets = asked(a)?;
+    match s.edit(id, |e| apply(a, e, secrets))? {
+        Some(_) => println!("Changed."),
+        None => println!("Nothing changed. See vault --help for what edit can change."),
+    }
+    Ok(())
+}
+
+fn import(s: &mut Session, a: &Args) -> Outcome {
+    let path = Path::new(a.words.get(1).ok_or("which file?")?);
+    let file = Zeroizing::new(std::fs::read(path)?);
+    let vault = s.default_vault()?;
+    let read = if file.starts_with(&[0x03, 0xd9, 0xa2, 0x9a]) {
+        let password = ask::secret("KeePass password")?;
+        let password = core::str::from_utf8(password.as_slice())?;
+        let key = a.key_file.as_ref().map(std::fs::read).transpose()?;
+        keepass::read(&file, password, key.as_deref(), vault)?
+    } else {
+        csv::read(&file, vault)?
+    };
+    let done = read.import(s)?;
+    println!("Added {}. Already here: {}.", done.added, done.already);
+    if done.notes.is_empty() {
+        println!("Everything in the file came along.");
+    } else {
+        println!("Not everything came along:");
+        for n in done.notes {
+            println!("  {}", n.replace(char::is_control, " "));
+        }
+    }
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
+    {
+        println!("The CSV file isn't encrypted. Delete it once you've checked the entries.");
+    }
+    Ok(())
+}
+
+/// Write a file only its owner can read, all of it or none, over nothing.
+fn save(path: &Path, bytes: &[u8]) -> Outcome {
+    if path.exists() {
+        return Err(format!("{} already exists", path.display()).into());
+    }
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    // Made with mode 0600.
+    let mut f = tempfile::NamedTempFile::new_in(dir)?;
+    f.write_all(bytes)?;
+    f.as_file().sync_all()?;
+    f.persist_noclobber(path)?;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(0)
+        .open(dir)?
+        .sync_all()?;
+    println!("Wrote {}.", path.display());
+    Ok(())
+}
+
+fn export(s: &Session, words: &[String]) -> Outcome {
+    let path = Path::new(words.first().ok_or("write to which file?")?);
+    if path.exists() {
+        return Err(format!("{} already exists", path.display()).into());
+    }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+    match ext.to_lowercase().as_str() {
+        "kdbx" => {
+            let password = ask::new_secret("Password for the KeePass file")?;
+            if password.is_empty() {
+                return Err("a KeePass file needs a password".into());
+            }
+            save(
+                path,
+                &keepass::write(s, core::str::from_utf8(password.as_slice())?)?,
+            )
+        }
+        "csv" => {
+            eprintln!("Anyone who gets a CSV file can read every password in it.");
+            if ask::is_terminal() && !ask::yes("Write it anyway?")? {
+                return Err("nothing was written".into());
+            }
+            save(path, &csv::write(s)?)
+        }
+        "vaultcopy" => save(path, &s.saved_copy()?),
+        _ => Err("the file's name must end in .kdbx, .csv or .vaultcopy".into()),
+    }
+}
+
+fn check(s: &Session) -> Outcome {
+    let r = s.check()?;
+    println!(
+        "Checked {} entries, {} changes and {} statements.",
+        r.entries, r.revisions, r.statements
+    );
+    if r.problems.is_empty() {
+        println!("Everything is as it was signed.");
+        return Ok(());
+    }
+    for p in &r.problems {
+        println!("  {p}");
+    }
+    Err("this vault has problems".into())
+}
+
+fn open(a: &Args) -> Outcome {
+    let file = std::fs::read(a.words.get(1).ok_or("open which saved copy?")?)?;
+    let s = if a.recovery {
+        let typed = ask::secret("Recovery code")?;
+        let code = read_recovery_code(core::str::from_utf8(typed.as_slice())?)?;
+        Session::open_copy(&file, &CopyKey::Recovery(code.as_slice()))?
+    } else {
+        let typed = ask::secret("Passphrase")?;
+        Session::open_copy(&file, &CopyKey::Passphrase(typed.as_slice()))?
+    };
+    let rest = a.words.get(3..).unwrap_or_default();
+    match a.words.get(2).map_or("list", String::as_str) {
+        "list" => list(&s, a, rest),
+        "get" => get(&s, a, rest),
+        "export" => export(&s, rest),
+        "check" => check(&s),
+        other => Err(format!("a saved copy can only be read, so there is no {other}").into()),
+    }
+}
+
+fn new_passphrase() -> Result<vault_model::Blob, Failure> {
+    let p = ask::new_secret("New passphrase")?;
+    if p.is_empty() {
+        return Err("a passphrase can't be empty".into());
+    }
+    Ok(p)
+}
+
+fn start(a: &Args) -> Outcome {
+    let path = vault_file(a)?;
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let name = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
+    let name = match name.trim() {
+        "" => "This computer",
+        n => n,
+    };
+    if let Some(from) = &a.from {
+        let file = std::fs::read(from)?;
+        let typed = ask::secret("Recovery code")?;
+        let code = read_recovery_code(core::str::from_utf8(typed.as_slice())?)?;
+        let p = new_passphrase()?;
+        let cost = Cost::calibrate()?;
+        let s = Session::restore_copy(&path, &file, code.as_slice(), p.as_slice(), name, cost)?;
+        println!(
+            "Brought back {} entries to {}.",
+            s.list().len(),
+            path.display()
+        );
+        return Ok(());
+    }
+    let p = new_passphrase()?;
+    Session::create(&path, p.as_slice(), name, Cost::calibrate()?)?;
+    println!("Started a vault at {}.", path.display());
+    println!("If you lose this computer or forget the passphrase, only a recovery code and a");
+    println!("saved copy kept somewhere else can bring it back:");
+    println!("  vault recovery-code");
+    println!("  vault export Vault.vaultcopy");
+    Ok(())
+}
+
+fn run() -> Outcome {
+    let a = args()?;
+    let command = a.words.first().map_or("help", String::as_str).to_owned();
+    if a.help || command == "help" {
+        print!("{HELP}");
+        return Ok(());
+    }
+    // Keep other programs of this user from reading our memory, and keep it
+    // out of crash dumps.
+    #[cfg(target_os = "linux")]
+    rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
+    let rest = a.words.get(1..).unwrap_or_default();
+    match command.as_str() {
+        clip::HOLD => clip::hold(),
+        "start" => start(&a),
+        "open" => open(&a),
+        "generate" => {
+            println!("{}", generate::words()?.as_text().unwrap_or_default());
+            Ok(())
+        }
+        "list" | "ls" => list(&unlock(&a)?, &a, rest),
+        "get" => get(&unlock(&a)?, &a, rest),
+        "export" => export(&unlock(&a)?, rest),
+        "check" => check(&unlock(&a)?),
+        "add" => add(&mut unlock(&a)?, a),
+        "edit" => edit(&mut unlock(&a)?, &a),
+        "import" => import(&mut unlock(&a)?, &a),
+        "rm" => {
+            let mut s = unlock(&a)?;
+            let id = pick(&s.list(), rest)?;
+            s.delete(id)?;
+            println!(
+                "Deleted. Bring it back within 30 days with: vault undelete {}",
+                short(id)
+            );
+            Ok(())
+        }
+        "undelete" => {
+            let mut s = unlock(&a)?;
+            let id = pick(&s.deleted(), rest)?;
+            s.restore(id)?;
+            println!("It's back.");
+            Ok(())
+        }
+        "recovery-code" => {
+            let mut s = unlock(&a)?;
+            println!("{}", *s.add_recovery_code()?);
+            eprintln!("Write this down and keep it away from this computer. It isn't shown again.");
+            eprintln!("Older saved copies don't know this code, so make a new one.");
+            Ok(())
+        }
+        "passphrase" => {
+            let mut s = unlock(&a)?;
+            let p = new_passphrase()?;
+            s.set_passphrase(p.as_slice(), Cost::calibrate()?)?;
+            println!("Changed. Saved copies made before still open with the old one.");
+            Ok(())
+        }
+        other => Err(format!("there is no command called {other}. See vault --help").into()),
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("vault: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -1,0 +1,276 @@
+//! Runs the real command, with KeePassXC as the judge of KeePass files.
+//! All data is invented.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+const PASS: &str = "invented passphrase";
+
+fn run(program: &str, dir: &Path, args: &[&str], input: &str) -> (bool, String) {
+    let mut c = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .env("VAULT_FILE", dir.join("v.db"))
+        .env("LC_ALL", "C.UTF-8")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("{program}: {e}"));
+    // A command that fails early may not read it all.
+    let _ = c.stdin.take().unwrap().write_all(input.as_bytes());
+    let o = c.wait_with_output().unwrap();
+    let mut out = String::from_utf8(o.stdout).unwrap();
+    if !o.status.success() {
+        out.push_str(&String::from_utf8_lossy(&o.stderr));
+    }
+    (o.status.success(), out)
+}
+
+struct Vault(tempfile::TempDir);
+
+impl Vault {
+    fn new() -> Self {
+        let v = Self(tempfile::tempdir().unwrap());
+        v.ok(&["start"], PASS);
+        v
+    }
+
+    fn try_it(&self, args: &[&str], input: &str) -> (bool, String) {
+        run(env!("CARGO_BIN_EXE_vault"), self.0.path(), args, input)
+    }
+
+    fn ok(&self, args: &[&str], input: &str) -> String {
+        let (ok, out) = self.try_it(args, input);
+        assert!(ok, "vault {args:?}: {out}");
+        out
+    }
+
+    fn unlocked(&self, args: &[&str], more: &str) -> String {
+        self.ok(args, &format!("{PASS}\n{more}"))
+    }
+
+    fn keepassxc(&self, args: &[&str], input: &str) -> String {
+        let (ok, out) = run("keepassxc-cli", self.0.path(), args, input);
+        assert!(ok, "keepassxc-cli {args:?}: {out}");
+        out
+    }
+}
+
+fn have_keepassxc() -> bool {
+    let have = Command::new("keepassxc-cli").arg("-v").output().is_ok();
+    assert!(
+        have || std::env::var_os("CI").is_none(),
+        "CI must have KeePassXC"
+    );
+    have
+}
+
+#[test]
+fn a_day_at_the_command_line() {
+    let v = Vault::new();
+    let args = [
+        "add",
+        "Example Bank",
+        "--username",
+        "ada",
+        "--site",
+        "bank.example",
+    ];
+    assert!(v.unlocked(&args, "").contains("new password"));
+    let made = v.unlocked(&["get", "bank", "--show"], "");
+    assert_eq!(made.trim().split('-').count(), 5);
+    v.unlocked(
+        &["add", "Home", "--kind", "wifi", "--network", "attic"],
+        "invented-wifi\n",
+    );
+    assert_eq!(
+        v.unlocked(&["get", "attic", "--show"], ""),
+        "invented-wifi\n"
+    );
+    v.unlocked(
+        &["add", "Safe", "--kind", "note"],
+        "first line\nsecond line\n",
+    );
+    assert_eq!(
+        v.unlocked(&["get", "Safe", "--show"], ""),
+        "first line\nsecond line\n"
+    );
+    v.unlocked(&["edit", "bank", "--password"], "typed-by-hand\n");
+    assert_eq!(
+        v.unlocked(&["get", "bank", "--show"], ""),
+        "typed-by-hand\n"
+    );
+    assert_eq!(v.unlocked(&["get", "bank", "earlier", "--show"], ""), made);
+    assert_eq!(v.unlocked(&["list"], "").lines().count(), 3);
+    assert_eq!(v.unlocked(&["list", "ada"], "").lines().count(), 1);
+    v.unlocked(&["rm", "bank"], "");
+    assert_eq!(v.unlocked(&["list"], "").lines().count(), 2);
+    v.unlocked(&["undelete", "bank"], "");
+    assert_eq!(
+        v.unlocked(&["get", "bank", "--show"], ""),
+        "typed-by-hand\n"
+    );
+    assert!(v.unlocked(&["check"], "").contains("as it was signed"));
+    let (ok, out) = v.try_it(&["list"], "wrong");
+    assert!(!ok && out.contains("doesn't open"), "{out}");
+
+    // A saved copy opens alone, and brings everything back.
+    let code = v.unlocked(&["recovery-code"], "");
+    v.unlocked(&["export", "c.vaultcopy"], "");
+    assert!(
+        !v.try_it(&["export", "c.vaultcopy"], PASS).0,
+        "wrote over a file"
+    );
+    let copy = ["open", "c.vaultcopy", "get", "bank", "--show"];
+    assert_eq!(v.ok(&copy, PASS), "typed-by-hand\n");
+    let copy = ["open", "c.vaultcopy", "--recovery", "check"];
+    assert!(v.ok(&copy, &code).contains("as it was signed"));
+    std::fs::remove_file(v.0.path().join("v.db")).unwrap();
+    v.ok(
+        &["start", "--from", "c.vaultcopy"],
+        &format!("{}\nanother one\n", code.trim()),
+    );
+    assert_eq!(
+        v.ok(&["get", "bank", "--show"], "another one"),
+        "typed-by-hand\n"
+    );
+    v.ok(&["passphrase"], "another one\nthird one\n");
+    assert!(!v.try_it(&["list"], "another one").0);
+    assert_eq!(v.ok(&["list"], "third one").lines().count(), 3);
+}
+
+#[test]
+fn csv_in_and_out() {
+    let v = Vault::new();
+    let csv = "\u{feff}name,url,username,password,note,PIN\n\
+        Shop,https://shop.example/,ada,\"has \"\"quotes\"\", and comma\",\"two\nlines\",1234\n\
+        Shop,https://shop.example/,ada,\"has \"\"quotes\"\", and comma\",\"two\nlines\",1234\n\
+        ,https://only-site.example,bo,x,,\n";
+    std::fs::write(v.0.path().join("in.csv"), csv).unwrap();
+    let out = v.unlocked(&["import", "in.csv"], "");
+    assert!(out.contains("Added 3") && out.contains("“PIN”"), "{out}");
+    assert!(
+        v.unlocked(&["import", "in.csv"], "")
+            .contains("Added 0. Already here: 3")
+    );
+    assert_eq!(v.unlocked(&["get", "only-site", "--show"], ""), "x\n");
+    v.unlocked(&["export", "out.csv"], "");
+    // Its own file reads back the same into another vault.
+    let w = Vault::new();
+    std::fs::copy(v.0.path().join("out.csv"), w.0.path().join("in.csv")).unwrap();
+    assert!(w.unlocked(&["import", "in.csv"], "").contains("Added 3"));
+    let id = w.unlocked(&["list", "shop"], "")[..9].to_owned();
+    assert_eq!(
+        w.unlocked(&["get", &id, "--show"], ""),
+        "has \"quotes\", and comma\n"
+    );
+    assert_eq!(
+        w.unlocked(&["get", &id, "notes", "--show"], ""),
+        "two\nlines\nPIN: 1234\n"
+    );
+}
+
+#[test]
+fn keepass_in_and_out_judged_by_keepassxc() {
+    if !have_keepassxc() {
+        return;
+    }
+    let v = Vault::new();
+    let kp = "invented keepass";
+    let xml = include_str!("keepass.xml");
+    std::fs::write(v.0.path().join("in.xml"), xml).unwrap();
+    v.keepassxc(
+        &["import", "-p", "in.xml", "in.kdbx"],
+        &format!("{kp}\n{kp}\n"),
+    );
+    std::fs::write(v.0.path().join("a.txt"), "attached").unwrap();
+    v.keepassxc(
+        &["attachment-import", "in.kdbx", "Web/Mail", "a.txt", "a.txt"],
+        kp,
+    );
+    let before = std::fs::read(v.0.path().join("in.kdbx")).unwrap();
+
+    let (ok, out) = v.try_it(&["import", "in.kdbx"], &format!("{PASS}\nwrong"));
+    assert!(!ok && out.contains("password doesn't open"), "{out}");
+    let out = v.unlocked(&["import", "in.kdbx"], kp);
+    assert!(out.contains("Added 4"), "{out}");
+    for note in [
+        "attachments of “Mail”",
+        "Extra fields of “Mail”",
+        "1 entry in the recycle bin",
+    ] {
+        assert!(out.contains(note), "{note}: {out}");
+    }
+    assert!(
+        v.unlocked(&["import", "in.kdbx"], kp)
+            .contains("Added 0. Already here: 4")
+    );
+    assert_eq!(std::fs::read(v.0.path().join("in.kdbx")).unwrap(), before);
+    assert_eq!(v.unlocked(&["get", "Mail", "--show"], ""), "p<&>\"ss ü\n");
+    assert_eq!(
+        v.unlocked(&["get", "Mail", "earlier", "--show"], ""),
+        "second\nfirst\n"
+    );
+    assert!(
+        v.unlocked(&["get", "Mail", "notes", "--show"], "")
+            .contains("Badge: 77")
+    );
+    assert!(v.unlocked(&["list", "Forum"], "").contains("Web / Deep"));
+    assert_eq!(
+        v.unlocked(&["get", "Only text", "--show"], ""),
+        "just words\n"
+    );
+    v.unlocked(
+        &["add", "Visa", "--kind", "card", "--set", "card-code"],
+        "4000 0000\n123\n",
+    );
+
+    // Out again: KeePassXC opens it and agrees on every value.
+    v.unlocked(&["export", "out.kdbx"], &format!("{kp}\n"));
+    let names = v.keepassxc(&["ls", "-R", "-f", "out.kdbx"], kp);
+    assert!(names.contains("Web/Mail"), "{names}");
+    let show =
+        |field: &str, entry: &str| v.keepassxc(&["show", "-s", "-a", field, "out.kdbx", entry], kp);
+    assert_eq!(show("Password", "Web/Mail"), "p<&>\"ss ü\n");
+    assert_eq!(show("UserName", "Web/Mail"), "ada@mail.example\n");
+    assert_eq!(show("URL", "Web/Mail"), "https://mail.example\n");
+    assert_eq!(show("KP2A_URL", "Web/Mail"), "https://webmail.example\n");
+    assert_eq!(show("Card number", "Visa"), "4000 0000\n");
+    assert_eq!(show("Notes", "Only text"), "just words\n");
+    let code = |f: &str| v.keepassxc(&["show", "-t", f, "Web/Mail"], kp);
+    // Codes change every 30 seconds, so allow one change between the two.
+    assert!((0..3).any(|_| code("in.kdbx") == code("out.kdbx")));
+    let back = v.keepassxc(&["export", "-f", "xml", "out.kdbx"], kp);
+    assert!(
+        back.contains("<Value ProtectInMemory=\"True\">second</Value>"),
+        "{back}"
+    );
+
+    // KeePassXC can change it and save it again.
+    v.keepassxc(&["edit", "-u", "changed", "out.kdbx", "Web/Mail"], kp);
+
+    // And a fresh vault reads our own export without losing a kind or field.
+    let w = Vault::new();
+    std::fs::copy(v.0.path().join("out.kdbx"), w.0.path().join("out.kdbx")).unwrap();
+    let out = w.unlocked(&["import", "out.kdbx"], kp);
+    assert!(
+        out.contains("Added 5") && out.contains("Everything in the file"),
+        "{out}"
+    );
+    assert_eq!(
+        w.unlocked(&["get", "Visa", "card-code", "--show"], ""),
+        "123\n"
+    );
+    assert_eq!(
+        w.unlocked(&["get", "Mail", "earlier", "--show"], ""),
+        "second\nfirst\n"
+    );
+}

@@ -1,10 +1,23 @@
 [package]
 name = "vault"
+description = "The command-line tool."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
 [lints]
 workspace = true
+
+[dependencies]
+vault-convert.workspace = true
+vault-crypto.workspace = true
+vault-model.workspace = true
+vault-store.workspace = true
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+lexopt = "0.3"
+rustix = { version = "1", features = ["fs", "process", "termios"] }
+tempfile = "3"
+zeroize.workspace = true

@@ -643,6 +643,31 @@ impl Entry {
     }
 }
 
+/// Start a new entry that already has earlier passwords, for importing. They
+/// are `(time, password)`, oldest first.
+///
+/// # Errors
+/// [`Error::Structure`] if there are absurdly many.
+pub fn imported(by: Change, earlier: Vec<(u64, Value)>) -> Result<Editor> {
+    // Each earlier value needs a change number of its own.
+    let mut entry = Entry::default();
+    let mut number = 0u64;
+    for (time, value) in earlier {
+        number = number.saturating_add(1);
+        let dot = Dot {
+            number,
+            device: by.device,
+        };
+        entry
+            .secrets
+            .remember(field::PASSWORD, Set { dot, time, value });
+    }
+    if number > 0 {
+        entry.summary.seen.0.insert(by.device, number);
+    }
+    entry.change(by, &[])
+}
+
 /// One change being made to an entry.
 #[derive(Debug)]
 pub struct Editor {

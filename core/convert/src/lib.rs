@@ -1,0 +1,147 @@
+//! Files from and for other password managers. Reading never changes the file.
+//!
+//! Other formats' libraries hold passwords in ordinary memory, so what's
+//! opened here can't be locked. It's dropped as soon as it's converted.
+
+pub mod csv;
+pub mod keepass;
+
+use vault_model::{EntryId, Kind, Value, field};
+use vault_store::seal::secret_text;
+use vault_store::{Draft, Session};
+
+/// Why a file couldn't be converted.
+#[derive(Debug)]
+pub enum Error {
+    /// The password or key file is wrong.
+    WrongKey,
+    /// The file isn't what it should be. Says why.
+    Unreadable(String),
+    /// The vault refused.
+    Vault(vault_store::Error),
+}
+
+impl core::fmt::Display for Error {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::WrongKey => f.write_str("that password doesn't open this file"),
+            Self::Unreadable(why) => write!(f, "this file can't be read: {why}"),
+            Self::Vault(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<vault_store::Error> for Error {
+    fn from(e: vault_store::Error) -> Self {
+        Self::Vault(e)
+    }
+}
+
+/// Result alias for this crate.
+pub type Result<T> = core::result::Result<T, Error>;
+
+/// What an import did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Imported {
+    /// Entries added.
+    pub added: usize,
+    /// Entries this vault already had, or once had.
+    pub already: usize,
+    /// What couldn't come along, or came along differently.
+    pub notes: Vec<String>,
+}
+
+/// Drafts read from a file, and what they leave out.
+#[derive(Debug, Default)]
+pub struct Read {
+    /// The entries.
+    pub drafts: Vec<Draft>,
+    /// What couldn't come along, or came along differently.
+    pub notes: Vec<String>,
+}
+
+impl Read {
+    /// Add the entries to a vault, all or none.
+    ///
+    /// # Errors
+    /// [`Error::Vault`].
+    pub fn import(self, session: &mut Session) -> Result<Imported> {
+        let vault = session.default_vault()?;
+        let total = self.drafts.len();
+        let added = session.import(vault, self.drafts)?.len();
+        Ok(Imported {
+            added,
+            already: total.saturating_sub(added),
+            notes: self.notes,
+        })
+    }
+}
+
+/// Collects one entry's fields.
+struct Builder {
+    fields: Vec<(u64, u64, Value)>,
+    time: u64,
+}
+
+impl Builder {
+    fn new(kind: Kind, time: u64) -> Self {
+        Self {
+            fields: vec![(field::KIND, time, Value::Uint(kind as u64))],
+            time,
+        }
+    }
+
+    fn text(&mut self, f: u64, text: &str) -> Result<()> {
+        self.text_at(f, text, self.time)
+    }
+
+    fn text_at(&mut self, f: u64, text: &str, time: u64) -> Result<()> {
+        if text.is_empty() {
+            return Ok(());
+        }
+        let v = if f >= field::FIRST_SECRET {
+            secret_text(text)?
+        } else {
+            Value::text(text)
+        };
+        self.fields.push((f, time, v));
+        Ok(())
+    }
+
+    fn sites(&mut self, sites: &[String]) {
+        if !sites.is_empty() {
+            let v = sites.iter().map(|s| Value::text(s)).collect();
+            self.fields.push((field::SITES, self.time, Value::Array(v)));
+        }
+    }
+
+    fn build(self, id: EntryId, earlier: Vec<(u64, Value)>) -> Draft {
+        Draft {
+            id,
+            changed: self.time,
+            fields: self.fields,
+            earlier,
+        }
+    }
+}
+
+/// `one thing` or `three things`, for reports.
+fn count(n: usize, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
+}
+
+/// A web address without what isn't part of the site, or the text as it is.
+fn site(address: &str) -> String {
+    let a = address.trim();
+    let bare = a
+        .strip_prefix("https://")
+        .or_else(|| a.strip_prefix("http://"))
+        .unwrap_or(a);
+    bare.strip_suffix('/').unwrap_or(bare).to_owned()
+}

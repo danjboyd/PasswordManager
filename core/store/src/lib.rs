@@ -3,11 +3,12 @@
 
 pub mod copy;
 pub mod db;
+pub mod generate;
 pub mod keyring;
 pub mod seal;
 pub mod session;
 
-pub use session::{Listed, Locked, Session, Undo};
+pub use session::{Draft, Listed, Locked, Session, Undo};
 
 /// Why something couldn't be done.
 #[derive(Debug)]

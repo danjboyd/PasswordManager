@@ -112,6 +112,21 @@ open to change until the first release.
   values, and only ones that lost to another device's change.
 - **Argon2id and HMAC-SHA-512** sit in `core/crypto-use` as thin wrappers until
   OpenVault's crate has them (addition 5).
+- **Generated passwords** are four words from BIP 39's list of 2,048 and a
+  two-digit number, such as `Velvet-Summit-Raven-Piano-83`: 50.5 bits. The spec's
+  example shows three words, which with a number would be under its own 50-bit
+  minimum.
+- **Importing a file twice** adds nothing, because an entry's ID is a hash of the
+  vault, the KeePass entry's own ID, or a CSV row. An entry deleted here stays
+  deleted.
+- **KeePass's recycle bin** isn't imported; the report says how many entries it held.
+- **What KeePass has no field for** (Wi-Fi, cards) goes out as named extra fields and
+  is recognised on the way back.
+- **While converting,** passwords pass through the `keepass` and `csv` crates' own
+  memory, which isn't locked. The command and app hold them only that long.
+- **Two exceptions to the dependency policy:** `chrono` is unmaintained, with no known
+  flaw, and comes with `keepass`. Two Windows clipboard crates use the BSL-1.0
+  licence, which is as permissive as ours.
 
 ## Measurements
 
