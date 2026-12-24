@@ -55,6 +55,9 @@ typedef enum VaultStatus {
                               changed too, so the two can't be joined */
   VAULT_NEW_DEVICES = 23,  /* the list grew just before a removal, so nothing
                               was removed; look at it again */
+  VAULT_PIN_OVER = 26,     /* only the passphrase will do this time */
+  VAULT_TOO_SHORT = 27,    /* a PIN has at least 6 characters */
+  VAULT_NO_CHIP = 28,      /* no security chip that this program may use */
   VAULT_SIGN_IN = 25,      /* a work account must sign in first */
   VAULT_UNVOUCHED = 24     /* the recovery code never signed what the server
                               says is this person's */
@@ -112,6 +115,17 @@ VaultStatus vault_create(const char *path, VaultBytes passphrase,
 /* Open and unlock. Takes about a second. */
 VaultStatus vault_unlock(const char *path, VaultBytes passphrase,
                          VaultSession **out);
+/* ---- A PIN that this computer's security chip checks ----
+ * The chip forgets it when the computer restarts, and after too many wrong
+ * ones. Then it takes the passphrase, which also sets the PIN again. */
+/* Whether a PIN can open this file now. */
+bool vault_takes_pin(const char *path);
+/* VAULT_WRONG_KEY, or VAULT_PIN_OVER to ask for the passphrase. */
+VaultStatus vault_unlock_pin(const char *path, VaultBytes pin, VaultSession **out);
+/* Whether this computer has a chip for it. */
+bool vault_has_chip(void);
+bool vault_has_pin(const VaultSession *session);
+VaultStatus vault_drop_pin(VaultSession *session);
 /* Make a vault from a saved copy and its recovery code. */
 VaultStatus vault_restore_copy(const char *path, const char *copy,
                                VaultBytes recovery_code, VaultBytes passphrase,
@@ -537,6 +551,11 @@ void vault_health_free(VaultHealth *health);
 /* VAULT_WRONG_KEY if `current` isn't the passphrase. Takes seconds. */
 VaultStatus vault_server_change_passphrase(const VaultServer *server,
                                            VaultBytes current, VaultBytes new_one);
+
+/* Set a PIN, or another one. Asks for the passphrase, as someone at an
+ * unlocked computer could otherwise let themselves in later. */
+VaultStatus vault_server_set_pin(const VaultServer *server, VaultBytes passphrase,
+                                 VaultBytes pin);
 
 /* ---- This computer ----------------------------------------------------- */
 

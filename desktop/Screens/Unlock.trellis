@@ -4,12 +4,13 @@
   <column class="middle">
     <label class="big">Vault is locked</label>
     <column class="form">
-      <label class="k" label-for="passphraseField">Passphrase</label>
+      <label id="unlockLabel" class="k" label-for="passphraseField">Passphrase</label>
       <row class="line">
         <field id="passphraseField" class="field" secure="yes"/>
         <button id="goButton" kind="primary" action="unlock:">Unlock</button>
       </row>
       <text id="problem" class="problem"/>
+      <row id="otherWay" hidden="yes"><button kind="secondary" action="usePassphrase:">Use the passphrase</button></row>
     </column>
   </column>
 </column>

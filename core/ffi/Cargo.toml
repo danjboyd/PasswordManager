@@ -26,11 +26,16 @@ indexing_slicing = "deny"
 undocumented_unsafe_blocks = "deny"
 missing_safety_doc = "allow"   # one contract for all of them, in vault.h
 
+[features]
+# Unlocking with a PIN on Linux. Needs the libtss2 libraries.
+tpm = ["vault-pin/tpm"]
+
 [dependencies]
 vault-advice.workspace = true
 vault-convert.workspace = true
 vault-crypto.workspace = true
 vault-model.workspace = true
+vault-pin.workspace = true
 vault-store.workspace = true
 vault-sync.workspace = true
 vault-verify.workspace = true

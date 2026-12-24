@@ -20,6 +20,13 @@ pub use vault_verify::Fault;
 pub enum Error {
     /// The passphrase or recovery code is wrong.
     WrongKey,
+    /// The PIN won't do this time, only the passphrase: the computer was
+    /// restarted, or too many wrong ones were typed.
+    PinOver,
+    /// A PIN has at least 6 characters.
+    TooShort,
+    /// This computer has no security chip that this program may use.
+    NoChip,
     /// There is no such entry, vault or file.
     NotFound,
     /// Something is already there.
@@ -68,6 +75,9 @@ impl core::fmt::Display for Error {
             Self::WrongKey => {
                 f.write_str("that passphrase or recovery code doesn't open this vault")
             }
+            Self::PinOver => f.write_str("type the passphrase this time"),
+            Self::TooShort => f.write_str("a PIN has at least 6 characters"),
+            Self::NoChip => f.write_str("this computer has no security chip that can check a PIN"),
             Self::NotFound => f.write_str("not found"),
             Self::Exists => f.write_str("already exists"),
             Self::ReadOnly => f.write_str("this copy can be read but not changed"),

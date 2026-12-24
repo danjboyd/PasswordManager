@@ -1,5 +1,6 @@
 //! An open vault file: listing, reading, changing, undoing and checking.
 
+pub mod pin;
 pub mod relay;
 pub mod send;
 pub mod shared;
@@ -410,7 +411,7 @@ impl Locked {
     /// [`Error::WrongKey`], or anything wrong with the file.
     #[allow(clippy::result_large_err)]
     pub fn unlock(self, passphrase: &[u8]) -> core::result::Result<Session, (Self, Error)> {
-        let keys = || -> Result<(Key32, DeviceKeys)> {
+        let local = || -> Result<Key32> {
             let stretched = stretch(passphrase, &self.slot.salt, self.slot.cost)?;
             let local = vault_crypto::open(
                 stretched.as_slice(),
@@ -418,14 +419,25 @@ impl Locked {
                 &self.slot.sealed,
             )
             .map_err(|_| Error::WrongKey)?;
-            let local = Key32::from_slice(local.as_slice())?;
+            Ok(Key32::from_slice(local.as_slice())?)
+        };
+        match local() {
+            Ok(local) => self.load(local),
+            Err(e) => Err((self, e)),
+        }
+    }
+
+    /// The rest, once the local key is known.
+    #[allow(clippy::result_large_err)]
+    fn load(self, local: Key32) -> core::result::Result<Session, (Self, Error)> {
+        let device = || -> Result<DeviceKeys> {
             let sealed = self.db.meta("device")?.ok_or(Error::NotAVault)?;
             let seeds =
                 vault_crypto::open(local.expose(), &context(DEVICE_LABEL, self.user), &sealed)?;
-            Ok((local, DeviceKeys::from_seeds(seeds.as_slice())?))
+            Ok(DeviceKeys::from_seeds(seeds.as_slice())?)
         };
-        match keys() {
-            Ok((local, device)) => {
+        match device() {
+            Ok(device) => {
                 let Self { db, user, slot } = self;
                 Session::load(db, user, Some(local), device)
                     .map_err(|(db, e)| (Self { db, user, slot }, e))

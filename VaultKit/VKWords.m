@@ -7,6 +7,9 @@ VKWords(VaultStatus s)
   switch (s)
     {
       case VAULT_OK: return @"";
+      case VAULT_PIN_OVER: return @"Type your passphrase this time. After that, the PIN works again.";
+      case VAULT_TOO_SHORT: return @"A PIN has at least 6 numbers or letters.";
+      case VAULT_NO_CHIP: return @"This computer has no security chip that Vault can use.";
       case VAULT_WRONG_KEY: return @"That isn’t the right passphrase.";
       case VAULT_NOT_FOUND: return @"It isn’t there any more.";
       case VAULT_EXISTS: return @"There is already a file with that name.";

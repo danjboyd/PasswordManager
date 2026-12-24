@@ -252,6 +252,15 @@ typedef void (^VKDone)(NSError *_Nullable error);
  * are the user's typing; the core's copies are wiped. */
 - (void) createWithPassphrase: (NSString *)passphrase done: (VKDone)done;
 - (void) unlockWithPassphrase: (NSString *)passphrase done: (VKDone)done;
+/* Whether a PIN opens it now. After a restart, or too many wrong ones, only
+ * the passphrase does, and that brings the PIN back. */
+@property (readonly) BOOL takesPIN;
+- (void) unlockWithPIN: (NSString *)pin done: (VKDone)done;
+/* Whether this computer has a security chip that can check one. */
+@property (readonly) BOOL canHavePIN;
+@property (readonly) BOOL hasPIN;
+- (void) choosePIN: (NSString *)pin passphrase: (NSString *)passphrase done: (VKDone)done;
+- (BOOL) removePIN: (NSError **)error;
 - (void) restoreCopy: (NSString *)copyPath recoveryCode: (NSString *)code
           passphrase: (NSString *)passphrase done: (VKDone)done;
 /* From the server with the recovery code alone, when every computer is lost.

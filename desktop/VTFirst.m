@@ -1,12 +1,13 @@
 #import "VTFirst.h"
 #import "TRDialog.h"
+#include "vault.h"
 
 @interface VTFirst () <NSTextFieldDelegate>
 @property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton, *printButton;
 @property (nonatomic, strong) NSTextField *codeField, *serverField, *passphraseField, *againField;
-@property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading;
+@property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading, *unlockLabel;
 @property (nonatomic, strong) TRDialog *fingerprint, *browserDialog;
-@property (nonatomic, strong) TRBoxView *codeBox, *serverBox, *paper;
+@property (nonatomic, strong) TRBoxView *codeBox, *serverBox, *paper, *otherWay;
 - (IBAction) start: (id)sender;
 - (IBAction) bringIn: (id)sender;
 - (IBAction) useCopy: (id)sender;
@@ -19,6 +20,7 @@
 - (IBAction) saveCopy: (id)sender;
 - (IBAction) finish: (id)sender;
 - (IBAction) unlock: (id)sender;
+- (IBAction) usePassphrase: (id)sender;
 @end
 
 @implementation VTFirst
@@ -31,6 +33,7 @@
   BOOL _recovers;         /* gets them from the server, with the recovery code */
   BOOL _waits;            /* for the code to be typed there */
   BOOL _stops;            /* because they pressed Stop */
+  BOOL _pin;              /* the lock screen asks for the PIN */
   NSString *_page;        /* where to sign in at work, while that's awaited */
 }
 
@@ -48,6 +51,9 @@
 {
   [self screenWillGo];
   (void)[_window showScreen: [_vault exists] ? @"Unlock" : @"Start" owner: self];
+  _pin = NO;
+  if ([_vault takesPIN])
+    [self askPIN: YES];
 }
 
 /* ---- VTScreen ---- */
@@ -449,6 +455,24 @@
 
 /* ---- Unlocking ---- */
 
+/* The field takes the PIN, or the passphrase. */
+- (void) askPIN: (BOOL)pin
+{
+  _pin = pin;
+  [_unlockLabel setStringValue: pin ? @"PIN" : @"Passphrase"];
+  [_passphraseField tr_setAccessibilityLabel: pin ? @"PIN" : @"Passphrase"];
+  [(TRBoxView *)[_otherWay superview] setHidden: !pin forSubview: _otherWay];
+}
+
+- (IBAction) usePassphrase: (id)sender
+{
+  if ([_vault isBusy])
+    return;
+  [self askPIN: NO];
+  [_passphraseField setStringValue: @""];
+  [self say: @"" at: _passphraseField];
+}
+
 - (IBAction) unlock: (id)sender
 {
   NSString *p;
@@ -457,10 +481,25 @@
   p = [_passphraseField stringValue];
   if ([p length] == 0)
     {
-      [self say: @"Type your passphrase." at: _passphraseField];
+      [self say: _pin ? @"Type your PIN." : @"Type your passphrase." at: _passphraseField];
       return;
     }
   [self busy: YES saying: @"Unlocking…"];
+  if (_pin)
+    {
+      [_vault unlockWithPIN: p done: ^(NSError *error) {
+        [self->_passphraseField setStringValue: @""];
+        if (error == nil)
+          {
+            [self open];
+            return;
+          }
+        if ([error code] != VAULT_WRONG_KEY)
+          [self askPIN: NO];
+        [self say: [error localizedDescription] at: self->_passphraseField];
+      }];
+      return;
+    }
   [_vault unlockWithPassphrase: p done: ^(NSError *error) {
     if (error != nil)
       {

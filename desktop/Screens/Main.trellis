@@ -115,6 +115,16 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Change it</button>
   </dialog>
+  <dialog id="pinDialog" title="Set a PIN" text="This computer’s security chip checks it. After a few wrong ones, or a restart, Vault asks for your passphrase.">
+    <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Passphrase</label>
+    <field id="pinPassField" secure="yes" a11y-label="Passphrase" style="width: 340px; height: 36px"/>
+    <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">PIN, at least 6 numbers or letters</label>
+    <field id="pinField" secure="yes" a11y-label="PIN" style="width: 340px; height: 36px"/>
+    <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">The same again</label>
+    <field id="pinAgainField" secure="yes" a11y-label="The same PIN again" style="width: 340px; height: 36px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Set it</button>
+  </dialog>
   <dialog id="makeVaultDialog" title="New shared vault" text="You choose who’s in it, one by one. A name everyone will understand helps.">
     <column><field id="vaultNameField" a11y-label="Name" placeholder="Family" style="width: 340px; height: 36px"/>
     <column id="vaultServerRow" hidden="yes"><label class="form">On</label>

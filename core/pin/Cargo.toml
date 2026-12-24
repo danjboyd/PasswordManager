@@ -1,0 +1,27 @@
+[package]
+name = "vault-pin"
+description = "The computer's security chip (TPM 2.0), for unlocking with a PIN."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Needs the libtss2 libraries, so whoever builds the app asks for it.
+tpm = ["dep:tss-esapi"]
+
+[dependencies]
+vault-crypto.workspace = true
+vault-store.workspace = true
+
+# The library OpenVault uses for its own TPM keys.
+[target.'cfg(target_os = "linux")'.dependencies]
+tss-esapi = { version = "7.7.0", default-features = false, optional = true }
+
+[dev-dependencies]
+tempfile = "3"

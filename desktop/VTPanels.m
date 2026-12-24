@@ -696,6 +696,12 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
   [lines addSubview: l];
   [lines addSubview: [self fact: @"Passphrase" value: @"For this computer only" button: @"Change…"
                          action: @selector(changePassphrase:) tag: 0]];
+  if ([_vault hasPIN])
+    [lines addSubview: [self fact: @"PIN" value: @"Checked by the security chip" button: @"Remove"
+                           action: @selector(removePIN:) tag: 0]];
+  else if ([_vault canHavePIN])
+    [lines addSubview: [self fact: @"PIN" value: @"None" button: @"Set a PIN…"
+                           action: @selector(setPIN:) tag: 0]];
   [lines addSubview: [self fact: @"Recovery code" value: [_vault hasRecoveryCode] ? @"You have one"
                          : @"None yet" button: @"New code…" action: @selector(makeRecoveryCode:) tag: 0]];
   [lines addSubview: [self fact: @"Saved copy" value: [_vault hasSavedCopy] ? @"You have one"
@@ -746,6 +752,37 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
         [self->_vault say: @"Your passphrase is changed."];
     }];
   }];
+}
+
+- (IBAction) setPIN: (id)sender
+{
+  [self clearPanelFields];
+  [self ask: self.pinDialog first: self.pinPassField then: ^{
+    NSString *pass = [self.pinPassField stringValue], *pin = [self.pinField stringValue];
+    BOOL same = [pin isEqual: [self.pinAgainField stringValue]];
+
+    [self clearPanelFields];
+    if (!same)
+      {
+        [self->_vault say: @"The two PINs don’t match. Nothing was changed."];
+        return;
+      }
+    [self->_vault say: @"Setting it…"];
+    [self->_vault choosePIN: pin passphrase: pass done: ^(NSError *error) {
+      if ([self check: error == nil error: error])
+        [self->_vault say: @"The PIN is set. After a restart, Vault asks for the passphrase once."];
+      [self rebuildLater];
+    }];
+  }];
+}
+
+- (IBAction) removePIN: (id)sender
+{
+  NSError *error = nil;
+
+  if ([self check: [_vault removePIN: &error] error: error])
+    [_vault say: @"The PIN is gone. Only the passphrase opens the vault now."];
+  [self rebuildLater];
 }
 
 /* ---- Health ---- */

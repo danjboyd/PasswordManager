@@ -1,4 +1,5 @@
 /* VaultKit's tests. Invented data only. Usage: vaultkit-test VAULT-COMMAND */
+#include "vault.h"
 #import "../VKVault.h"
 
 static int failures;
@@ -533,6 +534,39 @@ withPeople(NSString *dir, NSString *tool)
   [ann lock];
 }
 
+/* With a software TPM: VaultKit/Tests/tpm.sh. */
+static void
+withPIN(NSString *dir, NSString *tool)
+{
+  NSString *file = [dir stringByAppendingPathComponent: @"pin.db"];
+  VKVault *v = [[VKVault alloc] initWithPath: file vaultTool: tool];
+  __block NSInteger code = -1;
+  VKDone told = ^(NSError *e) { code = [e code]; };
+
+#define WAIT() CHECK(until(^{ return (BOOL)(code != -1); }))
+  [v createWithPassphrase: @"invented passphrase" done: told]; WAIT();
+  CHECK([v canHavePIN] && ![v hasPIN]);
+  code = -1; [v choosePIN: @"275916" passphrase: @"not it" done: told]; WAIT();
+  CHECK(code == VAULT_WRONG_KEY && ![v hasPIN]);
+  code = -1; [v choosePIN: @"2759" passphrase: @"invented passphrase" done: told]; WAIT();
+  CHECK(code == VAULT_TOO_SHORT && ![v hasPIN]);
+  code = -1; [v choosePIN: @"275916" passphrase: @"invented passphrase" done: told]; WAIT();
+  CHECK(code == 0 && [v hasPIN]);
+  [v lock];
+  CHECK([v takesPIN]);
+  code = -1; [v unlockWithPIN: @"275917" done: told]; WAIT();
+  CHECK(code == VAULT_WRONG_KEY && ![v isUnlocked] && [v takesPIN]);
+  code = -1; [v unlockWithPIN: @"275916" done: told]; WAIT();
+  CHECK(code == 0 && [v isUnlocked] && [v hasPIN]);
+  CHECK([v removePIN: NULL] && ![v hasPIN]);
+  [v lock];
+  CHECK(![v takesPIN]);
+  code = -1; [v unlockWithPassphrase: @"invented passphrase" done: told]; WAIT();
+  CHECK(code == 0 && ![v hasPIN]);
+  [v lock];
+#undef WAIT
+}
+
 int
 main(int argc, char **argv)
 {
@@ -729,6 +763,8 @@ main(int argc, char **argv)
           withServers(dir, tool);
       withPeople(dir, tool);
         }
+      if (getenv("VAULT_TPM") != NULL)
+        withPIN(dir, tool);
       [[NSFileManager defaultManager] removeItemAtPath: dir error: NULL];
       fprintf(stderr, failures ? "VaultKit: %d checks failed\n" : "VaultKit: all checks passed\n",
               failures);

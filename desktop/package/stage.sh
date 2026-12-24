@@ -38,6 +38,8 @@ while read -r name path; do
   [[ -e $path ]] || { echo "stage.sh: $name isn't on this computer" >&2; exit 1; }
   from[$name]=$path
 done < <(elves | xargs ldd 2>/dev/null | awk '$2 == "=>" { print $1, $3 }' | sort -u)
+# The TPM's library loads this one by itself.
+from[libtss2-tcti-device.so.0]=$(ldconfig -p | awk '$1 == "libtss2-tcti-device.so.0" { print $NF; exit }')
 for name in "${!from[@]}"; do cp -L "${from[$name]}" "$lib/$name"; done
 
 # Each file finds the libraries by itself. A search path in the environment

@@ -898,6 +898,24 @@ pub unsafe extern "C" fn vault_server_change_passphrase(
     })
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_server_set_pin(
+    server: *const VaultServer,
+    passphrase: VaultBytes,
+    pin: VaultBytes,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (server, pass, pin) = unsafe { (object(server)?, passphrase.get()?, pin.get()?) };
+        let mut chip = vault_pin::Tpm::find().ok_or(VaultStatus::NoChip)?;
+        let mut s = server.session.open()?;
+        if !s.main().is_passphrase(pass)? {
+            return Err(VaultStatus::WrongKey);
+        }
+        Ok(s.main_mut().set_pin(pin, &mut chip)?)
+    })
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {

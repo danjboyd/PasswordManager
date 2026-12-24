@@ -52,6 +52,9 @@ pub enum VaultStatus {
     NewDevices = 23,
     Unvouched = 24,
     SignIn = 25,
+    PinOver = 26,
+    TooShort = 27,
+    NoChip = 28,
 }
 
 type Outcome<T = ()> = Result<T, VaultStatus>;
@@ -61,6 +64,9 @@ impl From<vault_store::Error> for VaultStatus {
         use vault_store::Error as E;
         match e {
             E::WrongKey => Self::WrongKey,
+            E::PinOver => Self::PinOver,
+            E::TooShort => Self::TooShort,
+            E::NoChip => Self::NoChip,
             E::NotFound => Self::NotFound,
             E::Exists => Self::Exists,
             E::ReadOnly => Self::ReadOnly,
@@ -498,13 +504,86 @@ pub unsafe extern "C" fn vault_unlock(
         give(out, || {
             let path = Path::new(string(path)?);
             let locked = Locked::open(path)?;
-            let s = locked.unlock(passphrase.get()?).map_err(|(_, e)| e)?;
-            let mut s = Together::new(path, s)?;
-            for (_, one) in s.all_mut() {
-                one.tidy()?;
+            let mut s = locked.unlock(passphrase.get()?).map_err(|(_, e)| e)?;
+            // The chip forgets the PIN's key at every restart. If it can't take
+            // a new one, the passphrase goes on working.
+            if s.has_pin()?
+                && let Some(mut chip) = vault_pin::Tpm::find()
+            {
+                let _ = s.renew_pin(&mut chip);
             }
-            Ok(VaultSession::of(s))
+            together(path, s)
         })
+    })
+}
+
+fn together(path: &Path, s: Session) -> Outcome<VaultSession> {
+    let mut s = Together::new(path, s)?;
+    for (_, one) in s.all_mut() {
+        one.tidy()?;
+    }
+    Ok(VaultSession::of(s))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_takes_pin(path: *const c_char) -> bool {
+    let mut takes = false;
+    let _ = call(|| {
+        // SAFETY: vault.h's contract.
+        let locked = Locked::open(Path::new(unsafe { string(path)? }))?;
+        takes = locked.has_slot()?
+            && vault_pin::Tpm::find().is_some_and(|c| locked.takes_pin(&c).unwrap_or(false));
+        Ok(())
+    });
+    takes
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_unlock_pin(
+    path: *const c_char,
+    pin: VaultBytes,
+    out: *mut *mut VaultSession,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let path = Path::new(string(path)?);
+            let mut chip = vault_pin::Tpm::find().ok_or(VaultStatus::PinOver)?;
+            let s = Locked::open(path)?
+                .unlock_with_pin(pin.get()?, &mut chip)
+                .map_err(|(_, e)| e)?;
+            together(path, s)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn vault_has_chip() -> bool {
+    let mut has = false;
+    let _ = call(|| {
+        has = vault_pin::Tpm::find().is_some();
+        Ok(())
+    });
+    has
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_has_pin(session: *const VaultSession) -> bool {
+    let mut has = false;
+    let _ = call(|| {
+        // SAFETY: vault.h's contract.
+        has = unsafe { object(session)? }.0.open()?.main().has_pin()?;
+        Ok(())
+    });
+    has
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_drop_pin(session: *mut VaultSession) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let s = unsafe { object(session)? };
+        Ok(s.0.open()?.main_mut().drop_pin()?)
     })
 }
 

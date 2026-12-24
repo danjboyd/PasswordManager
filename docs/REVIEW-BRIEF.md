@@ -79,6 +79,11 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
    computers do connect to all of them from the same address.
 13. **Only one page on the internet.** Setup can keep all but the Send to computer page to
    private networks, by the caller's address behind Caddy. Is that a fence worth having?
+14. **The PIN** (`core/store/src/session/pin.rs`, `core/pin/src/tpm.rs`, FORMAT.md
+   section 10). Does counting wrong tries hold against someone who can stop the program or
+   replace the file at any moment? The session to the TPM is salted to its primary key, but
+   nothing checks that key's public part. Is that enough against someone on the wires? The
+   stretched PIN stays in the open vault, to set it again after a restart. Is that wise?
 
 ## What we've done ourselves
 

@@ -89,7 +89,7 @@ static NSString *const draftKey = @"draft";
 {
   for (NSTextField *f in @[_vaultNameField, _myCodeText, _theirCodeField, _theirNameField,
                            _renameField, _personNameField, _workAddressField, _serverNameField,
-                           _pairCodeText])
+                           _pairCodeText, _pinPassField, _pinField, _pinAgainField])
     [f setStringValue: @""];
   [_invitationField setStringValue: @""];
   [_recoveryField setStringValue: @""];

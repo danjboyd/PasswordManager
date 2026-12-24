@@ -621,6 +621,50 @@ static const NSUInteger undoMost = 50;
   } done: done];
 }
 
+- (BOOL) takesPIN
+{
+  return _session == NULL && !_isBusy && vault_takes_pin([_path fileSystemRepresentation]);
+}
+
+- (void) unlockWithPIN: (NSString *)pin done: (VKDone)done
+{
+  NSString *path = _path;
+
+  [self openWith: ^(VaultSession **out) {
+    return VKWithBytes(pin, ^(VaultBytes b) {
+      return vault_unlock_pin([path fileSystemRepresentation], b, out);
+    });
+  } done: ^(NSError *error) {
+    done([error code] == VAULT_WRONG_KEY ? VKSaying(VAULT_WRONG_KEY, @"That isn’t the right PIN.") : error);
+  }];
+}
+
+- (BOOL) canHavePIN { return vault_has_chip(); }
+- (BOOL) hasPIN { return _session != NULL && vault_has_pin(_session); }
+
+- (void) choosePIN: (NSString *)pin passphrase: (NSString *)passphrase done: (VKDone)done
+{
+  NSString *new = [pin copy], *now = [passphrase copy];
+
+  [self aside: ^(VaultServer *server) {
+    return VKWithBytes(now, ^(VaultBytes a) {
+      return VKWithBytes(new, ^(VaultBytes b) {
+        return vault_server_set_pin(server, a, b);
+      });
+    });
+  } at: nil done: ^(VaultStatus s) {
+    NSError *error = nil;
+
+    (void)VKCheck(s, &error);
+    done(error);
+  }];
+}
+
+- (BOOL) removePIN: (NSError **)error
+{
+  return VKCheck(_session != NULL ? vault_drop_pin(_session) : VAULT_LOCKED, error);
+}
+
 - (void) restoreCopy: (NSString *)copy recoveryCode: (NSString *)code
           passphrase: (NSString *)p done: (VKDone)done
 {
