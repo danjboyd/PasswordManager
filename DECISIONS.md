@@ -240,8 +240,16 @@ each author's own. Nothing is built, and nothing needs it before M3.
   folder. It runs on the release it was built on and newer, so Ubuntu 24.04 needs its own.
 - **Removing it, even for good, keeps the database, backups and certificate,** and says how
   to delete them.
-- **Not done:** trying it on a clean machine, a real public certificate, ARM, containers, and
-  keeping only `/get` public. `server/package/test.sh` runs setup in throwaway folders, with
+- **Only the page on the internet:** setup can give Send to computer a name of its own, with
+  a public certificate, while the rest stays behind a VPN. The proxy passes on that page and
+  its relay and nothing else. Both names lead to one computer, and anyone can ask it for the
+  other one. So the server's own name then answers only private networks, including those of
+  WireGuard and Tailscale. A router or container that hides where callers come from
+  defeats that, so keep the server's name out of public DNS too. Home computers that reach
+  the server by a public IPv6 address are refused, and need its IPv4 address.
+  Setup asks about this once the page is part of the package.
+- **Not done:** trying it on a clean machine, a real public certificate, ARM and containers.
+  `server/package/test.sh` runs setup in throwaway folders, with
   stand-ins for systemd and separate users.
 
 ## Work accounts (Dec 24, 2026)

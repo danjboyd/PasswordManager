@@ -42,7 +42,7 @@ cp "$work/caddy" /usr/bin/caddy
 mkdir -p /etc/caddy /var/lib/vaultserver/backups
 echo ':80 { root * /usr/share/caddy }' >/etc/caddy/Caddyfile
 rm /etc/hosts
-echo '127.0.0.1 vault.home.arpa localhost' >/etc/hosts
+echo '127.0.0.1 vault.home.arpa send.example.com localhost' >/etc/hosts
 
 # Stand-ins for what needs a real machine.
 stub() { rm -f "/usr/bin/$1"; cat >"/usr/bin/$1"; chmod 755 "/usr/bin/$1"; }
@@ -117,6 +117,55 @@ printf 'invented passphrase\n%s\n' "$(vaultserver invite)" | "$work/vault" join 
   { cat "$work/ns/connect"; bad "the invitation by name"; }
 echo 'invented passphrase' | "$work/vault" sync >/dev/null || bad "syncing by name"
 fine "a second vault joined by name"
+
+# The page alone at a public name. Its certificate is the proxy's own here, and
+# this computer is told to trust that, for want of an internet.
+caddy_as_public() { sed -i 's/^send.example.com {/&\n\ttls internal/' /etc/caddy/Caddyfile; }
+mkdir -p /usr/lib/vaultserver/get
+printf 'vault.home.arpa\nsend.example.com\n' | terminal "vaultserver setup" >"$work/ns/split" 2>&1 || true
+grep -q 'send.example.com' /etc/caddy/Caddyfile || { cat "$work/ns/split"; bad "setup didn't offer the split"; }
+caddy_as_public
+systemctl reload-or-restart caddy.service
+sleep 1
+page() { curl -ks --max-time 5 -o "$work/ns/body" -w '%{http_code}' --path-as-is "$@" || true; }
+[ "$(page -X POST -H 'Content-Type: application/cbor' --data-binary x https://send.example.com/v1/sends)" = 400 ] ||
+  bad "the page's relay"
+for p in /v1/server /v1/session/challenge /v1/join /v1/pairings/00 /v1/users/00/log /v1/people/00/log /v1/vaults \
+         /v1/notices /v1/sign-in / /get/../v1/server /get/%2e%2e/v1/server /get/..%2fv1/server //v1/server \
+         /get/%2e%2e%2fv1/server /V1/server '/get/;/../../v1/server' /v1/sends/../server /v1/sends/00 /getx; do
+  for m in GET POST PUT; do
+    got=$(page -X $m "https://send.example.com$p")
+    case "$m $p" in "POST /v1/sends/00") continue;; esac
+    # A path under /get is the page's own to refuse. It must not be anything else's.
+    [ "$got" = 404 ] && ! grep -aq 'Home' "$work/ns/body" || bad "the public name answers $m $p: $got"
+  done
+done
+[ "$(page https://vault.home.arpa/v1/server)" = 200 ] || bad "the server from inside"
+fine "at the page's name, nothing but the page and its relay answers"
+# Someone outside who asks this computer for the private name.
+ip addr add 203.0.113.9/32 dev lo
+[ "$(page --interface 203.0.113.9 https://vault.home.arpa/v1/server)" = 000 ] || bad "outsiders reach the server"
+[ "$(page --interface 203.0.113.9 -X POST -H 'Content-Type: application/cbor' --data-binary x https://send.example.com/v1/sends)" = 400 ] ||
+  bad "outsiders don't reach the page"
+ip addr del 203.0.113.9/32 dev lo
+fine "outsiders can't get the rest by asking for the other name"
+vaultserver doctor >"$work/ns/doctor" 2>&1 || true
+grep -q "Browsers don't trust the certificate of https://send.example.com" "$work/ns/doctor" ||
+  { cat "$work/ns/doctor"; bad "doctor and the page"; }
+sed -i 's/^\t\tpath \/get \/get\/\*/\t\tpath \/*/' /etc/caddy/Caddyfile
+systemctl reload-or-restart caddy.service
+sleep 1
+vaultserver doctor >"$work/ns/doctor" 2>&1 || true
+grep -q 'reaches the whole server' "$work/ns/doctor" || { cat "$work/ns/doctor"; bad "doctor missed an open door"; }
+fine "doctor sees when the page's name reaches too much"
+vaultserver setup --address vault.home.arpa >/dev/null 2>&1 || true
+grep -q 'send.example.com' /etc/caddy/Caddyfile || bad "setup again forgot the page's name"
+vaultserver setup --address vault.home.arpa --page-address none >"$work/ns/none" 2>&1 || { cat "$work/ns/none"; bad "undoing the split"; }
+! grep -q 'send.example.com\|@outside' /etc/caddy/Caddyfile || bad "the split is still there"
+for a in vault.home.arpa 192.168.1.5 page.lan nowhere.example.com 'a;b'; do
+  if vaultserver setup --address vault.home.arpa --page-address "$a" >/dev/null 2>&1; then bad "it took $a for the page"; fi
+done
+fine "setup keeps the split, ends it when told, and refuses useless names for the page"
 
 kill "$(cat "$work/ns/pid")"
 sleep 1

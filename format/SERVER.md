@@ -33,7 +33,8 @@ doesn't exist.
 
 `GET /server` gives `1` protocol version, 1; `2` the server's ID, 16 random bytes;
 `3` its name; `4` how often it was restored; `5` 1 if the request came with the address of
-whoever asked, or 0; `6` 1 if work accounts can sign in, or 0.
+whoever asked, or 0; `6` 1 if work accounts can sign in, or 0; and, if the page of section 6 has an address
+of its own, `7` that address.
 
 **An invitation** is `https://address#CODE`, or `https://address#CODE.FINGERPRINT` for
 a server with its own certificate. The code is 20 letters of Crockford's base 32,
@@ -185,7 +186,8 @@ isn't a device and can't sign in.
    `https://`, the ID, and `H("vault/send-key/v1" || key)`, both in hexadecimal. It also
    shows two words: with the hash's bytes as numbers, word `(b0·256 + b1) mod 2048` of
    `core/store/src/words.txt`, counted from 0, and `(b2·256 + b3) mod 90 + 10`.
-3. The person's device refuses a link from any server but its own. It fetches the key with
+3. The person's device refuses a link from any server but its own, by the address it uses
+   or by the page's address that its server gives. It fetches the key with
    `GET /sends/{ID}`, checks its hash, shows the words and asks.
 4. It sends `PUT /sends/{ID}` with `1` the username and password, sealed to that key as in
    FORMAT.md, with the context `"vault/send/v1" || ID || HASH`. The plaintext is the
@@ -193,6 +195,10 @@ isn't a device and can't sign in.
    for entries. The two together are at most 2,048 bytes.
 5. The page asks with `POST /sends/{ID}` and `1` its secret. It gets an empty map while
    nothing is there, and then `1` the sealed message, which the server deletes.
+
+The page needs only `GET /get`, `GET /get/*`, `POST /v1/sends` and `POST /v1/sends/*`. So
+the internet can be let in to those alone, at an address of their own, with everything else
+behind a VPN.
 
 Only people with a device on the server can do steps 3 and 4. A send takes one message and
 ends 2 minutes after step 1. After that, or with a wrong secret, everything is `not-found`.

@@ -1359,6 +1359,14 @@ fn one_password_reaches_a_page_and_then_its_gone() {
     // Nor does a server this vault doesn't use.
     let elsewhere = b.page.code("https://other.example", b.code.id);
     refused(a.look_at_send(&mut w, &elsewhere), "send-elsewhere");
+    // Unless the server says that its page is there.
+    s.sql("UPDATE server SET page = 'https://other.example'");
+    let b = Browser::open(&mut page, "https://other.example").unwrap();
+    let to = a.look_at_send(&mut w, &b.code).unwrap();
+    a.send_to(&mut w, &to, id).unwrap();
+    assert!(b.look(&mut page).unwrap().is_some());
+    let elsewhere = b.page.code("https://else.example", b.code.id);
+    refused(a.look_at_send(&mut w, &elsewhere), "send-elsewhere");
 
     // Two minutes, and no longer.
     let b = Browser::open(&mut page, &at).unwrap();

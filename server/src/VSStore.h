@@ -89,7 +89,10 @@
 
 /// For the administrator's command.
 /// Name the server, or change its address and certificate.
+/// `page` is the address of the Send to computer page, or empty, or nil to
+/// leave it as it is.
 - (BOOL) setUpWithName: (NSString *)name address: (NSString *)address pin: (NSData *)pin
+                  page: (NSString *)page
                  error: (NSError **)error;
 /// Returns the invitation to give to someone. It works once.
 /// `label` is what the administrator calls them.

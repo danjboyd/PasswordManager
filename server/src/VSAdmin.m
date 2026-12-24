@@ -18,8 +18,11 @@
 const char *const VSAdminHelp =
   "vaultserver: the server that Vault's apps sync through. It can't open what it stores.\n\n"
   "  vaultserver setup --address https://NAME [--name NAME] [--certificate FILE]\n"
+  "        [--page-address https://NAME]\n"
   "                             Prepare the database, or change the address. Give the\n"
-  "                             certificate if it's the server's own\n"
+  "                             certificate if it's the server's own. The page for\n"
+  "                             Send to computer can have an address of its own,\n"
+  "                             for when the rest is behind a VPN. \"none\" ends that\n"
   "  vaultserver invite [WHO]   Make an invitation that works once. WHO is a name\n"
   "                             for your own list\n"
   "  vaultserver users          List people, with sizes and dates\n"
@@ -603,6 +606,8 @@ restore(ALNPg *db)
   /* Not there before an upgrade. */
   NSString *signInNow = now == nil ? nil : [[db executeQuery: @"SELECT sign_in FROM server"
     parameters: @[] error: NULL] firstObject][@"sign_in"];
+  NSString *pageNow = now == nil ? nil : [[db executeQuery: @"SELECT page FROM server"
+    parameters: @[] error: NULL] firstObject][@"page"];
 
   if (now != nil && !flag(@"--yes"))
     {
@@ -694,6 +699,8 @@ restore(ALNPg *db)
       /* Who may come in is as it was a moment ago, not as it was then. */
       if (signInNow != nil)
         [db executeCommand: @"UPDATE server SET sign_in = $1" parameters: @[ signInNow ] error: NULL];
+      if (pageNow != nil)
+        [db executeCommand: @"UPDATE server SET page = $1" parameters: @[ pageNow ] error: NULL];
       say(@"Put back %@.\nEach device now asks its owner to confirm, and sends again what the"
           @" backup lacks.\nInvitations made before don't work any more.", [file lastPathComponent]);
       return 0;
@@ -760,6 +767,22 @@ option(NSString *name, NSString *otherwise)
   return at == NSNotFound || at + 1 >= [all count] ? otherwise : all[at + 1];
 }
 
+/// Without encryption, only on this very computer, for trying things out.
+static BOOL
+isAddress(NSString *s)
+{
+  return ([s hasPrefix: @"https://"] || [s hasPrefix: @"http://localhost:"])
+    && [s rangeOfString: @"#"].length == 0;
+}
+
+static NSString *
+noSlash(NSString *s)
+{
+  while ([s hasSuffix: @"/"])
+    s = [s substringToIndex: [s length] - 1];
+  return s;
+}
+
 static int
 setUp(ALNPg *db)
 {
@@ -767,18 +790,35 @@ setUp(ALNPg *db)
   NSString *address = option(@"--address", nil), *file = option(@"--certificate", nil);
   NSData *pin = file == nil ? [NSData data] : VSFingerprint(file);
 
-  /* Without encryption, only on this very computer, for trying things out. */
-  if (!([address hasPrefix: @"https://"] || [address hasPrefix: @"http://localhost:"]) || [address rangeOfString: @"#"].length > 0)
+  NSString *page = option(@"--page-address", nil);
+
+  if (!isAddress(address))
     return fail(@"use --address https://NAME, the address people's computers will use");
   if (pin == nil)
     return fail(@"that isn't a certificate in PEM form");
-  while ([address hasSuffix: @"/"])
-    address = [address substringToIndex: [address length] - 1];
+  address = noSlash(address);
+  if ([page isEqual: @"none"])
+    page = @"";
+  else if (page != nil)
+    {
+      page = noSlash(page);
+      if (!isAddress(page) || [page isEqual: address])
+        return fail(@"--page-address needs another https:// address than the server's own");
+    }
   if (migrate(db) != 0)
     return 1;
   if (![[[VSStore alloc] initWithDatabase: db] setUpWithName: option(@"--name", @"Home")
-                                                     address: address pin: pin error: &e])
+                                                     address: address pin: pin page: page error: &e])
     return failed(@"the server couldn't be set up", e);
+  return 0;
+}
+
+/// For the installed command, which sets up the TLS proxy with it.
+static int
+pageAddress(ALNPg *db)
+{
+  say(@"%@", [[db executeQuery: @"SELECT page FROM server" parameters: @[] error: NULL]
+    firstObject][@"page"] ?: @"");
   return 0;
 }
 
@@ -931,6 +971,79 @@ checkAddress(NSDictionary *server)
   ERR_clear_error();
 }
 
+/// Ask one address one thing, as a stranger's browser would. nil if it can't.
+static NSData *
+asStranger(NSURL *url, NSString *request, const void *body, size_t size, BOOL *trusted)
+{
+  NSMutableData *all = nil;
+  SSL_CTX *ctx = SSL_CTX_new(TLS_client_method());
+  BIO *b = NULL;
+  SSL *ssl = NULL;
+  NSString *where = [NSString stringWithFormat: @"%@:%d", [url host],
+    [url port] == nil ? 443 : [[url port] intValue]];
+  char buffer[4096];
+  int n;
+
+  SSL_CTX_set_default_verify_paths(ctx);
+  b = BIO_new_ssl_connect(ctx);
+  BIO_get_ssl(b, &ssl);
+  SSL_set_tlsext_host_name(ssl, [[url host] UTF8String]);
+  SSL_set1_host(ssl, [[url host] UTF8String]);
+  BIO_set_conn_hostname(b, [where UTF8String]);
+  if (BIO_do_connect(b) > 0 && BIO_do_handshake(b) > 0)
+    {
+      *trusted = SSL_get_verify_result(ssl) == X509_V_OK;
+      all = [NSMutableData data];
+      BIO_puts(b, [[NSString stringWithFormat: @"%@ HTTP/1.1\r\nHost: %@\r\nConnection: close\r\n"
+        @"Content-Type: application/cbor\r\nContent-Length: %zu\r\n\r\n", request, [url host], size]
+        UTF8String]);
+      if (size > 0)
+        BIO_write(b, body, (int)size);
+      while ([all length] < 65536 && (n = BIO_read(b, buffer, sizeof buffer)) > 0)
+        [all appendBytes: buffer length: (NSUInteger)n];
+    }
+  BIO_free_all(b);
+  SSL_CTX_free(ctx);
+  ERR_clear_error();
+  return all;
+}
+
+/// The page's own address must lead to the page and to nothing else.
+static void
+checkPage(NSString *page, NSData *serverID)
+{
+  NSURL *url = [NSURL URLWithString: page];
+  BOOL trusted = NO;
+  NSData *all, *refusal = [@"malformed" dataUsingEncoding: NSUTF8StringEncoding];
+
+  signal(SIGALRM, tooSlow);
+  alarm(30);
+  all = asStranger(url, @"GET /v1/server", NULL, 0, &trusted);
+  if (all == nil)
+    /* Many home routers don't lead back in, so this may be no fault. */
+    say(@"note   %@ can't be reached from here. Try %@/get from a phone that isn't on your network.",
+        page, page);
+  else if ([all rangeOfData: serverID options: 0 range: NSMakeRange(0, [all length])].length > 0)
+    fault([NSString stringWithFormat: @"%@ reaches the whole server, not only the page.", page],
+          @"Run vaultserver setup again, or let the TLS proxy pass on only GET /get and /get/*,"
+          @" and POST /v1/sends and /v1/sends/*.");
+  else if (!trusted)
+    fault([NSString stringWithFormat: @"Browsers don't trust the certificate of %@.", page],
+          @"Check that the TLS proxy could get one. It needs ports 80 and 443 open to the internet.");
+  else
+    {
+      /* Nothing is made by this: the server refuses it as malformed. */
+      all = asStranger(url, @"POST /v1/sends", "\xff", 1, &trusted);
+      if ([all rangeOfData: refusal options: 0 range: NSMakeRange(0, [all length])].length > 0)
+        fine([NSString stringWithFormat: @"%@ reaches the page for Send to computer, and nothing else.", page]);
+      else
+        fault([NSString stringWithFormat: @"%@ doesn't reach this server.", page],
+              @"Point the TLS proxy at 127.0.0.1:7443 for GET /get and /get/*, and POST /v1/sends"
+              @" and /v1/sends/*.");
+    }
+  alarm(0);
+}
+
 static int
 doctor(ALNPg *db)
 {
@@ -950,7 +1063,7 @@ doctor(ALNPg *db)
       return 1;
     }
   fine(@"The database is up to date.");
-  NSDictionary *server = [[db executeQuery: @"SELECT id, address, pin, sign_in FROM server"
+  NSDictionary *server = [[db executeQuery: @"SELECT id, address, pin, sign_in, page FROM server"
                                 parameters: @[] error: NULL] firstObject];
 
   if (server == nil)
@@ -959,6 +1072,8 @@ doctor(ALNPg *db)
       return 1;
     }
   checkAddress(server);
+  if ([server[@"page"] length] > 0)
+    checkPage(server[@"page"], server[@"id"]);
   if ([server[@"sign_in"] length] > 0)
     {
       NSString *problem = [[[VSSignIn alloc] initWithStore: [[VSStore alloc] initWithDatabase: db]] problem];
@@ -1023,6 +1138,7 @@ VSAdminRun(NSString *command, ALNPg *db)
     { "setup", setUp }, { "invite", invite }, { "users", users }, { "devices", devices },
     { "policy", policy }, { "backup", backup }, { "nightly", nightly }, { "restore", restore },
     { "upgrade", upgrade }, { "doctor", doctor }, { "sign-in", signIn },
+    { "page-address", pageAddress },
   };
 
   umask(077);

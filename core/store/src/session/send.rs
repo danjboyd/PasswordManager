@@ -43,7 +43,13 @@ impl Session {
         // A browser leaves the usual port out of the page's address.
         let plain = |a: &str| a.strip_suffix(":443").unwrap_or(a).to_ascii_lowercase();
         if plain(&link.address) != plain(&code.address) {
-            return Err(Error::Refused("send-elsewhere".into()));
+            // Where the rest is behind a VPN, the page has an address of its own.
+            let mut m = call(wire, "GET", "/v1/server", None, None)?;
+            let page = m.0.remove(&7);
+            let page = page.as_ref().and_then(Value::as_text);
+            if page.is_none_or(|p| plain(p) != plain(&code.address)) {
+                return Err(Error::Refused("send-elsewhere".into()));
+            }
         }
         let mut m = self.ask(wire, "GET", code, None)?;
         let key = m.bytes(1).map_err(|_| bad())?;

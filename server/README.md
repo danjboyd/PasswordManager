@@ -20,6 +20,7 @@ It backs up every night to `/var/lib/vaultserver/backups`. Keep copies on anothe
 | Invite someone else | `sudo vaultserver invite NAME` |
 | Look for faults | `sudo vaultserver doctor` |
 | Put a backup back | `sudo vaultserver restore FILE` |
+| Let the internet reach only the Send to computer page | `sudo vaultserver setup --address NAME --page-address OTHER-NAME` |
 | See everything else | `vaultserver help` |
 
 Settings such as another database are in `/etc/vaultserver/environment`.

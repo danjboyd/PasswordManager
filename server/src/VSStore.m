@@ -186,7 +186,7 @@ announce(ALNPgConnection *c, NSString *what)
 - (NSDictionary *) server: (VSRefusal **)no
 {
   return [self transaction: ^id(ALNPgConnection *c) {
-    NSDictionary *row = [rows(c, @"SELECT id, name, restores, sign_in FROM server", @[]) firstObject];
+    NSDictionary *row = [rows(c, @"SELECT id, name, restores, sign_in, page FROM server", @[]) firstObject];
 
     if (row == nil)
       refuse(@"not-set-up", 503);
@@ -205,12 +205,13 @@ serverID(ALNPgConnection *c)
 }
 
 - (BOOL) setUpWithName: (NSString *)name address: (NSString *)address pin: (NSData *)pin
-                 error: (NSError **)error
+                  page: (NSString *)page error: (NSError **)error
 {
   return [_database executeCommand:
-    @"INSERT INTO server (id, name, address, pin) VALUES ($1, $2, $3, $4)"
-    @" ON CONFLICT (one) DO UPDATE SET name = $2, address = $3, pin = $4"
-    parameters: @[ VSRandom(16), name, address, pin ] error: error] == 1;
+    @"INSERT INTO server (id, name, address, pin, page) VALUES ($1, $2, $3, $4, coalesce($5, ''))"
+    @" ON CONFLICT (one) DO UPDATE SET name = $2, address = $3, pin = $4,"
+    @" page = coalesce($5, server.page)"
+    parameters: @[ VSRandom(16), name, address, pin, page ?: [NSNull null] ] error: error] == 1;
 }
 
 static NSData *

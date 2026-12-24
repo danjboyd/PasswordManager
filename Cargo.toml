@@ -27,6 +27,7 @@ vault-send = { path = "core/send" }
 zeroize = "1.9.2"
 
 [workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"
 

@@ -72,7 +72,11 @@ const MOST_MEMORY: u64 = 2 << 30;
 /// The most bytes to pass through in all, which takes minutes.
 const MOST_WORK: u64 = 512 << 30;
 /// The same for files that use AES, whose rounds are far shorter.
-const MOST_ROUNDS: u64 = 4_000_000_000;
+const MOST_ROUNDS: u64 = if cfg!(fuzzing) {
+    1_000_000
+} else {
+    4_000_000_000
+};
 
 /// Take a piece with its length in front, in `N` bytes.
 fn piece<'a, const N: usize>(b: &mut &'a [u8]) -> Option<&'a [u8]> {

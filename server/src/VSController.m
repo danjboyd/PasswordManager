@@ -139,11 +139,14 @@ static const Route routes[] = {
   NSDictionary *s = [store server: &no];
 
   _no = no;
-  return [self reply: s == nil ? nil
-    : @{ @1: @1, @2: s[@"id"], @3: s[@"name"], @4: s[@"restores"],
+  NSMutableDictionary *m = s == nil ? nil : [@{ @1: @1, @2: s[@"id"], @3: s[@"name"], @4: s[@"restores"],
          /* For the doctor: without it, everyone shares one limit. */
          @5: [[self.context.request headerValueForName: @"x-forwarded-for"] length] > 0 ? @1 : @0,
-         @6: [s[@"sign_in"] length] > 0 ? @1 : @0 }];
+         @6: [s[@"sign_in"] length] > 0 ? @1 : @0 } mutableCopy];
+
+  if ([s[@"page"] length] > 0)
+    m[@7] = s[@"page"];
+  return [self reply: m];
 }
 
 /* ---- Work accounts. A browser asks for these two, not an app ---- */
