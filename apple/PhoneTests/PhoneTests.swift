@@ -145,7 +145,8 @@ final class PhoneTests: XCTestCase {
 
         // Pulling down brings the search field.
         XCTAssertFalse(app.textFields["search"].exists)
-        row.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
         type("cc", into: app.textFields["search"])
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "the search narrows the list")
         picture("22-search")
