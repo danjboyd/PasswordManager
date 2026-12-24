@@ -1,5 +1,6 @@
 //! Broken and hostile bytes never crash a reader, and whatever a reader
-//! accepts it writes back exactly. A coverage-guided fuzzer comes later.
+//! accepts it writes back exactly.
+//! `fuzz/` has the coverage-guided fuzzer.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use vault_model::sim::{Rand, run};
@@ -53,6 +54,13 @@ fn damaged_bytes_are_refused_or_mean_exactly_what_they_say() {
         }
     }
     let seen = run(0).heads[0].summary.seen.clone();
+    // Where the coverage-guided fuzzer starts from.
+    if let Some(dir) = std::env::var_os("VAULT_SEEDS") {
+        for (n, (kind, b)) in seeds.iter().enumerate() {
+            let name = std::path::Path::new(&dir).join(format!("seed{n}"));
+            std::fs::write(name, [&[*kind], &b[..]].concat()).unwrap();
+        }
+    }
     let (mut r, mut accepted) = (Rand::new(1), 0);
     for _ in 0..runs {
         let (kind, mut b) = seeds[r.below(seeds.len())].clone();

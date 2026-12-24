@@ -66,11 +66,58 @@ pub fn is(file: &[u8]) -> bool {
     file.starts_with(&[0x03, 0xd9, 0xa2, 0x9a])
 }
 
+/// The most memory a file may ask for. `KeePassXC` offers 64 MB by default and
+/// up to 1 GB for ordinary use.
+const MOST_MEMORY: u64 = 2 << 30;
+
+/// Take a piece with its length in front.
+fn piece<'a>(b: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let (len, rest) = b.split_first_chunk::<4>()?;
+    let (piece, rest) = rest.split_at_checked(usize::try_from(u32::from_le_bytes(*len)).ok()?)?;
+    *b = rest;
+    Some(piece)
+}
+
+/// The most memory that opening a KDBX 4 file could take. The file says so
+/// itself, before any password is checked. It may say so more than once.
+fn memory(file: &[u8]) -> u64 {
+    let mut most = 0;
+    let Some((start, mut rest)) = file.split_first_chunk::<12>() else {
+        return 0;
+    };
+    // The major version. Older files can't ask for memory.
+    if start[10] != 4 {
+        return 0;
+    }
+    while let Some((&id, after)) = rest.split_first() {
+        rest = after;
+        let Some(field) = piece(&mut rest).filter(|_| id != 0) else {
+            break;
+        };
+        let mut d = field.get(2..).filter(|_| id == 11).unwrap_or_default();
+        while let Some((_, after)) = d.split_first() {
+            d = after;
+            let (Some(name), Some(value)) = (piece(&mut d), piece(&mut d)) else {
+                break;
+            };
+            if let (b"M", Ok(v)) = (name, value.try_into()) {
+                most = most.max(u64::from_le_bytes(v));
+            }
+        }
+    }
+    most
+}
+
 /// Read a KeePass file. The same file always gives the same entry IDs.
 ///
 /// # Errors
 /// [`Error::WrongKey`] or [`Error::Unreadable`].
 pub fn read(file: &[u8], password: &str, key_file: Option<&[u8]>, vault: VaultId) -> Result<Read> {
+    if memory(file) > MOST_MEMORY {
+        return Err(Error::Unreadable(
+            "opening it would take more than 2 GB of memory. Lower that in KeePass first".into(),
+        ));
+    }
     let db = Database::parse(file, key(password, key_file)?).map_err(|e| match e {
         // The older format has no check of its own, so a wrong password shows
         // up as contents that don't decrypt.

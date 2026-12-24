@@ -1,0 +1,52 @@
+# Coverage-guided fuzzing. See run.sh. Its own workspace, so that nothing here
+# is part of what we ship.
+[package]
+name = "vault-fuzz"
+version = "0.0.1"
+edition = "2024"
+license = "ISC"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tempfile = "3"
+vault-convert = { path = "../core/convert" }
+vault-crypto = { path = "../core/crypto-use" }
+vault-model = { path = "../core/model" }
+vault-server-check = { path = "../server/check" }
+vault-store = { path = "../core/store" }
+vault-sync = { path = "../core/sync" }
+vault-verify = { path = "../core/verify" }
+
+[profile.release]
+debug = 1
+overflow-checks = true
+
+[[bin]]
+name = "formats"
+path = "fuzz_targets/formats.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "files"
+path = "fuzz_targets/files.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "server"
+path = "fuzz_targets/server.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "hostile"
+path = "fuzz_targets/hostile.rs"
+test = false
+bench = false
