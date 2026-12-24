@@ -422,3 +422,7 @@ A second agent attacked the code for several servers and the PIN, and proved wha
 - The Linux app follows the desktop's scale and text size, which desktops give together as `Xft.dpi`. Everything grows, not only the text. It reads this when it starts.
 - Laid out right to left, nothing is cut off. The text itself stays at the left of its place, and Cromatica's slanted shapes don't turn round. There's no translation yet, so nobody sees this.
 - On Windows, a program can lock little memory and keep only 512 blocks out of crash reports. OpenVault's pull request 8 fixes a failure when threads compete. Until it's in, our Windows tests run one at a time.
+
+## A leak on ARM, from blocks on the stack (Dec 24, 2026)
+
+GitHub's ARM machine found it: every request to the server kept its whole contents in memory. libobjc2's `objc_retain` copies a block that's still on the stack and returns the copy. Clang assumes it got the same pointer back. On x86 it happens to use the one returned; on ARM, with `-O2`, it releases the first one, and the copy is never freed. The server now copies such blocks itself (`VSStore`'s `transaction:`). The server's memory test runs on ARM for every change. The cause belongs in the runtime, and Arlen passes blocks of its own this way, so smaller leaks may remain on ARM until that's fixed.

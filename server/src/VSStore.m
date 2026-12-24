@@ -70,12 +70,17 @@ literals(NSArray *values)
 
 typedef id (^Work)(ALNPgConnection *c);
 
-- (id) transaction: (Work)work refusal: (VSRefusal **)no
+/* GNUstep's runtime copies a block that's still on the stack when ARC retains
+ * it, and gives back the copy. Clang may go on with the first one, as it does
+ * on ARM, and then the copy and all it holds are never freed: here, the whole
+ * request. So blocks go to the heap first, and nothing retains one before. */
+- (id) transaction: (__unsafe_unretained Work)unsafe refusal: (VSRefusal **)no
 {
+  Work work = [unsafe copy];
   __block id result = nil;
   __block VSRefusal *refusal = nil;
   NSError *error = nil;
-  BOOL done = [_database withTransaction: ^BOOL(ALNPgConnection *c, NSError **e) {
+  BOOL (^all)(ALNPgConnection *, NSError **) = [^BOOL(ALNPgConnection *c, NSError **e) {
     @try
       {
         result = work(c);
@@ -88,7 +93,8 @@ typedef id (^Work)(ALNPgConnection *c);
           *e = [NSError errorWithDomain: @"VSStop" code: 1 userInfo: nil];
         return NO;
       }
-  } error: &error];
+  } copy];
+  BOOL done = [_database withTransaction: all error: &error];
 
   if (done)
     return result;
