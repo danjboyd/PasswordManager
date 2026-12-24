@@ -7,8 +7,12 @@ struct FirstScreen: View {
 
     @EnvironmentObject private var model: Model
     @State private var way = Way.welcome
-    @State private var pass = "", again = "", server = "", code = ""
-    @State private var problem = "", busy = false
+    @State private var pass = ""
+    @State private var again = ""
+    @State private var server = ""
+    @State private var code = ""
+    @State private var problem = ""
+    @State private var busy = false
     @State private var pairing: String?
     @State private var picks = false
     @State private var copyPath = ""

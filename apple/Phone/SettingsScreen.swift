@@ -6,7 +6,9 @@ struct SettingsScreen: View {
     @EnvironmentObject private var model: Model
     @State private var code: String?
     @State private var asks: Asking?
-    @State private var typed = "", second = "", third = ""
+    @State private var typed = ""
+    @State private var second = ""
+    @State private var third = ""
     @State private var words = ""
     @State private var picks = false
     @State private var file = ""
