@@ -1507,3 +1507,51 @@ fn one_password_reaches_a_page_and_then_its_gone() {
     let end = (0..40).find_map(|_| Browser::open(&mut page, &at).err());
     refused(Err::<(), _>(end.unwrap()), "busy");
 }
+
+/// Needs `make -C server page` first.
+#[test]
+fn the_page_is_served_whole_and_can_reach_nothing_else() {
+    let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/get");
+    let Some(s) = Server::start() else { return };
+    let get = |path: &str| {
+        let url = format!("{}{path}", s.proxy.address);
+        let o = Command::new("curl")
+            .args(["-ski", "--noproxy", "*", &url])
+            .output();
+        o.unwrap().stdout
+    };
+    if !web.join("page.wasm").exists() {
+        assert!(get("/get").starts_with(b"HTTP/1.1 404"));
+        eprintln!("SKIPPED: the page isn't built");
+        return;
+    }
+    for (path, file, kind) in [
+        ("/get", "page.html", "text/html"),
+        ("/get/page.css", "page.css", "text/css"),
+        ("/get/page.js", "page.js", "text/javascript"),
+        ("/get/page.wasm", "page.wasm", "application/wasm"),
+        ("/get/medium.ttf", "medium.ttf", "font/ttf"),
+    ] {
+        let reply = get(path);
+        let at = reply.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(&reply[..at]).to_lowercase();
+        assert!(head.starts_with("http/1.1 200"), "{path}: {head}");
+        assert!(head.contains(&format!("content-type: {kind}")), "{head}");
+        assert!(head.contains("cache-control: no-store"), "{head}");
+        let rules = head
+            .lines()
+            .filter(|l| l.starts_with("content-security-policy:"));
+        let rules: Vec<_> = rules.collect();
+        assert_eq!(rules.len(), 1, "{head}");
+        assert!(rules[0].contains("default-src 'none'; script-src 'self' 'wasm-unsafe-eval';"));
+        assert!(!head.contains("set-cookie"), "{head}");
+        assert_eq!(reply[at + 4..], std::fs::read(web.join(file)).unwrap());
+    }
+    for path in [
+        "/get/OFL.txt",
+        "/get/..%2Fconfig%2Fapp.plist",
+        "/get/page.map",
+    ] {
+        assert!(get(path).starts_with(b"HTTP/1.1 404"), "{path}");
+    }
+}

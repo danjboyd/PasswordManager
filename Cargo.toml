@@ -13,9 +13,9 @@ publish = false
 
 [workspace.dependencies]
 # OpenVault's crates, pinned to one commit (spec, Architecture).
-crypto = { package = "openvault-crypto", git = "https://github.com/danjboyd/OpenVault", rev = "83af9b74204693ece874d1d817b804d12accaf88" }
+crypto = { package = "openvault-crypto", git = "https://github.com/danjboyd/OpenVault", rev = "83af9b74204693ece874d1d817b804d12accaf88", default-features = false }
 memlock = { package = "openvault-memlock", git = "https://github.com/danjboyd/OpenVault", rev = "83af9b74204693ece874d1d817b804d12accaf88" }
-vault-crypto = { path = "core/crypto-use" }
+vault-crypto = { path = "core/crypto-use", default-features = false }
 vault-model = { path = "core/model" }
 vault-verify = { path = "core/verify" }
 vault-store = { path = "core/store" }
@@ -42,3 +42,8 @@ overflow-checks = true
 
 [profile.dev.package."*"]
 opt-level = 2        # Argon2 and the signatures are unusably slow without it
+
+# Until OpenVault has the provider for the page. Not for main.
+[patch."https://github.com/danjboyd/OpenVault"]
+openvault-crypto = { path = "../OpenVault/crates/crypto" }
+openvault-memlock = { path = "../OpenVault/crates/memlock" }

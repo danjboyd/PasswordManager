@@ -12,7 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-vault-crypto.workspace = true
+vault-crypto = { workspace = true, features = ["device"] }
 vault-model.workspace = true
 vault-store.workspace = true
 zxcvbn = { version = "3.1", default-features = false }

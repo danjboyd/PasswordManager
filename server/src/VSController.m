@@ -27,6 +27,8 @@ static const Route routes[] = {
   { "POST", "/v1/pairings/:id", "offer", 16384 },
   { "GET", "/v1/pairings/:id", "pairing", 0 },
   { "PUT", "/v1/pairings/:id", "answer", 16384 },
+  { "GET", "/get", "page", 0 },
+  { "GET", "/get/:file", "page", 0 },
   { "POST", "/v1/sends", "startSend", 2048 },
   { "GET", "/v1/sends/:id", "sendKey", 0 },
   { "PUT", "/v1/sends/:id", "fillSend", 8192 },
@@ -404,6 +406,56 @@ static NSString *const cookie = @"__Host-vault-sign-in";
 
   _no = no;
   return [self reply: ok ? @{} : nil];
+}
+
+/* ---- Send to computer ---- */
+
+/// The page and its parts, read once. Only these names exist.
+static NSDictionary<NSString *, NSArray *> *
+pageFiles(void)
+{
+  static NSDictionary *files;
+  static dispatch_once_t once;
+
+  dispatch_once(&once, ^{
+    NSString *root = [[NSProcessInfo processInfo] environment][@"ARLEN_APP_ROOT"] ?: @".";
+    NSDictionary *types = @{ @"page.html": @"text/html; charset=utf-8", @"page.css": @"text/css; charset=utf-8",
+      @"page.js": @"text/javascript; charset=utf-8", @"page.wasm": @"application/wasm",
+      @"regular.ttf": @"font/ttf", @"medium.ttf": @"font/ttf" };
+    NSMutableDictionary *m = [NSMutableDictionary dictionary];
+
+    for (NSString *name in types)
+      {
+        NSData *d = [NSData dataWithContentsOfFile:
+          [[root stringByAppendingPathComponent: @"get"] stringByAppendingPathComponent: name]];
+
+        if (d != nil)
+          m[name] = @[ d, types[name] ];
+      }
+    /* All of it or none: half a page would only confuse. */
+    files = [m count] == [types count] ? m : @{};
+  });
+  return files;
+}
+
+- (id) page: (ALNContext *)ctx
+{
+  (void)ctx;
+  NSString *name = [self stringParamForName: @"file"];
+  NSArray *file = pageFiles()[[name length] == 0 ? @"page.html" : name];
+  ALNResponse *r = self.context.response;
+
+  if (file == nil)
+    return [self refuse: @"not-found" status: 404];
+  [r setHeader: @"Cache-Control" value: @"no-store"];
+  [r setHeader: @"Referrer-Policy" value: @"no-referrer"];
+  [r setHeader: @"X-Content-Type-Options" value: @"nosniff"];
+  [r setHeader: @"Cross-Origin-Opener-Policy" value: @"same-origin"];
+  [r setHeader: @"Content-Security-Policy" value:
+    @"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self';"
+    @" connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"];
+  [self renderData: file[0] contentType: file[1]];
+  return nil;
 }
 
 /* The page isn't anyone's device, so it needs no session. Whoever sends does. */

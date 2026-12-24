@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="robots" content="noindex">
+<title>Get one password</title>
+<link rel="stylesheet" href="/get/page.css">
+<script src="/get/page.js" defer></script>
+<header><div><b>Vault</b><span>One at a time</span></div></header>
+<main>
+  <section id="wait" hidden>
+    <h1>Get one password</h1>
+    <p>Point your phone at this code. Use its camera, or Send to computer in the app.</p>
+    <canvas id="qr" role="img" aria-label="Code to scan"></canvas>
+    <p id="words"></p>
+    <button id="copy-code" class="quiet">Copy the code as text</button>
+  </section>
+  <section id="got" hidden>
+    <h1>From your phone</h1>
+    <p>Disappears in <span id="left">60</span> seconds. Nothing else was sent.</p>
+    <dl>
+      <div id="user-row"><dt>Sign-in name</dt><dd id="user"></dd>
+        <button id="copy-user">Copy</button></div>
+      <div><dt>Password</dt><dd id="password"></dd>
+        <button id="show" aria-pressed="false">Show</button><button id="copy-password">Copy</button></div>
+    </dl>
+    <button id="done" class="main">Done</button>
+  </section>
+  <section id="end" hidden>
+    <h1 id="end-title"></h1>
+    <p id="end-text"></p>
+    <button id="again" class="main">Get a password</button>
+  </section>
+  <noscript><h1>This page needs JavaScript</h1><p>It decrypts the password here, so that the server can’t.</p></noscript>
+</main>
+</html>

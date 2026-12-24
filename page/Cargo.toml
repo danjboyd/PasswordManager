@@ -1,0 +1,39 @@
+# The encryption for the server's /get page (Send to computer), compiled to
+# WebAssembly. Its own workspace: it has another target and another provider.
+[package]
+name = "vault-page"
+version = "0.0.1"
+edition = "2024"
+license = "ISC"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+
+[dependencies]
+getrandom = "0.4"
+qrcodegen = "1.8"
+vault-crypto = { path = "../core/crypto-use", default-features = false, features = ["page"] }
+vault-model = { path = "../core/model" }
+vault-send = { path = "../core/send" }
+zeroize = "1.9.2"
+
+[dev-dependencies]
+vault-send = { path = "../core/send" }
+# With this the test seals as the apps do, with aws-lc-rs.
+vault-crypto = { path = "../core/crypto-use", features = ["device"] }
+wasmi = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+overflow-checks = true
+
+# Until OpenVault has the provider for this. Not for main.
+[patch."https://github.com/danjboyd/OpenVault"]
+openvault-crypto = { path = "../../OpenVault/crates/crypto" }
+openvault-memlock = { path = "../../OpenVault/crates/memlock" }

@@ -11,5 +11,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-vault-crypto.workspace = true
+vault-crypto = { workspace = true, features = ["device"] }
 vault-model.workspace = true

@@ -16,5 +16,12 @@ crypto.workspace = true
 memlock.workspace = true
 zeroize.workspace = true
 # These two move into OpenVault's crypto crate (DECISIONS.md, addition 5).
-argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
-aws-lc-rs = "1.19.0"
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"], optional = true }
+aws-lc-rs = { version = "1.19.0", optional = true }
+
+[features]
+default = ["device"]
+# Signing, passphrases and codes: everything but the page for Send to computer.
+device = ["dep:argon2", "dep:aws-lc-rs", "crypto/provider-aws-lc"]
+# For that page, which runs where aws-lc doesn't build.
+page = ["crypto/provider-client"]
