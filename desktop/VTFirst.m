@@ -3,7 +3,7 @@
 #include "vault.h"
 
 @interface VTFirst () <NSTextFieldDelegate>
-@property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton, *printButton;
+@property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton, *printButton, *keepassButton;
 @property (nonatomic, strong) NSTextField *codeField, *serverField, *passphraseField, *againField;
 @property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading, *unlockLabel;
 @property (nonatomic, strong) TRDialog *fingerprint, *browserDialog;
@@ -19,6 +19,7 @@
 - (IBAction) makeCode: (id)sender;
 - (IBAction) saveCopy: (id)sender;
 - (IBAction) finish: (id)sender;
+- (IBAction) finishWithFile: (id)sender;
 - (IBAction) unlock: (id)sender;
 - (IBAction) usePassphrase: (id)sender;
 @end
@@ -396,7 +397,16 @@
 {
   [self screenWillGo];
   if ([_window showScreen: @"Safety" owner: self] == nil)
-    [self open];
+    {
+      [self open];
+      return;
+    }
+  /* Someone who chose Start may still have passwords elsewhere. */
+  [(TRBoxView *)[_keepassButton superview] setHidden: _file != nil || [[_vault rows] count] > 0
+                                         forSubview: _keepassButton];
+  [(TRBoxView *)[_keepassButton superview] layoutTrellisIfNeeded];
+  /* The focus ring only follows after a key or a click, and this is neither. */
+  [_window update];
 }
 
 - (IBAction) makeCode: (id)sender
@@ -450,6 +460,16 @@
 
 - (IBAction) finish: (id)sender
 {
+  [self open];
+}
+
+- (IBAction) finishWithFile: (id)sender
+{
+  NSString *f = VTChooseFile(@[@"kdbx", @"csv"]);
+
+  if (f == nil)
+    return;
+  _file = f;
   [self open];
 }
 

@@ -413,10 +413,20 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
     @" with a saved copy. Both are in Settings too, under Recovery."];
   [self way: @"Make a recovery code" action: @selector(makeCode:) main: NO];
   [self way: @"Save a copy in a folder…" action: @selector(saveCopy:) main: NO];
+  /* Someone who chose Start may still have passwords elsewhere. */
+  if ([[_vault rows] count] == 0)
+    [self way: @"Bring in a KeePass file…" action: @selector(finishWithFile:) main: NO];
   [self go: @"Go to my passwords" action: @selector(finish:) back: NO];
 }
 
 - (void) finish: (id)sender { (void)sender; [self open]; }
+
+- (void) finishWithFile: (id)sender
+{
+  [self open];
+  /* The list has taken over the window, and brings in files itself. */
+  [NSApp sendAction: @selector(bringIn:) to: nil from: sender];
+}
 
 - (void) makeCode: (NSButton *)b
 {
