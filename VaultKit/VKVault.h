@@ -191,6 +191,11 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) unlockWithPassphrase: (NSString *)passphrase done: (VKDone)done;
 - (void) restoreCopy: (NSString *)copyPath recoveryCode: (NSString *)code
           passphrase: (NSString *)passphrase done: (VKDone)done;
+/* From the server with the recovery code alone, when every computer is lost.
+ * `fingerprint` comes from -meetServer:done:, and a person has compared it. */
+- (void) recoverFromServer: (NSString *)address fingerprint: (NSString *)fingerprint
+              recoveryCode: (NSString *)code passphrase: (NSString *)passphrase
+                      done: (VKDone)done;
 /* Make this computer's vault from another computer's, through their server.
  * `showCode` gets the code to type there. Then it waits, for 10 minutes at most. */
 - (void) pairWithServer: (NSString *)address passphrase: (NSString *)passphrase

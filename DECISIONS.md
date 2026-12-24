@@ -198,6 +198,12 @@ each author's own. Nothing is built, and nothing needs it before M3.
   already knows as a device, and adds the new one. Devices added on both sides are
   joined. If a device was *removed* here while the server's list also changed, it
   stops and says so, because dropping a removal in silence would let that device in.
+- **A new computer with nothing but the recovery code** can fetch everything from the
+  server (`vault recover`). The server knows the code's public keys, so it could make up a
+  person who holds them and collect what's saved next. So a code signs whose it is when it's
+  made, and nothing is fetched without that. What it can't show is whether the server holds
+  back the newest changes. The app then asks for the lost computers to be removed.
+  With a work account that's due to sign in, only the command can do it so far.
 - **A server with its own certificate** can't be checked by a recovery code, so
   `reconnect` shows the fingerprint and asks.
 - **Another device's unsent change** that no longer fits is put forward under this

@@ -62,7 +62,18 @@ pub fn describe_public(
         opening,
         kind,
         name,
+        vouched: None,
     })
+}
+
+/// Have a new recovery code vouch for the person it's for, as they are now.
+///
+/// # Errors
+/// If cryptography fails.
+pub fn vouch(code: &mut Device, keys: &DeviceKeys, log: &UserLog) -> Result<()> {
+    let message = people::code_message(log.id, &log.last);
+    code.vouched = Some(keys.sign.sign(people::CODE_LABEL, &message)?.encode());
+    Ok(())
 }
 
 /// The ID a device's keys give it.

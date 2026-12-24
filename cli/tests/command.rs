@@ -513,6 +513,21 @@ fn two_computers_and_a_server_at_the_command_line() {
     let (ok, _) = a.try_it(&["sync"], &format!("{PASS}\n"));
     assert!(!ok);
 
+    // A fourth has nothing but the address and the code.
+    let d = Vault(tempfile::tempdir().unwrap());
+    let recover = |v: &Vault, code: &str| v.try_it(&["recover", &at], &format!("{code}{PASS}\n"));
+    let (ok, why) = recover(&d, &format!("{}\n", "AAAA-".repeat(8)));
+    assert!(!ok && !d.0.path().join("v.db").exists(), "{why}");
+    let (ok, said) = recover(&d, &code);
+    assert!(ok && said.contains("has 3 entries"), "{said}");
+    assert!(
+        said.contains("can still open everything") && said.contains(name),
+        "{said}"
+    );
+    assert_eq!(d.unlocked(&["get", "Phone", "--show"], ""), "invented-3\n");
+    let (ok, why) = recover(&d, &code);
+    assert!(!ok && why.contains("already a vault"), "{why}");
+
     // Offline, everything here still works.
     server.stop();
     a.unlocked(&["add", "Later"], "");

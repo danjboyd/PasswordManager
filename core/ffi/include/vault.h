@@ -53,8 +53,10 @@ typedef enum VaultStatus {
   VAULT_LOCKED = 22,       /* the session was freed meanwhile */
   VAULT_DIVERGED = 21,     /* a device was removed here while the server's list
                               changed too, so the two can't be joined */
-  VAULT_NEW_DEVICES = 23   /* the list grew just before a removal, so nothing
+  VAULT_NEW_DEVICES = 23,  /* the list grew just before a removal, so nothing
                               was removed; look at it again */
+  VAULT_UNVOUCHED = 24     /* the recovery code never signed what the server
+                              says is this person's */
 } VaultStatus;
 
 typedef struct VaultBytes {
@@ -327,6 +329,17 @@ VaultBytes vault_pairing_code(const VaultPairing *pairing);
 VaultStatus vault_pairing_finish(const VaultPairing *pairing, const char *path,
                                  VaultBytes passphrase, VaultSession **out);
 void vault_pairing_free(VaultPairing *pairing);
+
+/* Or start from the server with the recovery code alone, when every computer
+ * is lost. The lost ones can still open everything until they're removed.
+ * `fingerprint` is as in vault_server_reconnect. VAULT_WRONG_KEY if it isn't a
+ * code that server knows, VAULT_REFUSED if a work account must sign in first. */
+VaultStatus vault_recover_from_server(const char *address,
+                                      const char *fingerprint,
+                                      VaultBytes recovery_code,
+                                      const char *device_name, const char *path,
+                                      VaultBytes passphrase,
+                                      VaultSession **out);
 
 /* ---- Vaults with several people ---------------------------------------- */
 

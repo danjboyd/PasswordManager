@@ -41,6 +41,8 @@ pub struct Server {
     /// Changes an answer on its way out: method, path, answer.
     pub lie: Option<Lie>,
     pub down: bool,
+    /// Whom it says every device belongs to, if it lies about that.
+    pub claims: Option<UserId>,
     pub requests: usize,
 }
 
@@ -107,6 +109,7 @@ impl Server {
             tokens: BTreeMap::new(),
             lie: None,
             down: false,
+            claims: None,
             requests: 0,
         }))
     }
@@ -194,9 +197,14 @@ impl Server {
                 };
                 let message = session_message(&self.id, &challenge, device);
                 self.verify(log, device, SESSION_LABEL, &message, &b.bytes(3).unwrap());
+                let user = self.claims.unwrap_or(log.id);
                 let token = rng::array();
                 self.tokens.insert(token, device);
-                return ok([(1, Value::bytes(&token)), (2, Value::Uint(900))]);
+                return ok([
+                    (1, Value::bytes(&token)),
+                    (2, Value::Uint(900)),
+                    (3, Value::bytes(&user.0)),
+                ]);
             }
             ("POST", ["pairings", id]) => {
                 let b = b.as_mut().unwrap();

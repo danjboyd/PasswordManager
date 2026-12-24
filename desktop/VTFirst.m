@@ -1,14 +1,18 @@
 #import "VTFirst.h"
+#import "TRDialog.h"
 
 @interface VTFirst () <NSTextFieldDelegate>
 @property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton;
 @property (nonatomic, strong) NSTextField *codeField, *serverField, *passphraseField, *againField;
 @property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading;
+@property (nonatomic, strong) TRDialog *fingerprint;
 @property (nonatomic, strong) TRBoxView *codeBox, *serverBox, *paper;
 - (IBAction) start: (id)sender;
 - (IBAction) bringIn: (id)sender;
 - (IBAction) useCopy: (id)sender;
 - (IBAction) joinOther: (id)sender;
+- (IBAction) recover: (id)sender;
+- (IBAction) noop: (id)sender;
 - (IBAction) back: (id)sender;
 - (IBAction) makeVault: (id)sender;
 - (IBAction) makeCode: (id)sender;
@@ -24,6 +28,7 @@
   NSString *_file;        /* to bring in once there's a vault */
   NSString *_savedCopy;   /* to restore from */
   BOOL _joins;            /* gets its passwords from another computer */
+  BOOL _recovers;         /* gets them from the server, with the recovery code */
   BOOL _waits;            /* for the code to be typed there */
   BOOL _stops;            /* because they pressed Stop */
 }
@@ -50,7 +55,7 @@
 {
   NSView *first = _startButton;
 
-  if ([_codeField window] != nil && ![[_codeBox superview] isHidden] && _savedCopy != nil)
+  if ([_codeField window] != nil && ![[_codeBox superview] isHidden] && (_savedCopy != nil || _recovers))
     first = _codeField;
   else if (_joins && [_serverField window] != nil)
     first = _serverField;
@@ -82,9 +87,9 @@
 {
   NSMutableArray *a = [NSMutableArray array];
 
-  if (_codeField != nil && _savedCopy != nil)
+  if (_codeField != nil && (_savedCopy != nil || _recovers))
     [a addObject: _codeField];
-  if (_serverField != nil && _joins)
+  if (_serverField != nil && (_joins || _recovers))
     [a addObject: _serverField];
   if (_passphraseField != nil)
     [a addObject: _passphraseField];
@@ -131,7 +136,7 @@
 - (IBAction) start: (id)sender
 {
   _file = _savedCopy = nil;
-  _joins = NO;
+  _joins = _recovers = NO;
   [self askForPassphrase];
 }
 
@@ -139,6 +144,7 @@
 {
   _file = _savedCopy = nil;
   _joins = YES;
+  _recovers = NO;
   [self askForPassphrase];
 }
 
@@ -150,7 +156,7 @@
     return;
   _file = f;
   _savedCopy = nil;
-  _joins = NO;
+  _joins = _recovers = NO;
   [self askForPassphrase];
 }
 
@@ -162,8 +168,20 @@
     return;
   _savedCopy = f;
   _file = nil;
-  _joins = NO;
+  _joins = _recovers = NO;
   [self askForPassphrase];
+}
+
+- (IBAction) recover: (id)sender
+{
+  _file = _savedCopy = nil;
+  _joins = NO;
+  _recovers = YES;
+  [self askForPassphrase];
+}
+
+- (IBAction) noop: (id)sender
+{
 }
 
 - (void) askForPassphrase
@@ -179,6 +197,16 @@
         @" Server and computers. The passphrase is for this computer only."];
       [_goButton setTitle: @"Show the code"];
       [_window makeFirstResponder: _serverField];
+    }
+  if (_recovers)
+    {
+      [(TRBoxView *)[_serverBox superview] setHidden: NO forSubview: _serverBox];
+      [(TRBoxView *)[_codeBox superview] setHidden: NO forSubview: _codeBox];
+      [_heading setStringValue: @"Get everything back"];
+      [_advice setStringValue: @"Type your server’s address and the recovery code you wrote"
+        @" down. Then choose a passphrase for this computer."];
+      [_goButton setTitle: @"Get it back"];
+      [_window makeFirstResponder: _codeField];
     }
   if (_savedCopy == nil)
     return;
@@ -231,6 +259,45 @@
   }];
 }
 
+- (void) recoverWith: (NSString *)passphrase
+{
+  NSString *address = [_serverField stringValue], *code = [_codeField stringValue];
+  void (^go)(NSString *) = ^(NSString *print) {
+    [self busy: YES saying: @"Fetching your passwords…"];
+    [self->_vault recoverFromServer: address fingerprint: print recoveryCode: code
+                         passphrase: passphrase done: ^(NSError *error) {
+      if (error != nil)
+        {
+          [self say: [error localizedDescription] at: self->_codeField];
+          return;
+        }
+      [self open];
+      /* Where the lost ones are shut out. */
+      [NSApp sendAction: @selector(showServer:) to: [self->_window screenOwner] from: nil];
+      [self->_vault say: @"Everything is back. Now remove the computers you lost."];
+    }];
+  };
+
+  [_vault meetServer: address done: ^(NSString *print, NSError *error) {
+    if (print == nil)
+      [self say: [error localizedDescription] at: self->_serverField];
+    else if ([print length] == 0)
+      go(print);
+    else
+      {
+        [self->_fingerprint setText: [NSString stringWithFormat: @"Its certificate is its own, so"
+          @" compare it. An invitation from its administrator ends with this:\n\n%@",
+          VTGrouped(print)]];
+        [self->_fingerprint beginForWindow: self->_window completion: ^(NSButton *pressed) {
+          if (pressed != nil && ![[pressed title] isEqual: @"Cancel"])
+            go(print);
+          else
+            [self busy: NO saying: @""];
+        }];
+      }
+  }];
+}
+
 - (void) busy: (BOOL)busy saying: (NSString *)words
 {
   [_problem setStringValue: words];
@@ -268,6 +335,12 @@
     {
       [self busy: YES saying: @"Reaching the server…"];
       [self joinWith: p];
+      return;
+    }
+  if (_recovers)
+    {
+      [self busy: YES saying: @"Reaching the server…"];
+      [self recoverWith: p];
       return;
     }
   [self busy: YES saying: _savedCopy == nil ? @"Making your vault…" : @"Restoring your passwords…"];
@@ -370,6 +443,7 @@
   NSString *f = _file;
 
   _file = _savedCopy = nil;
+  _joins = _recovers = NO;
   if (_whenOpen != nil)
     _whenOpen(f);
 }

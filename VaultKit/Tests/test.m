@@ -342,6 +342,39 @@ withPeople(NSString *dir, NSString *tool)
       CHECK(until(^{ return ended; }));
       CHECK(!tom.isSigningIn && tom.serverAddress == nil);
     }
+
+  /* Tom's computer is gone, and he has only the paper. */
+  {
+    NSString *i = said(invite), *at = env[@"VAULT_TEST_ADDRESS"];
+    __block NSString *paper = nil;
+    __block NSString *print = nil;
+    VKVault *back = [[VKVault alloc] initWithPath: [dir stringByAppendingPathComponent: @"back.db"]
+                                        vaultTool: tool];
+
+    CHECK(await(^(VKDone k) { [tom unlockWithPassphrase: @"p" done: k]; }) == nil);
+    CHECK(await(^(VKDone k) { [tom joinWithInvitation: i done: k]; }) == nil);
+    add(tom, @{@(VKFieldTitle): @"Boat", @(VKFieldPassword): @"b9"});
+    CHECK(await(^(VKDone k) {
+      [tom addRecoveryCode: ^(NSString *c, NSError *why) { paper = c; k(why); }]; }) == nil);
+    [tom syncNow];
+    CHECK(until(^{ return (BOOL)(tom.syncState == VKSyncDone); }));
+    [tom lock];
+    CHECK(await(^(VKDone k) {
+      [back meetServer: at done: ^(NSString *f, NSError *why) { print = f; k(why); }]; }) == nil);
+    SAME(print, @"");
+    e = await(^(VKDone k) {
+      [back recoverFromServer: at fingerprint: print recoveryCode: @"AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA"
+                   passphrase: @"q" done: k]; });
+    SAME([e localizedDescription],
+         @"The server doesn’t know that recovery code. Check it, and the address.");
+    CHECK(![back exists]);
+    CHECK(await(^(VKDone k) {
+      [back recoverFromServer: at fingerprint: print recoveryCode: paper passphrase: @"q" done: k];
+    }) == nil);
+    SAME(passwordOf(back, @"Boat"), @"b9");
+    CHECK([[back devices] count] == 3);
+    [back lock];
+  }
   [ann lock];
 }
 

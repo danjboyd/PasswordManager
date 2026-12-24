@@ -79,6 +79,21 @@ class SavedCopy(unittest.TestCase):
     def test_recovery_code(self):
         self.check(r.open_copy(self.file, code=self.want["recovery_code"]))
 
+    def test_the_code_says_whose_it_is(self):
+        """Its signature is there, and nobody else's list can hold it."""
+        statements = r.loads(self.file[10:-64])[1]
+        raw = [r.loads(s) for s, _ in statements]
+        self.assertEqual([[6 in d for d in s[6]] for s in raw], [[False], [True]])
+        real, r.check_signature = r.check_signature, lambda public, label, message, signature: (
+            real(public, label, message, signature) if label == b"vault/recovery-code/v1" else None)
+        try:
+            r.Person(statements)
+            flipped = statements[1][0].replace(raw[1][6][0][6], bytes(len(raw[1][6][0][6])))
+            with self.assertRaises(Exception):
+                r.Person([statements[0], [flipped, statements[1][1]]])
+        finally:
+            r.check_signature = real
+
     def test_passphrase(self):
         self.check(r.open_copy(self.file, passphrase=self.want["passphrase"]))
 

@@ -10,6 +10,16 @@ use vault_model::{Blob, DeviceId, UserId, Value};
 /// The label a user statement is signed with.
 pub const USER_LABEL: &str = "vault/user/v1";
 
+/// The label a recovery code signs, when it's made, whose it is.
+pub const CODE_LABEL: &str = "vault/recovery-code/v1";
+
+/// What a recovery code signs: the person, and the statement before the one
+/// that adds it, which stands for all before that.
+#[must_use]
+pub fn code_message(user: UserId, previous: &Hash) -> Vec<u8> {
+    [&user.0[..], previous].concat()
+}
+
 /// What a device entry stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceType {
@@ -32,6 +42,10 @@ pub struct Device {
     pub kind: DeviceType,
     /// Its name, sealed so the server can't read it.
     pub name: Vec<u8>,
+    /// For a recovery code: its own signature of [`code_message`]. Whoever has
+    /// only the code can tell by it that a list is really this person's. A code
+    /// that another device had to add again has none.
+    pub vouched: Option<Vec<u8>>,
 }
 
 impl Device {
@@ -42,7 +56,7 @@ impl Device {
     }
 
     fn to_value(&self) -> Value {
-        Value::Map(BTreeMap::from([
+        let mut m = BTreeMap::from([
             (1, Value::bytes(&self.id.0)),
             (2, Value::bytes(&self.signing)),
             (3, Value::bytes(&self.opening)),
@@ -54,7 +68,11 @@ impl Device {
                 }),
             ),
             (5, Value::bytes(&self.name)),
-        ]))
+        ]);
+        if let Some(v) = &self.vouched {
+            m.insert(6, Value::bytes(v));
+        }
+        Value::Map(m)
     }
 
     fn from_value(v: Value) -> Result<Self> {
@@ -69,6 +87,11 @@ impl Device {
                 _ => return Err(Fault::Malformed),
             },
             name: m.bytes(5)?,
+            vouched: if m.0.contains_key(&6) {
+                Some(m.bytes(6)?)
+            } else {
+                None
+            },
         };
         m.done()?;
         if d.signing.len() != DUAL_PUBLIC_LEN
@@ -328,6 +351,14 @@ impl UserLog {
             }
         }
         for d in &s.added {
+            if let Some(signature) = &d.vouched {
+                // The first statement decides the ID, so nothing in it can name it.
+                if first || d.kind != DeviceType::Recovery {
+                    return Err(Fault::Malformed);
+                }
+                let message = code_message(self.id, &self.last);
+                check_signature(&d.signing, CODE_LABEL, &message, signature)?;
+            }
             next.let_in.insert(d.id, s.author);
             if next.removed.contains_key(&d.id) || next.devices.insert(d.id, d.clone()).is_some() {
                 return Err(Fault::NotAllowed);

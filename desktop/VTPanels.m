@@ -141,23 +141,12 @@ take(NSTextField *f)
           return;
         }
       [self.fingerprint setText: [NSString stringWithFormat: @"Its certificate is its own, so"
-        @" compare it. An invitation from its administrator ends with this:\n\n%@", grouped(print)]];
+        @" compare it. An invitation from its administrator ends with this:\n\n%@", VTGrouped(print)]];
       [self ask: self.fingerprint then: ^{
         [self reconnectTo: address fingerprint: print code: code];
       }];
     }];
   }];
-}
-
-/* In fours, to compare by eye. */
-static NSString *
-grouped(NSString *s)
-{
-  NSMutableArray *a = [NSMutableArray array];
-
-  for (NSUInteger i = 0; i < [s length]; i += 4)
-    [a addObject: [s substringWithRange: NSMakeRange(i, MIN(4, [s length] - i))]];
-  return [a componentsJoinedByString: @" "];
 }
 
 - (void) reconnectTo: (NSString *)address fingerprint: (NSString *)print code: (NSString *)code

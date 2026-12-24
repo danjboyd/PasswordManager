@@ -49,6 +49,7 @@ pub enum VaultStatus {
     Diverged = 21,
     Locked = 22,
     NewDevices = 23,
+    Unvouched = 24,
 }
 
 type Outcome<T = ()> = Result<T, VaultStatus>;
@@ -75,6 +76,7 @@ impl From<vault_store::Error> for VaultStatus {
             E::Diverged => Self::Diverged,
             E::NoServer => Self::NoServer,
             E::NewDevices => Self::NewDevices,
+            E::Unvouched => Self::Unvouched,
         }
     }
 }

@@ -1177,7 +1177,8 @@ impl Session {
         // The start of it tells two codes on paper apart. The name is
         // encrypted, and the other 140 bits are as good as 160.
         let name = format!("Recovery code {}…", text.get(..4).unwrap_or_default());
-        let device = keyring::describe(&recovery, DeviceType::Recovery, &name, &self.user_key)?;
+        let mut device = keyring::describe(&recovery, DeviceType::Recovery, &name, &self.user_key)?;
+        keyring::vouch(&mut device, &recovery, self.person()?)?;
         let (signed, log) = keyring::add_device(self.person()?, keys, &self.user_key, device)?;
         if let Some((wire, token)) = server.zip(token) {
             self.post_devices(wire, &token, &signed, &[])?;

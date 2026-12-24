@@ -8,7 +8,7 @@
 )]
 mod support;
 use support::Vault;
-use support::lab::{Lab, add, password, set};
+use support::lab::{COST, Lab, PASS, add, password, set};
 use vault_crypto::keys::DeviceKeys;
 use vault_model::entry::Change;
 use vault_model::{Entry, EntryId, Kind, RevisionId, field};
@@ -306,4 +306,114 @@ fn two_histories_are_noticed_even_after_a_restore() {
             "restored: {restored}: {refused:?}"
         );
     }
+}
+
+#[test]
+fn everything_comes_back_with_only_the_recovery_code() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mail = add(&mut a, "Mail", "One-1");
+    let t = a.add_recovery_code(Some(&mut lab.line())).unwrap();
+    let code = vault_store::session::read_recovery_code(&t).unwrap();
+    let start = |name: &str, code: &[u8]| {
+        let (path, at) = (lab.path(name), "https://test");
+        Session::from_server(
+            &path,
+            &mut lab.line(),
+            at,
+            &[],
+            code,
+            None,
+            name,
+            PASS,
+            || Ok(COST),
+        )
+    };
+    // The list may have changed since, in every way.
+    let b = lab.pair(&mut a, "b");
+    set(&mut a, mail, "Two-2");
+    let team = a.new_vault("Team").unwrap();
+    a.remove_devices(&[b.device_id().unwrap()], Some(&mut lab.line()))
+        .unwrap();
+    lab.sync(&mut a);
+
+    assert!(matches!(start("c", &[7; 20]), Err(Error::Refused(c)) if c == "auth"));
+    assert!(!lab.path("c").exists());
+    let mut c = start("c", code.as_slice()).unwrap();
+    lab.sync(&mut c);
+    assert_eq!(password(&c, mail), "Two-2");
+    assert!(c.vaults().iter().any(|v| v.id == team));
+    assert!(matches!(start("c", code.as_slice()), Err(Error::Exists)));
+    // The lost computer is shut out, and the code still works.
+    c.remove_devices(&[a.device_id().unwrap()], Some(&mut lab.line()))
+        .unwrap();
+    lab.sync(&mut c);
+    set(&mut c, mail, "Three-3");
+    lab.sync(&mut c);
+    assert!(a.sync(&mut lab.line()).is_err());
+    let mut d = start("d", code.as_slice()).unwrap();
+    lab.sync(&mut d);
+    assert_eq!(password(&d, mail), "Three-3");
+    // Until it's removed itself.
+    let own = DeviceKeys::from_recovery_code(code.as_slice()).unwrap();
+    remove(&lab, &mut d, &own);
+    assert!(matches!(start("e", code.as_slice()), Err(Error::Refused(c)) if c == "auth"));
+}
+
+#[test]
+fn a_server_cant_put_a_recovery_code_in_a_list_of_its_own() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let before = lab.server.borrow().state.clone();
+    let t = a.add_recovery_code(Some(&mut lab.line())).unwrap();
+    let code = vault_store::session::read_recovery_code(&t).unwrap();
+    let code_id = keyring::device_id(&DeviceKeys::from_recovery_code(code.as_slice()).unwrap());
+    let (me, code_id) = (a.user_id(), code_id.unwrap());
+    let real = lab.server.borrow().state.people[&me].devices[&code_id].clone();
+    let start = |name: &str| {
+        let (path, at) = (lab.path(name), "https://test");
+        let code = code.as_slice();
+        Session::from_server(
+            &path,
+            &mut lab.line(),
+            at,
+            &[],
+            code,
+            None,
+            name,
+            PASS,
+            || Ok(COST),
+        )
+    };
+
+    // Whoever runs the server makes up a person, and gives them the code's
+    // public keys, which it knows.
+    let theirs = DeviceKeys::generate().unwrap();
+    let (first, log, key) =
+        keyring::create_user(&theirs, vault_verify::DeviceType::App, "x").unwrap();
+    let mut fake = keyring::describe_public(
+        real.signing.clone(),
+        real.opening.clone(),
+        real.kind,
+        "Recovery code",
+        &key,
+    )
+    .unwrap();
+    // The code's real signature names the real person.
+    fake.vouched.clone_from(&real.vouched);
+    let forged = keyring::add_device(&log, &theirs, &key, fake.clone());
+    assert!(matches!(forged, Err(Error::Damaged(Fault::Forged))));
+    fake.vouched = None;
+    let (second, log) = keyring::add_device(&log, &theirs, &key, fake).unwrap();
+    {
+        let mut s = lab.server.borrow_mut();
+        s.state = before;
+        s.state.people = [(log.id, log.clone())].into();
+        s.state.statements = [(log.id, vec![first, second])].into();
+    }
+    assert!(matches!(start("b"), Err(Error::Unvouched)));
+    // Nor may it name someone else.
+    lab.server.borrow_mut().claims = Some(me);
+    assert!(start("b").is_err());
+    assert!(!lab.path("b").exists());
 }

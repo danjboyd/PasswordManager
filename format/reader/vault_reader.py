@@ -286,8 +286,11 @@ class Person:
             need(s[2] == count + 1 and s[3] == last and s[5] == self.nonce, "user chain")
             added = {}
             for d in s[6]:
-                need(sorted(d) == [1, 2, 3, 4, 5], "device")
+                need(sorted(d) in ([1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6]), "device")
                 need(d[1] == H(b"vault/device/v1", d[2], d[3])[:16], "device ID")
+                if 6 in d:
+                    need(count > 0 and d[4] == 2, "who may vouch")
+                    check_signature(d[2], b"vault/recovery-code/v1", self.id + last, d[6])
                 added[d[1]] = d
             author = (added if count == 0 else self.devices)[s[4]]
             check_signature(author[2], b"vault/user/v1", raw, signature)

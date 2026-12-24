@@ -169,7 +169,8 @@ A person is a list of signed statements, label `vault/user/v1`. The user ID is
 | `11` | Only when removing: `[[device ID, sealed name], …]` for every device that stays, by rising device ID |
 
 A device map holds `1` device ID, `2` public signing key, `3` public opening key,
-`4` type (1 a device, 2 a printed recovery code) and `5` its sealed name. The
+`4` type (1 a device, 2 a printed recovery code) and `5` its sealed name. A recovery
+code's may hold `6`, its own signature, described below. The
 device ID is the first 16 bytes of `H("vault/device/v1" || signing key || opening key)`.
 
 - A statement's author MUST be a device in the list before it, or, in the first
@@ -185,6 +186,13 @@ device ID is the first 16 bytes of `H("vault/device/v1" || signing key || openin
 **Recovery code.** 160 random bits, written in Crockford's base 32 in groups of
 four. `KDF(code, "vault/recovery-keys/v1", 96)` gives its three seeds, in the
 order of section 1. It's a device of type 2.
+
+When it's made, it signs whose it is, with its own signing key, the label
+`vault/recovery-code/v1` and the message `user ID || key 3 of the statement that adds it`.
+Someone who has only the code and a server MUST NOT accept a list in which the code hasn't
+signed. The server knows the code's public keys, so it could otherwise put them in a list of
+its own and be sent whatever is saved next. The first statement can't hold such a signature,
+and a code that was added again after a list changed on both sides (`reconnect`) has none.
 
 ## 7. Vaults and their log
 

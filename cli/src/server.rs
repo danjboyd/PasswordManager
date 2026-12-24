@@ -7,8 +7,9 @@ use vault_model::{DeviceId, field};
 use vault_store::pairing::Pairing;
 use vault_store::session::sync::{Synced, Wire};
 use vault_store::{Error, Session};
-use vault_sync::signin::SignIn;
+use vault_sync::signin::{SignIn, SignedIn};
 use vault_sync::{Https, Invitation};
+use vault_verify::DeviceType;
 
 /// How long a code can wait to be typed.
 const WAIT: Duration = Duration::from_secs(600);
@@ -93,18 +94,7 @@ pub fn sign_in(s: &mut Session, words: &[String]) -> Outcome {
     };
     let pin = had.as_ref().map_or(&[][..], |l| &l.pin);
     let mut w = Https::new(&at, pin)?;
-    let flow = SignIn::start(&at)?;
-    println!("{}", flow.url());
-    eprintln!("Sign in on the page that opens, or open that address yourself on this computer.");
-    eprintln!("Waiting, for 5 minutes at most.");
-    browse(flow.url());
-    let start = Instant::now();
-    let got = flow
-        .wait(&mut || start.elapsed() < BROWSER)
-        .map_err(|e| match e {
-            Error::Refused(c) if c == "sign-in-stopped" => "nobody signed in in time".into(),
-            e => Failure::from(e),
-        })?;
+    let got = at_work(&at)?;
     if had.is_some() {
         s.signed_in_again(&mut w, &got.code, &got.secret)?;
         println!("Signed in.");
@@ -113,6 +103,83 @@ pub fn sign_in(s: &mut Session, words: &[String]) -> Outcome {
         println!("Connected to {at}.");
     }
     sync(s, false)
+}
+
+/// Sign in to a work account in a browser.
+fn at_work(at: &str) -> Result<SignedIn, Failure> {
+    let flow = SignIn::start(at)?;
+    println!("{}", flow.url());
+    eprintln!("Sign in on the page that opens, or open that address yourself on this computer.");
+    eprintln!("Waiting, for 5 minutes at most.");
+    browse(flow.url());
+    let start = Instant::now();
+    flow.wait(&mut || start.elapsed() < BROWSER)
+        .map_err(|e| match e {
+            Error::Refused(c) if c == "sign-in-stopped" => "nobody signed in in time".into(),
+            e => Failure::from(e),
+        })
+}
+
+/// Start on a new computer with nothing but the recovery code.
+pub fn recover(a: &Args, words: &[String]) -> Outcome {
+    let path = vault_file(a)?;
+    if path.exists() {
+        return Err(format!("there is already a vault at {}", path.display()).into());
+    }
+    let at = words
+        .first()
+        .ok_or("which server? Give the address you connected your computers to")?;
+    let (mut w, pin) = meet(at, a.yes)?;
+    let at = w.address().to_owned();
+    let typed = asked("Recovery code")?;
+    let code = vault_store::session::read_recovery_code(&typed)?;
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let passphrase = new_passphrase()?;
+    let mut go = |work| {
+        Session::from_server(
+            &path,
+            &mut w,
+            &at,
+            &pin,
+            code.as_slice(),
+            work,
+            &computer_name(),
+            passphrase.as_slice(),
+            || Cost::calibrate().map_err(Into::into),
+        )
+    };
+    let mut s = match go(None) {
+        Err(Error::Refused(c)) if c == "sign-in" => {
+            let got = at_work(&at)?;
+            go(Some((&got.code, &got.secret)))?
+        }
+        Err(Error::Refused(c)) if c == "auth" => {
+            return Err(
+                "the server doesn't know that recovery code. Check it, and the address".into(),
+            );
+        }
+        r => r?,
+    };
+    s.sync(&mut w)?;
+    println!("This computer has {} entries.", s.list().len());
+    let own = s.device_id();
+    let others: Vec<String> = s
+        .devices()?
+        .into_iter()
+        .filter(|(d, _)| Some(d.id) != own && d.kind == DeviceType::App)
+        .map(|(_, name)| name)
+        .collect();
+    if !others.is_empty() {
+        println!("These can still open everything:");
+        for name in &others {
+            println!("  {name}");
+        }
+        println!("Shut out what you lost, with: vault remove-device NAME");
+        println!("Then change your most important passwords.");
+    }
+    Ok(())
 }
 
 /// Connect to a server that no invitation or computer has vouched for.

@@ -144,6 +144,9 @@ words(VaultStatus s)
       case VAULT_DIVERGED: return @"A computer was removed here while the list on the server also changed, so they can’t be joined. Export this vault, pair this computer as a new one, and import the file there.";
       case VAULT_NEW_DEVICES: return @"Your list of computers has just grown, so nothing was"
         @" removed. Look at it again: a lost computer may have let others in.";
+      case VAULT_UNVOUCHED: return @"This recovery code can’t show that what the server has is"
+        @" yours, so nothing was fetched. If you have a saved copy, use that. If not, ask the"
+        @" server’s administrator: something may be wrong with it.";
       case VAULT_LOCKED: return @"The vault was locked before that was done.";
       case VAULT_BUG: return @"Something went wrong inside Vault. Lock it and unlock it again.";
     }
@@ -760,6 +763,36 @@ static const NSUInteger undoMost = 50;
       });
     });
   } done: done];
+}
+
+- (void) recoverFromServer: (NSString *)address fingerprint: (NSString *)print
+              recoveryCode: (NSString *)code passphrase: (NSString *)p done: (VKDone)done
+{
+  NSString *path = _path, *name = [self deviceName], *at = [address copy], *pin = [print copy];
+
+  [self makeFolder];
+  [self openWith: ^(VaultSession **out) {
+    return withBytes(code, ^(VaultBytes c) {
+      return withBytes(p, ^(VaultBytes b) {
+        return vault_recover_from_server([at UTF8String], [pin UTF8String], c, [name UTF8String],
+                                         [path fileSystemRepresentation], b, out);
+      });
+    });
+  } done: ^(NSError *error) {
+    NSInteger s = [error code];
+
+    if (s == VAULT_WRONG_KEY)
+      error = saying(VAULT_WRONG_KEY, @"The server doesn’t know that recovery code. Check it, and"
+        @" the address.");
+    else if (s == VAULT_REFUSED)
+      error = saying(VAULT_REFUSED, @"The server said no. If it’s your employer’s, it may want you"
+        @" to sign in at work first. The command does that: vault recover");
+    else if (s == VAULT_BAD_ARGUMENT)
+      error = [self notAnAddress];
+    else if (s == VAULT_OFFLINE)
+      error = serverError(VAULT_OFFLINE, @"");
+    done(error);
+  }];
 }
 
 - (void) lock
@@ -1766,17 +1799,25 @@ serverError(VaultStatus s, NSString *reason)
   NSString *at = [address copy];
   __block VaultText *t = NULL;
 
-  [self ask: ^(VaultServer *server) {
+  VKJob meet = ^(VaultServer *server) {
     (void)server;
     return vault_meet([at UTF8String], &t);
-  } done: ^(NSError *error) {
+  };
+  VKDone met = ^(NSError *error) {
     NSString *print = error == nil ? string(vault_text_bytes(t)) : nil;
 
     vault_text_free(t);
     if ([error code] == VAULT_BAD_ARGUMENT)
       error = [self notAnAddress];
     done(print, error);
-  }];
+  };
+
+  if (_session != NULL)
+    [self ask: meet done: met];
+  else
+    [NSThread detachNewThreadSelector: @selector(asideInBackground:) toTarget: self
+      withObject: @[[NSValue valueWithPointer: NULL], [meet copy],
+                    ^(VaultStatus s) { met(s == VAULT_OK ? nil : serverError(s, @"")); }]];
 }
 
 - (NSError *) notAnAddress

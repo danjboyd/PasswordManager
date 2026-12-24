@@ -572,12 +572,7 @@ pub unsafe extern "C" fn vault_pairing_finish(
                 waiting = true;
                 return Err(VaultStatus::NotFound);
             };
-            // The vault is here now. What it couldn't fetch comes later.
-            let end = Instant::now().checked_add(FIRST_SYNC);
-            let _ = s.sync(&mut Patient {
-                line: line.clone(),
-                enough: || end.is_none_or(|e| Instant::now() > e),
-            });
+            first_sync(&mut s, line.clone());
             Ok(VaultSession::new(s))
         })
     });
@@ -588,6 +583,57 @@ pub unsafe extern "C" fn vault_pairing_finish(
 pub unsafe extern "C" fn vault_pairing_free(pairing: *mut VaultPairing) {
     // SAFETY: vault.h's contract.
     unsafe { free(pairing) }
+}
+
+/// Fetch for a while at most. What isn't there yet comes later.
+fn first_sync(s: &mut Session, line: Https) {
+    let end = Instant::now().checked_add(FIRST_SYNC);
+    let _ = s.sync(&mut Patient {
+        line,
+        enough: || end.is_none_or(|e| Instant::now() > e),
+    });
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_recover_from_server(
+    address: *const c_char,
+    fingerprint: *const c_char,
+    recovery_code: VaultBytes,
+    device_name: *const c_char,
+    path: *const c_char,
+    passphrase: VaultBytes,
+    out: *mut *mut VaultSession,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let at = vault_sync::address(string(address)?).map_err(|_| VaultStatus::BadArgument)?;
+            let pin = unhex(string(fingerprint)?)?;
+            let code = read_recovery_code(recovery_code.text()?)?;
+            let (path, pass) = (Path::new(string(path)?), passphrase.get()?);
+            if pass.is_empty() {
+                return Err(VaultStatus::BadArgument);
+            }
+            let mut line = Https::new(&at, &pin)?;
+            let mut s = Session::from_server(
+                path,
+                &mut line,
+                &at,
+                &pin,
+                code.as_slice(),
+                None,
+                name(string(device_name)?),
+                pass,
+                || Cost::calibrate().map_err(Into::into),
+            )
+            .map_err(|e| match e {
+                Error::Refused(c) if c == "auth" => VaultStatus::WrongKey,
+                e => e.into(),
+            })?;
+            first_sync(&mut s, line);
+            Ok(VaultSession::new(s))
+        })
+    })
 }
 
 // ---- What to show ----------------------------------------------------------

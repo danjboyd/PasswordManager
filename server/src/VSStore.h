@@ -51,7 +51,7 @@
 - (NSString *) codeForWork: (NSString *)work label: (NSString *)label
                  challenge: (NSString *)challenge refusal: (VSRefusal **)no;
 - (NSData *) challengeForDevice: (NSData *)device refusal: (VSRefusal **)no;
-- (NSData *) openSession: (NSDictionary *)request refusal: (VSRefusal **)no;
+- (NSArray *) openSession: (NSDictionary *)request refusal: (VSRefusal **)no;
 - (VSCaller *) callerForToken: (NSData *)token refusal: (VSRefusal **)no;
 
 - (NSDictionary *) statementsOf: (NSData *)user after: (long long)after

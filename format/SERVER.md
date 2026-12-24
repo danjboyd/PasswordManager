@@ -73,7 +73,7 @@ devices adds `4` a new code and `5` its secret to that request.
    once and for 2 minutes. An unknown device gets one too.
 2. `POST /session` with `1` the device ID, `2` the challenge and `3` a signature with
    label `vault/session/v1` over `server ID || challenge || device ID` gives `1` a
-   32-byte token and `2` its life in seconds.
+   32-byte token, `2` its life in seconds and `3` the person's user ID.
 
 Later requests carry `Authorization: Bearer` and the token in hexadecimal. The
 server keeps only its hash. Because signatures name the server, one server can't
@@ -83,6 +83,11 @@ use a challenge from another.
 vault opened with one connects again without an invitation: signed in as the
 code, it fetches the person's statements, adds itself after them, and then signs in
 as itself.
+
+A new computer can start with nothing but the server's address and the code. It learns
+the user ID from the session and fetches the statements. It goes on only if the code has
+signed in them (FORMAT.md section 6). It can't tell whether the server is holding back the
+newest changes, because no other device is there to say.
 
 ## 3. Logs
 

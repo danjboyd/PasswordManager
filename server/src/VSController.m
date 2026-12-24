@@ -238,10 +238,10 @@ static NSString *const cookie = @"__Host-vault-sign-in";
   (void)ctx;
   NSDictionary *m = [self body];
   VSRefusal *no = _no;
-  NSData *token = m == nil ? nil : [store openSession: m refusal: &no];
+  NSArray *got = m == nil ? nil : [store openSession: m refusal: &no];
 
   _no = no;
-  return [self reply: token == nil ? nil : @{ @1: token, @2: @900 }];
+  return [self reply: got == nil ? nil : @{ @1: got[0], @2: @900, @3: got[1] }];
 }
 
 - (id) userLog: (ALNContext *)ctx

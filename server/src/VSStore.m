@@ -487,7 +487,7 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
   } refusal: no];
 }
 
-- (NSData *) openSession: (NSDictionary *)m refusal: (VSRefusal **)no
+- (NSArray *) openSession: (NSDictionary *)m refusal: (VSRefusal **)no
 {
   return [self transaction: ^id(ALNPgConnection *c) {
     NSData *device = need(m, 1, 16), *challenge = need(m, 2, 32), *signature = need(m, 3, 0);
@@ -517,7 +517,7 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
     run(c, @"INSERT INTO sessions (hash, device, expires)"
            @" VALUES ($1, $2, now() + interval '15 minutes')", @[ VSHash(token), device ]);
     run(c, @"UPDATE devices SET last_seen = now() WHERE id = $1", @[ device ]);
-    return token;
+    return @[ token, d[@"user_id"] ];
   } refusal: no];
 }
 

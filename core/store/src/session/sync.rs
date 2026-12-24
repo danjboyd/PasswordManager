@@ -592,7 +592,7 @@ impl Session {
         let link = self.link()?.ok_or(Error::NoServer)?;
         let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
         let proof = Some((code.as_slice(), secret));
-        let token = token_with(wire, &link.id, *own, keys, proof)?;
+        let (token, _) = open_session(wire, &link.id, *own, keys, proof)?;
         self.token = Some(Token::new(token));
         Ok(())
     }
@@ -651,6 +651,67 @@ impl Session {
         let mut done = self.sync(wire)?;
         done.fetched = done.fetched.saturating_add(fetched);
         Ok(done)
+    }
+
+    /// Start a vault file on a new computer from the server alone, with the
+    /// recovery code, for someone who has lost their computers. The lost ones
+    /// can still open everything until they're removed.
+    ///
+    /// `work` is the code and secret from a work account's sign-in, for when the
+    /// server asks for one with [`Error::Refused`] and `sign-in`.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] with `auth` if the server doesn't know the code,
+    /// [`Error::Unvouched`] if the list it gives isn't one the code has signed,
+    /// [`Error::Removed`] if the code was removed, [`Error::Exists`] if there's a
+    /// file already, or as [`Session::sync`]. Sync afterwards.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_server(
+        path: &std::path::Path,
+        wire: &mut dyn Wire,
+        address: &str,
+        pin: &[u8],
+        code: &[u8],
+        work: Option<(&str, &str)>,
+        name: &str,
+        passphrase: &[u8],
+        cost: impl FnOnce() -> Result<Cost>,
+    ) -> Result<Self> {
+        if path.exists() {
+            return Err(Error::Exists);
+        }
+        let recovery = DeviceKeys::from_recovery_code(code)?;
+        let id = keyring::device_id(&recovery)?;
+        let link = meet(wire, address, pin)?;
+        let typed = work.map(|(c, _)| short_code(c)).transpose()?;
+        let proof = typed
+            .as_ref()
+            .zip(work)
+            .map(|(c, (_, s))| (c.as_slice(), s));
+        let (pass, user) = open_session(wire, &link.id, id, &recovery, proof)?;
+        let user = user.ok_or_else(bad)?;
+        let enough = &mut |l: &UserLog| l.count < MOST_DEVICE_CHANGES;
+        let (log, mut list) = whole_list(wire, &pass, user, enough)?;
+        let own = log.devices.get(&id).ok_or(Error::Removed)?;
+        if log.id != user || own.vouched.is_none() {
+            return Err(Error::Unvouched);
+        }
+        let user_key = keyring::open_user_key(&log, &recovery).map_err(blame)?;
+        let keys = DeviceKeys::generate()?;
+        let new = keyring::describe(&keys, vault_verify::DeviceType::App, name, &user_key)?;
+        let (signed, log) = keyring::add_device(&log, &recovery, &user_key, new)?;
+        let cost = cost()?;
+        let body = Value::Map(BTreeMap::from([
+            (1, signed_list(core::slice::from_ref(&signed))),
+            (2, Value::Array(Vec::new())),
+        ]));
+        let at = format!("/v1/users/{}/log", hex(&user.0));
+        call(wire, "POST", &at, Some(&pass), Some(body))?;
+        list.push(signed);
+        let heads = Value::Array(Vec::new()).encode();
+        let mut s = Self::create_paired(path, &log, &list, &keys, passphrase, cost, &heads)?;
+        s.set_link(Some(&link))?;
+        Ok(s)
     }
 
     /// The server's list of this person's devices, followed by what only the
@@ -1342,17 +1403,18 @@ pub(crate) fn token(
     own: DeviceId,
     keys: &DeviceKeys,
 ) -> Result<[u8; 32]> {
-    token_with(wire, server, own, keys, None)
+    Ok(open_session(wire, server, own, keys, None)?.0)
 }
 
 /// As [`token`], perhaps with the code and secret of a work account's sign-in.
-fn token_with(
+/// Also gives whom the server says this device belongs to.
+fn open_session(
     wire: &mut dyn Wire,
     server: &[u8; 16],
     own: DeviceId,
     keys: &DeviceKeys,
     work: Option<(&[u8], &str)>,
-) -> Result<[u8; 32]> {
+) -> Result<([u8; 32], Option<UserId>)> {
     let id = Value::bytes(&own.0);
     let body = Value::Map(BTreeMap::from([(1, id.clone())]));
     let mut m = call(wire, "POST", "/v1/session/challenge", None, Some(body))?;
@@ -1369,7 +1431,10 @@ fn token_with(
         body.insert(5, Value::bytes(secret.as_bytes()));
     }
     let mut m = call(wire, "POST", "/v1/session", None, Some(Value::Map(body)))?;
-    m.array(1).map_err(|_| bad())
+    Ok((
+        m.array(1).map_err(|_| bad())?,
+        field32(&mut m, 3)?.map(UserId),
+    ))
 }
 
 /// The next items to send: up to a page, and never a change without contents

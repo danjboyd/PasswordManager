@@ -72,6 +72,16 @@ VTAim(NSView *root, id target, NSInteger tag)
 }
 
 NSString *
+VTGrouped(NSString *s)
+{
+  NSMutableArray *a = [NSMutableArray array];
+
+  for (NSUInteger i = 0; i < [s length]; i += 4)
+    [a addObject: [s substringWithRange: NSMakeRange(i, MIN(4, [s length] - i))]];
+  return [a componentsJoinedByString: @" "];
+}
+
+NSString *
 VTChooseFile(NSArray<NSString *> *types)
 {
   NSOpenPanel *p = [NSOpenPanel openPanel];

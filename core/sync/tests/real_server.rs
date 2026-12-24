@@ -1136,6 +1136,22 @@ fn people_join_with_a_work_account_and_sign_in_again_each_month() {
     a.signed_in_again(&mut w, &got.code, &got.secret).unwrap();
     a.sync(&mut w).unwrap();
     a2.sync(&mut w).unwrap();
+    // Someone with only their recovery code has to sign in as well, if it's time.
+    let paper = a.add_recovery_code(Some(&mut w)).unwrap();
+    let paper = vault_store::session::read_recovery_code(&paper).unwrap();
+    s.sql(month);
+    let start = |work| {
+        let (path, code) = (dir.path().join("a3"), paper.as_slice());
+        let mut w = s.line();
+        Session::from_server(&path, &mut w, &at, &pin, code, work, "a3", PASS, || {
+            Ok(COST)
+        })
+    };
+    refused(start(None), "sign-in");
+    let got = sign_in(&s).unwrap();
+    let mut a3 = start(Some((&got.code, &got.secret))).unwrap();
+    a3.sync(&mut w).unwrap();
+    assert_eq!(picture(&a3), picture(&a));
     // The administrator can choose another stretch of time. A session that's
     // still open ends with it.
     s.sql("UPDATE users SET signed_in = now() - interval '3 days'");
@@ -1208,7 +1224,7 @@ fn people_join_with_a_work_account_and_sign_in_again_each_month() {
     ));
     assert_eq!(
         s.must(&["devices", id.trim()]).matches("last seen").count(),
-        2
+        4
     );
     let list = s.must(&["users"]);
     assert!(list.contains("[2JEve x\n"), "{list:?}");

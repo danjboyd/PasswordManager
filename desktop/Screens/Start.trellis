@@ -10,6 +10,7 @@
       <button action="bringIn:">Bring in a KeePass file…</button>
       <button action="joinOther:">Join my other computer…</button>
       <button action="useCopy:">Use a saved copy…</button>
+      <button action="recover:">Get everything back from my server…</button>
     </column>
   </column>
 </column>

@@ -46,6 +46,8 @@ To use the same vault on several computers, through a server of your own:
                                without the address: sign in again when asked
   vault reconnect ADDRESS      After vault start --from: connect again with the
                                recovery code
+  vault recover ADDRESS        On a new computer, if the others are lost: get
+                               everything back with only the recovery code
   vault sync                   Send and fetch changes. --server-was-restored
                                confirms that it lost some and sends them again
   vault pair ADDRESS           On a new computer: show a code and wait
@@ -690,6 +692,7 @@ fn run() -> Outcome {
         "reconnect" => server::reconnect(&mut unlock(&a)?, &a, rest),
         "sync" => server::sync(&mut unlock(&a)?, a.restored),
         "pair" => server::pair(&a, rest),
+        "recover" => server::recover(&a, rest),
         "allow" => server::allow(&mut unlock(&a)?, a.yes),
         "devices" => server::devices(&unlock(&a)?),
         "send" => server::send(&mut unlock(&a)?, a.yes, rest),

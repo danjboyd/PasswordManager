@@ -29,6 +29,10 @@
       </row>
     </column>
   </column>
+  <dialog id="fingerprint" title="Is this the right server?" text="">
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">It matches</button>
+  </dialog>
 </column>
 <style>
   .screen { flex: 1; background-color: var(--tr-cro-inspector, Window); }

@@ -27,6 +27,8 @@ NS_ASSUME_NONNULL_BEGIN
 id _Nullable VTFind(NSView *root, NSString *name);
 /* Put the button, field or action bar inside a template copy to work. */
 void VTAim(NSView *root, id target, NSInteger tag);
+/* In fours, to compare by eye. */
+NSString *VTGrouped(NSString *s);
 /* Ask for a file. nil if the user changed their mind. */
 NSString *_Nullable VTChooseFile(NSArray<NSString *> *types);
 NSString *_Nullable VTChooseNewFile(NSString *name, NSString *type);
