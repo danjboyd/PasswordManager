@@ -44,7 +44,7 @@ jobs:
           $p | & $v list
           $p | & $v get Mail; check copy
           "clipboard: " + ((Get-Clipboard) -eq "invented-secret")
-          dumpbin /dependents $v 2>$null
+          & "C:\Program Files\LLVM\bin\llvm-readobj.exe" --coff-imports $v | Select-String "Name: .*dll"
           (Get-Item vault-windows-x64.zip).Length
       - uses: actions/upload-artifact@v4
         with:
