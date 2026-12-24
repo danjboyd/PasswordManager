@@ -64,6 +64,7 @@ as itself.
 
 `GET /users/{user}/log?after=n&limit=k` gives `1` statements after number `n`, `2` how
 many there are, and `3` the hash of statement `n`, left out if there is none.
+It gives at most 1,000 at a time, so ask again from the last one until there are none left.
 
 `POST /users/{user}/log` takes `1` new statements and `2` `[[vault ID, item], …]`: the
 new vault keys that removing a device needs. The server stores all of it or none.

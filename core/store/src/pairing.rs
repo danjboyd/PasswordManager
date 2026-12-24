@@ -165,9 +165,7 @@ impl Pairing {
         }
         let device = crate::keyring::device_id(&self.keys)?;
         let token = crate::session::sync::token(wire, &self.link.id, device, &self.keys)?;
-        let log_path = format!("/v1/users/{}/log?after=0", hex(&user.0));
-        let mut m = call(wire, "GET", &log_path, Some(&token), None)?;
-        let list = crate::session::sync::read_signed(&mut m, 1)?;
+        let list = crate::session::sync::whole_list(wire, &token, user)?;
         let mut log: Option<UserLog> = None;
         let mut met = false;
         for (s, sig) in &list {

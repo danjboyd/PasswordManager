@@ -758,7 +758,8 @@ impl Drop for Doomed {
 
 impl Doomed {
     fn start(server: &Server, library: &Path, port: u16, at: u32) -> Self {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server");
+        let script = std::env::var_os("VAULT_SERVER_TEST").unwrap();
+        let root = Path::new(&script).parent().unwrap().to_owned();
         let child = Command::new(root.join("build/vaultserver"))
             .args(["--port", &port.to_string()])
             .env("ARLEN_DATABASE_URL", server.database())
@@ -816,14 +817,12 @@ fn a_server_stopped_at_any_step_leaves_whole_changes() {
     let mut b = server.pair(&mut a, &dir.path().join("b"));
     b.sync(&mut w).unwrap();
     a.sync(&mut w).unwrap();
-    // Every step, or a spread of them where time matters.
-    let stride = if std::env::var_os("VAULT_EVERY_STEP").is_some() {
-        1
-    } else {
-        23
-    };
+    // A spread of the steps. VAULT_STEPS="2/3" takes the second of every three,
+    // so that three runs side by side cover them all.
+    let steps = std::env::var("VAULT_STEPS").unwrap_or_else(|_| "1/23".into());
+    let (first, stride) = steps.split_once('/').unwrap();
+    let (mut at, stride): (u32, u32) = (first.parse().unwrap(), stride.parse().unwrap());
     let mut stops = 0;
-    let mut at = 1;
     loop {
         // This pairs far more often than the limit on strangers allows.
         server.sql("DELETE FROM limits");
@@ -880,7 +879,7 @@ fn a_server_stopped_at_any_step_leaves_whole_changes() {
         stops += 1;
         at += stride;
     }
-    eprintln!("stopped at {stops} steps");
+    eprintln!("stopped at {stops} steps, the last {at}");
     assert!(stops > 10, "{stops}");
 }
 

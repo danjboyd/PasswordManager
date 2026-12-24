@@ -237,7 +237,7 @@ impl Server {
                 let id = UserId(unhex(id).try_into().unwrap());
                 assert_eq!(id, me);
                 let list = &self.state.statements[&id];
-                let rest = list.iter().skip(after).take(limit);
+                let rest = list.iter().skip(after).take(limit.min(2));
                 let mut m = vec![
                     (
                         1,

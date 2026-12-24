@@ -678,18 +678,26 @@ impl Session {
         // The list of devices first: it says whose changes to accept.
         let path = |n: u64| format!("/v1/users/{}/log?after={n}", hex(&self.user.0));
         let mut m = call(wire, "GET", &path(mine.count), Some(token), None)?;
-        let count = m.uint(2).map_err(|_| bad())?;
+        let mut count = m.uint(2).map_err(|_| bad())?;
         if count >= mine.count {
             if field32(&mut m, 3)? != Some(mine.last) {
                 return Err(Error::BadServer(Fault::Chain));
             }
             let mut log = mine.clone();
-            for signed in read_signed(&mut m, 1)? {
-                log = blamed(log.after(&signed.0, &signed.1))?;
-                store_user_item(&tx, &log, &signed)?;
-            }
-            if log.count != count {
-                return Err(bad());
+            loop {
+                let page = read_signed(&mut m, 1)?;
+                for signed in &page {
+                    log = blamed(log.after(&signed.0, &signed.1))?;
+                    store_user_item(&tx, &log, signed)?;
+                }
+                if log.count >= count {
+                    break;
+                }
+                if page.is_empty() {
+                    return Err(bad());
+                }
+                m = call(wire, "GET", &path(log.count), Some(token), None)?;
+                count = m.uint(2).map_err(|_| bad())?;
             }
             people.insert(self.user, log);
         }
@@ -924,7 +932,11 @@ impl Session {
 }
 
 /// Every statement the server has about a person, not yet checked.
-fn whole_list(wire: &mut dyn Wire, token: &[u8; 32], user: UserId) -> Result<Vec<Signed>> {
+pub(crate) fn whole_list(
+    wire: &mut dyn Wire,
+    token: &[u8; 32],
+    user: UserId,
+) -> Result<Vec<Signed>> {
     let mut list = Vec::new();
     loop {
         let path = format!("/v1/users/{}/log?after={}", hex(&user.0), list.len());
