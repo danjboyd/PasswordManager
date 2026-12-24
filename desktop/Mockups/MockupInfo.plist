@@ -1,0 +1,7 @@
+{
+  ApplicationName = Vault;
+  ApplicationDescription = "Passwords, on your computer";
+  ApplicationRelease = "0.1";
+  CFBundleIdentifier = "io.github.danjboyd.Vault";
+  CromaticaAppCategory = documents;
+}

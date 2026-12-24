@@ -21,7 +21,14 @@
   NSError *error = nil;
   TRMarkupDocument *doc;
   TRBoxView *box = nil;
+  static BOOL ready;
 
+  /* Trellis learns the theme's colours when it first loads a page, which is
+     after that page was read: without this the first one has none of them. */
+  if (!ready)
+    [TRLoader loadDocument: [TRMarkupDocument documentWithString: @"<box/>" name: @"first" error: NULL]
+                     owner: nil error: NULL];
+  ready = YES;
   doc = [TRMarkupDocument documentWithContentsOfFile: path error: &error];
   if (doc != nil)
     box = [TRLoader loadDocument: doc owner: owner error: &error];
