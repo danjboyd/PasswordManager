@@ -59,8 +59,9 @@
   [w setDelegate: self];
   [w setReleasedWhenClosed: NO];
   /* What's in it isn't for screen sharing or recording. */
-  if (getenv("VAULT_PICTURES") == NULL)
-    [w setSharingType: NSWindowSharingNone];
+#ifndef VAULT_TESTS
+  [w setSharingType: NSWindowSharingNone];
+#endif
   [self makeBody];
   __weak VMMain *me = self;
   _first = [[VMFirst alloc] initWithVault: vault opened: ^{ [me switchScreens]; }];

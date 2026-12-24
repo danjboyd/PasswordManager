@@ -52,8 +52,9 @@ NS_ASSUME_NONNULL_BEGIN
 /* The key is nil after a problem. */
 - (void) phHold: (NSString *)passphrase done: (void (^)(NSMutableData *_Nullable key, NSString *problem))done
   NS_SWIFT_NAME(hold(passphrase:done:));
-- (void) phOpenHeld: (NSData *)key done: (void (^)(NSString *problem))done NS_SWIFT_NAME(open(key:done:));
-- (void) phFill: (NSData *)key done: (void (^)(NSString *problem))done NS_SWIFT_NAME(openToFill(key:done:));
+/* Both wipe the key. */
+- (void) phOpenHeld: (NSMutableData *)key done: (void (^)(NSString *problem))done NS_SWIFT_NAME(open(key:done:));
+- (void) phFill: (NSMutableData *)key done: (void (^)(NSString *problem))done NS_SWIFT_NAME(openToFill(key:done:));
 @end
 
 @interface VKEntry (Phone)

@@ -9,11 +9,14 @@ struct FillScreen: View {
     let wants: VKField
     /// What the person already chose above the keyboard.
     let wanted: String?
+    /// The person has left already, though a question may still be open.
+    var isOver: () -> Bool = { false }
     let done: (Given) -> Void
     @State private var isOpen = false
     @State private var problem = ""
     @State private var search = ""
     @FocusState private var typing: Bool
+    private let seconds = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -22,6 +25,13 @@ struct FillScreen: View {
         }
         .background(Look.canvas)
         .task { await open() }
+        .onReceive(seconds) { _ in
+            vault.tick()
+            if isOpen, !vault.isUnlocked {
+                isOpen = false
+                problem = "Vault locked itself."
+            }
+        }
     }
 
     private var closed: some View {
@@ -38,7 +48,6 @@ struct FillScreen: View {
     private var list: some View {
         let offered = pages.flatMap { vault.rows(forPage: $0) }.filter(has)
         let best = offered.enumerated().filter { i, r in offered.firstIndex { $0.key == r.key } == i }.map(\.element)
-        let rest = vault.rows.filter { r in r.kind == .login && !best.contains { $0.key == r.key } }
         return List {
             if !problem.isEmpty {
                 Text(problem).font(Look.text(16)).padding(16).plainRow(Look.canvas).listRowSeparator(.hidden)
@@ -55,14 +64,11 @@ struct FillScreen: View {
             } else if best.isEmpty {
                 Text("Nothing is saved for \(pages.first.map(host) ?? "this app"). Search if you know what you want.")
                     .font(Look.text(16)).foregroundStyle(Look.quiet).padding(16).plainRow(Look.canvas).listRowSeparator(.hidden)
-            } else if !rest.isEmpty {
-                SectionLabel(words: "Others", count: rest.count).plainRow(Look.canvas).listRowSeparator(.hidden)
-                ForEach(rest, id: \.key, content: row)
             }
         }
         .listStyle(.plain).environment(\.defaultMinListRowHeight, 10)
         .scrollContentBackground(.hidden).background(Look.canvas)
-        .onChange(of: search) { _, now in vault.search = now }
+        .onChange(of: search) { _, now in vault.search = now; vault.userIsHere() }
     }
 
     private func host(_ page: String) -> String { URL(string: page)?.host() ?? page }
@@ -97,9 +103,16 @@ struct FillScreen: View {
             problem = "That didn’t work. If you added a face or a fingerprint, open Vault and type your passphrase once."
             return
         }
+        guard !isOver(), !Task.isCancelled else {
+            key.resetBytes(in: NSRange(location: 0, length: key.length))
+            return
+        }
         vault.openToFill(key: key) { p in
+            if isOver() { vault.lock(); return }
             guard p.isEmpty else { problem = p + " Open Vault once, then come back."; return }
-            if let wanted, vault.entry(wanted) != nil { give(wanted) } else { isOpen = true }
+            // Apple's list may be older than the vault: a login that was deleted,
+            // or belongs elsewhere now, isn't filled in from it.
+            if let wanted, pages.contains(where: { vault.rows(forPage: $0).contains { $0.key == wanted } }) { give(wanted) } else { isOpen = true }
         }
     }
 }

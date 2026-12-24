@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) say: (NSString *)words;
 /* The vault opened. */
 - (void) show;
+- (void) vaultLocked;
 - (IBAction) fill: (nullable id)sender;
 @end
 

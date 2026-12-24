@@ -111,6 +111,8 @@ fn it_reads_beside_the_app_and_changes_nothing() {
 
     assert!(matches!(r.main_mut().hold(), Err(Error::ReadOnly)));
     assert!(matches!(r.let_go(), Err(Error::ReadOnly)));
+    let e = r.at_mut(place).unwrap().sync(&mut work.line()).unwrap_err();
+    assert!(matches!(e, Error::ReadOnly), "{e:?}");
     let e = r.main_mut().delete(bank).unwrap_err();
     assert!(matches!(e, Error::ReadOnly), "{e:?}");
     drop(r);

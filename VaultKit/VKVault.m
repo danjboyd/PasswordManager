@@ -436,6 +436,7 @@ static const NSUInteger undoMost = 50;
 
 @implementation VKVault
 {
+  BOOL _onlyReads;               /* for filling in */
   VaultSession *_session;
   NSString *_tool;
   BOOL _undoes;               /* _message is about the newest undo */
@@ -535,6 +536,7 @@ static const NSUInteger undoMost = 50;
   if (_session != NULL || _isBusy)
     return;
   _isBusy = YES;
+  _onlyReads = NO;
   [self changed];
   [NSThread detachNewThreadSelector: @selector(openInBackground:) toTarget: self
                          withObject: @[[open copy], [done copy]]];
@@ -664,7 +666,7 @@ static const NSUInteger undoMost = 50;
 
 - (BOOL) letGoOfKey: (NSError **)error { return VKCheck(vault_let_go(_session), error); }
 
-- (void) openWithHeldKey: (NSData *)key by: (VaultStatus (*)(const char *, VaultBytes, VaultSession **))way
+- (void) openWithHeldKey: (NSMutableData *)key by: (VaultStatus (*)(const char *, VaultBytes, VaultSession **))way
                     done: (VKDone)done
 {
   NSString *path = _path;
@@ -676,19 +678,48 @@ static const NSUInteger undoMost = 50;
     /* Something was being written. That takes a moment. */
     return s == VAULT_IN_USE ? way(VKPath(path), b, out) : s;
   } done: ^(NSError *error) {
+    if ([key length] > 0)          /* GNUstep refuses to wipe nothing */
+      [key resetBytesInRange: NSMakeRange(0, [key length])];
     done([error code] == VAULT_WRONG_KEY
       ? VKSaying(VAULT_WRONG_KEY, @"Type your passphrase this time.") : error);
   }];
 }
 
-- (void) unlockWithHeldKey: (NSData *)key done: (VKDone)done
+- (void) unlockWithHeldKey: (NSMutableData *)key done: (VKDone)done
 {
   [self openWithHeldKey: key by: vault_unlock_held done: done];
 }
 
-- (void) openToFillWithHeldKey: (NSData *)key done: (VKDone)done
+- (void) openToFillWithHeldKey: (NSMutableData *)key done: (VKDone)done
 {
+  if (_session != NULL || _isBusy)
+    return;
   [self openWithHeldKey: key by: vault_open_to_fill done: done];
+  _onlyReads = YES;              /* before it's open: that ends on this thread */
+}
+
+- (NSArray *) loginsToSuggest
+{
+  VaultList *list = NULL;
+  NSMutableArray *rows = [NSMutableArray array];
+
+  if (_session != NULL && vault_list(_session, false, &list) == VAULT_OK)
+    for (size_t i = 0; i < vault_list_count(list); i++)
+      {
+        VaultRow r;
+        VKRow *row = [VKRow new];
+
+        if (vault_list_row(list, i, &r) != VAULT_OK || r.kind != VAULT_LOGIN
+            || r.site.length == 0 || r.username.length == 0)
+          continue;
+        row.key = VKKeyOf(r.id);
+        row.kind = VKKindLogin;
+        row.site = VKText(r.site);
+        row.username = VKText(r.username);
+        [rows addObject: row];
+      }
+  vault_list_free(list);
+  return rows;
 }
 
 - (NSArray *) rowsForPage: (NSString *)page
@@ -1743,8 +1774,9 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   if (main != nil)
     [here insertObject: main atIndex: 0];
   _servers = [here arrayByAddingObjectsFromArray: away];
-  for (VKServer *v in here)
-    [v start];
+  if (!_onlyReads)
+    for (VKServer *v in here)
+      [v start];
 }
 
 - (VKServer *) mainServer

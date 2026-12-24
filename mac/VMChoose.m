@@ -102,18 +102,11 @@
             [best addObject: r];
           }
   for (VKRow *r in [_vault rows])
-    if (r.kind == VKKindLogin && ![seen containsObject: r.key])
+    if (r.kind == VKKindLogin)
       [rest addObject: r];
   if ([best count] > 0)
-    {
-      [best insertObject: @"For this site" atIndex: 0];
-      if ([rest count] > 0)
-        [best addObject: @"Others"];
-      [best addObjectsFromArray: rest];
-      _items = best;
-    }
-  else
-    _items = searches ? rest : @[];
+    [best insertObject: @"For this site" atIndex: 0];
+  _items = searches ? rest : best;
   [_list reloadData];
   [self say: searches || [best count] > 0 ? @""
     : @"Nothing is saved for this site. Search if you know what you want."];
@@ -126,7 +119,19 @@
   [_go setEnabled: [_list selectedRow] >= 0];
 }
 
-- (void) controlTextDidChange: (NSNotification *)n { (void)n; [self show]; }
+- (void) controlTextDidChange: (NSNotification *)n
+{
+  (void)n;
+  [_vault userIsHere];
+  [self show];
+}
+
+- (void) vaultLocked
+{
+  _items = @[];
+  [_list reloadData];
+  [self say: @"Vault locked itself."];
+}
 
 - (NSInteger) numberOfRowsInTableView: (NSTableView *)t { (void)t; return (NSInteger)[_items count]; }
 

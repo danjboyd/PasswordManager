@@ -27,11 +27,12 @@ static NSString *const suggestionsOff = @"suggestions-off";
 
 + (NSString *) path
 {
-  NSString *chosen = [[[NSProcessInfo processInfo] environment] objectForKey: @"VAULT_FILE"];
   NSURL *shared;
 
-  if ([chosen length] > 0)
-    return chosen;
+#ifdef VAULT_TESTS
+  if (getenv("VAULT_FILE") != NULL)
+    return @(getenv("VAULT_FILE"));
+#endif
   shared = [self isSigned] ? [[NSFileManager defaultManager]
     containerURLForSecurityApplicationGroupIdentifier: group] : nil;
   return shared != nil ? [[shared path] stringByAppendingPathComponent: @"Vault/Vault.db"] : [VKVault defaultPath];
@@ -87,7 +88,7 @@ static NSString *const suggestionsOff = @"suggestions-off";
   SecItemDelete((__bridge CFDictionaryRef)[self item]);
 }
 
-+ (void) take: (NSString *)why done: (void (^)(NSData *))done
++ (void) take: (NSString *)why done: (void (^)(NSMutableData *))done
 {
   NSMutableDictionary *q = [self item];
   LAContext *c = [LAContext new];
@@ -98,8 +99,8 @@ static NSString *const suggestionsOff = @"suggestions-off";
   q[(id)kSecReturnData] = @YES;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     CFTypeRef found = NULL;
-    NSData *key = SecItemCopyMatching((__bridge CFDictionaryRef)q, &found) == errSecSuccess
-      ? CFBridgingRelease(found) : nil;
+    NSMutableData *key = SecItemCopyMatching((__bridge CFDictionaryRef)q, &found) == errSecSuccess
+      ? [(NSData *)CFBridgingRelease(found) mutableCopy] : nil;
 
     dispatch_async(dispatch_get_main_queue(), ^{ done(key); });
   });
@@ -121,20 +122,19 @@ static NSString *const suggestionsOff = @"suggestions-off";
   NSMutableArray *now = [NSMutableArray array], *all = [NSMutableArray array];
 
   /* It stays when the vault locks. */
-  if (![self isSigned] || ![vault isUnlocked] || [vault showsDeleted] || [[vault search] length] > 0)
+  if (![self isSigned] || ![vault isUnlocked])
     return;
   if ([self suggests] && [vault isHeld])
-    for (VKRow *r in [vault rows])
-      if (r.kind == VKKindLogin && !r.isDraft && [r.site length] > 0 && [r.username length] > 0)
-        {
-          BOOL url = [r.site containsString: @"/"];
+    for (VKRow *r in [vault loginsToSuggest])
+      {
+        BOOL url = [r.site containsString: @"/"];
 
-          [now addObject: @[r.key, r.site, r.username]];
-          [all addObject: [[ASPasswordCredentialIdentity alloc] initWithServiceIdentifier:
-            [[ASCredentialServiceIdentifier alloc] initWithIdentifier: r.site type: url
-              ? ASCredentialServiceIdentifierTypeURL : ASCredentialServiceIdentifierTypeDomain]
-            user: r.username recordIdentifier: r.key]];
-        }
+        [now addObject: @[r.key, r.site, r.username]];
+        [all addObject: [[ASPasswordCredentialIdentity alloc] initWithServiceIdentifier:
+          [[ASCredentialServiceIdentifier alloc] initWithIdentifier: r.site type: url
+            ? ASCredentialServiceIdentifierTypeURL : ASCredentialServiceIdentifierTypeDomain]
+          user: r.username recordIdentifier: r.key]];
+      }
   if ([now isEqual: last])
     return;
   last = now;

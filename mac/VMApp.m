@@ -91,8 +91,11 @@ group(NSMenu *bar, NSString *title)
   /* What's typed here isn't for the system's own helpers. */
   [d registerDefaults: @{ @"NSQuitAlwaysKeepsWindows": @NO }];
   [NSWindow setAllowsAutomaticWindowTabbing: NO];
+#ifdef VAULT_TESTS
+  tool = @(getenv("VAULT_TOOL"));
+#endif
   _vault = [[VKVault alloc] initWithPath: [VMKeeper path]
-                               vaultTool: getenv("VAULT_TOOL") != NULL ? @(getenv("VAULT_TOOL")) : tool];
+                               vaultTool: tool];
   _main = [[VMMain alloc] initWithVault: _vault];
   [self makeMenu];
 }

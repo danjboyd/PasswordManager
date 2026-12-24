@@ -356,7 +356,7 @@ In the core, the command and the desktop app.
 
 ## What our own security review found (Dec 24, 2026)
 
-Three reviews of our own code before anyone relied on it. All of these are fixed. The tests
+Four reviews of our own code before anyone relied on it. All of these are fixed. The tests
 in `core/store/tests/removed.rs` repeat the worst of the attacks.
 
 - **A removed computer, working with the server,** could offer a false vault, undo its own
@@ -384,6 +384,10 @@ in `core/store/tests/removed.rs` repeat the worst of the attacks.
   so that's now caught. Fuzzing found it.
 - **Open site** did nothing on a desktop without GNUstep's own workspace. It now uses
   `xdg-open`, as does signing in at work.
+- **A login could be offered on someone else's page.** A pasted sign-in address that carries
+  another one, as in `bank.com/login?next=https://shop.example`, was read as the other's.
+- **The filling extension synced,** kept the vault open for as long as its sheet was, and could
+  fill in a deleted login from Apple's older list.
 
 ## A PIN through the security chip (Dec 24, 2026)
 
@@ -435,9 +439,11 @@ GitHub's ARM machine found it: every request to the server kept its whole conten
 
 - **The hardware holds a random key, not the passphrase or the local key.** It opens only this device's file. Making a new one, forgetting it and recovering the vault each make the old one useless for today's file. As with the PIN, an old copy of the file still opens as it did.
 - **The extension only reads,** in a connection that SQLite itself opens read-only. On an iPhone the app no longer keeps the file locked while it's open: iOS stops an app that does so in the background, and the extension couldn't read. On a Mac it doesn't either, but it holds a lock on a second, empty file, so that no other program opens the vault to write. On Linux and Windows it still keeps the file to itself.
+- **It never syncs,** and the core refuses to on a file that was opened to read: it couldn't write down what it had sent. It locks when unused, like the app.
+- **A suggestion from Apple's list is checked again.** The list may be older than the vault, so a login is filled in from it only if it still belongs to that page.
 - If the app was stopped in the middle of a write, the extension can't put that right, and asks the person to open Vault once.
 - **5,000 entries open in 0.16 seconds and take about 55 MB,** measured on Linux. Apple doesn't publish an extension's limit; developers report about 120 MB. Still to measure on an iPhone.
-- **A login is offered on a page with the same host or the same registered domain,** by the public suffix list (the crate `psl`, exempted in `cargo vet` like the others). So `bank.com` is offered on `www.bank.com`, never on `bank.com.evil.net`, and one `github.io` site's login never on another's. An unknown ending needs the same host. Everything else is under search, where the person chooses.
+- **A login is offered on a page with the same host or the same registered domain,** by the public suffix list (the crate `psl`, exempted in `cargo vet` like the others). So `bank.com` is offered on `www.bank.com`, never on `bank.com.evil.net`, and one `github.io` site's login never on another's. An unknown ending needs the same host. Ports don't matter. On a page that isn't encrypted (`http://`) nothing is offered for a public site, because anyone on the way could be answering; a router at home is still offered its own login. Everything else is under search, where the person chooses.
 - **Turning on a face or a finger asks for the passphrase,** as setting a PIN does. Someone at an unlocked device could otherwise add their own way in.
 - **After a face or a finger is added or removed, the system drops the key.** The next unlock with the passphrase makes a new one, without asking again.
 - **The iPhone's own passcode isn't a way in,** though the spec allows it after a restart. The passphrase is. A passcode is often seen over a shoulder.

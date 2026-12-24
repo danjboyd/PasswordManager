@@ -281,11 +281,16 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) holdKeyWithPassphrase: (NSString *)passphrase
                           done: (void (^)(NSMutableData *_Nullable key, NSError *_Nullable error))done;
 - (BOOL) letGoOfKey: (NSError **)error;
-- (void) unlockWithHeldKey: (NSData *)key done: (VKDone)done;
-/* Only to read, though the app may have the vault open: for filling passwords in. */
-- (void) openToFillWithHeldKey: (NSData *)key done: (VKDone)done;
+/* These wipe the key when they're done with it. */
+- (void) unlockWithHeldKey: (NSMutableData *)key done: (VKDone)done;
+/* Only to read, though the app may have the vault open: for filling passwords in.
+ * It doesn't sync. */
+- (void) openToFillWithHeldKey: (NSMutableData *)key done: (VKDone)done;
 /* The logins that belong to a web page's owner, the page's own host first. */
 - (NSArray<VKRow *> *) rowsForPage: (NSString *)page;
+/* Every login with a site and a sign-in name, whatever the list shows now. Only
+ * those two and the key are filled in. */
+- (NSArray<VKRow *> *) loginsToSuggest;
 - (void) restoreCopy: (NSString *)copyPath recoveryCode: (NSString *)code
           passphrase: (NSString *)passphrase done: (VKDone)done;
 /* From the server with the recovery code alone, when every computer is lost.

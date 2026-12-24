@@ -142,8 +142,10 @@ final class PhoneTests: XCTestCase {
         app.buttons["Copy"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS '30 seconds'"))
             .firstMatch.waitForExistence(timeout: 5), "copying from behind a row")
-        row.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Copy"].waitForNonExistence(timeout: 5))
+        row.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["Copy sign-in name"].waitForExistence(timeout: 5))
+        XCTAssertFalse(title.exists, "a long touch opens the menu and not the entry")
         picture("21-long-touch")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
 
@@ -183,6 +185,21 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(app.buttons["New"].waitForExistence(timeout: 20))
     }
 
+    /// Which kind of row leaves a long touch to its menu.
+    func testLongTouchOnBothKinds() {
+        for kind in ["press", "tap"] {
+            start("rows-\(kind)")
+            app.terminate()
+            app.launchEnvironment["VAULT_ROWS"] = kind == "press" ? "1" : nil
+            app.launch()
+            makeVault()
+            addLogin("Aa", "anna")
+            app.buttons["row-Aa"].press(forDuration: 1.2)
+            picture("50-\(kind)")
+            print("LONGTOUCH \(kind): entry \(app.buttons["title"].exists), menu \(app.buttons["Copy sign-in name"].exists)")
+        }
+    }
+
     private func starting(_ words: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
     }
@@ -210,12 +227,12 @@ final class PhoneTests: XCTestCase {
         let face = starting("Face ID")
         try XCTSkipUnless(face.waitForExistence(timeout: 5), "this simulator has no face")
         face.tap()
-        type("wrong", into: app.secureTextFields["Passphrase"])
+        type("wrong", into: app.secureTextFields["ask-0"])
         app.buttons["Turn on"].tap()
         XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 20))
         app.buttons["OK"].tap()
         face.tap()
-        type("invented passphrase", into: app.secureTextFields["Passphrase"])
+        type("invented passphrase", into: app.secureTextFields["ask-0"])
         app.buttons["Turn on"].tap()
         XCTAssertTrue(starting("Suggestions above").waitForExistence(timeout: 20))
         picture("40-face-settings")

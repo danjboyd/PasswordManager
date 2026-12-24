@@ -265,7 +265,7 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
   if ([_vault isBusy] || ![_go isEnabled])
     return;
   [self busy: YES saying: @""];
-  [VMKeeper take: @"unlock your passwords" done: ^(NSData *key) {
+  [VMKeeper take: @"unlock your passwords" done: ^(NSMutableData *key) {
     if (key == nil)
       {
         [self say: @"" at: self->_pass];

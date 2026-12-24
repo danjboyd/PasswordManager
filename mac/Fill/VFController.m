@@ -10,6 +10,8 @@
 {
   VKVault *_vault;
   VMChoose *_choose;
+  NSTimer *_timer;
+  BOOL _isOver;                  /* a question may still be open then */
 }
 
 - (void) loadView
@@ -21,8 +23,10 @@
 {
   NSMutableArray *pages = [NSMutableArray array];
 
+  /* Sites only: an app's own name could be mistaken for one. */
   for (ASCredentialServiceIdentifier *s in sites)
-    [pages addObject: [s identifier]];
+    if ([s type] == ASCredentialServiceIdentifierTypeDomain || [s type] == ASCredentialServiceIdentifierTypeURL)
+      [pages addObject: [s identifier]];
   _vault = [[VKVault alloc] initWithPath: [VMKeeper path] vaultTool: @""];
   _choose = [[VMChoose alloc] initWithVault: _vault pages: pages field: field done: ^(VKEntry *e) {
     [self give: e field: field];
@@ -32,12 +36,18 @@
   [[_choose view] setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
   [[self view] addSubview: [_choose view]];
   [self setPreferredContentSize: [_choose preferredContentSize]];
+  [self watch];
   if (![VMKeeper canAsk] || ![_vault takesHeldKey])
     {
       [_choose say: @"To fill passwords in, open Vault and turn on Touch ID in its settings."];
       return;
     }
-  [VMKeeper take: @"fill in a password" done: ^(NSData *key) {
+  [VMKeeper take: @"fill in a password" done: ^(NSMutableData *key) {
+    if (self->_isOver)
+      {
+        [key resetBytesInRange: NSMakeRange(0, [key length])];
+        return;
+      }
     if (key == nil)
       {
         [self->_choose say: @"That didn’t work. If you added a fingerprint, open Vault and type your passphrase once."];
@@ -57,6 +67,40 @@
   }];
 }
 
+/* It locks as the app does: when unused, asleep, or with the screen locked. */
+- (void) watch
+{
+  NSNotificationCenter *w = [[NSWorkspace sharedWorkspace] notificationCenter];
+  __weak VFController *me = self;
+
+  _timer = [NSTimer scheduledTimerWithTimeInterval: 1 repeats: YES block: ^(NSTimer *t) {
+    VFController *c = me;
+
+    if (c == nil)
+      [t invalidate];
+    else
+      [c->_vault tick];
+  }];
+  for (NSString *name in @[NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
+                           NSWorkspaceSessionDidResignActiveNotification])
+    [w addObserver: self selector: @selector(away:) name: name object: nil];
+  [[NSDistributedNotificationCenter defaultCenter] addObserver: self selector: @selector(away:)
+    name: @"com.apple.screenIsLocked" object: nil
+    suspensionBehavior: NSNotificationSuspensionBehaviorDeliverImmediately];
+  [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(locked:)
+                                               name: VKVaultDidLockNotification object: _vault];
+}
+
+- (void) away: (NSNotification *)n { (void)n; [_vault lock]; }
+- (void) locked: (NSNotification *)n { (void)n; [_choose vaultLocked]; }
+
+- (void) finish
+{
+  _isOver = YES;
+  [_timer invalidate];
+  [_vault lock];
+}
+
 - (void) give: (VKEntry *)e field: (VKField)field
 {
   NSString *code = field == VKFieldOneTimeCode ? [e codeNow: NULL] : nil;
@@ -71,12 +115,12 @@
     [[self extensionContext] completeRequestWithSelectedCredential:
       [ASPasswordCredential credentialWithUser: [e textForField: VKFieldUsername]
                                       password: [e textForField: VKFieldPassword]] completionHandler: nil];
-  [_vault lock];
+  [self finish];
 }
 
 - (void) stop: (ASExtensionErrorCode)why
 {
-  [_vault lock];
+  [self finish];
   [[self extensionContext] cancelRequestWithError: [NSError errorWithDomain: ASExtensionErrorDomain
                                                                        code: why userInfo: nil]];
 }
@@ -109,7 +153,7 @@
 - (void) viewDidDisappear
 {
   [super viewDidDisappear];
-  [_vault lock];
+  [self finish];
 }
 
 @end

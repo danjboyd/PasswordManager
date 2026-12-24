@@ -775,6 +775,10 @@ impl Session {
 
     /// Prove to the server which device this is, for 15 minutes.
     pub(super) fn sign_in(&mut self, wire: &mut dyn Wire) -> Result<[u8; 32]> {
+        // Whoever only reads the file couldn't write down what was sent.
+        if self.db.only_reads()? {
+            return Err(Error::ReadOnly);
+        }
         if let Some(t) = self
             .token
             .as_ref()

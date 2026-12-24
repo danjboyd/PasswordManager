@@ -167,7 +167,7 @@ fillFrom(VKVault *app)
     [c show];
   }];
   check(until(^{ return opened; }), @"the extension reads the vault while the app has it open");
-  check(says(w, @"For this site") && [c.list selectedRow] == 1, @"the page's login is offered first");
+  check(says(w, @"For this site") && [c.list selectedRow] == 1 && [c.list numberOfRows] == 2, @"the page's login is offered first");
   picture(w, @"15-fill");
   [c fill: nil];
   check([[given textForField: VKFieldPassword] isEqual: @"tundra-Kettle-90-oak"], @"and fills in its password");
@@ -350,7 +350,6 @@ main(int argc, const char **argv)
       folder = @(argv[3]);
       setenv("VAULT_FILE", [[home stringByAppendingPathComponent: @"Vault.db"] UTF8String], 1);
       setenv("VAULT_TOOL", argv[1], 1);
-      setenv("VAULT_PICTURES", "1", 1);
       for (NSString *n in [[NSFileManager defaultManager] contentsOfDirectoryAtPath: @(argv[2]) error: NULL])
         if ([[n pathExtension] isEqual: @"ttf"])
           CTFontManagerRegisterFontsForURL((__bridge CFURLRef)[NSURL fileURLWithPath:

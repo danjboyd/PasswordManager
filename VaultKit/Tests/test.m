@@ -778,6 +778,7 @@ main(int argc, char **argv)
       d = [v startDraft];
       [d setText: @"Shop" forField: VKFieldTitle];
       [d setText: @"www.shop.co.uk" forField: VKFieldSite];
+      [d setText: @"anna" forField: VKFieldUsername];
       made = [d textForField: VKFieldPassword];
       NSString *shop = [v saveDraft: NULL];
       CHECK(shop != nil && !v.isHeld);
@@ -793,13 +794,13 @@ main(int argc, char **argv)
       CHECK([key length] == 32 && v.isHeld && !v.takesHeldKey);
       [v lock];
       CHECK(v.takesHeldKey);
-      CHECK(await(^(VKDone k) { [v unlockWithHeldKey: [NSData data] done: k]; }) != nil);
-      CHECK(await(^(VKDone k) { [v unlockWithHeldKey: key done: k]; }) == nil);
+      CHECK(await(^(VKDone k) { [v unlockWithHeldKey: [NSMutableData data] done: k]; }) != nil);
+      CHECK(await(^(VKDone k) { [v unlockWithHeldKey: [key mutableCopy] done: k]; }) == nil);
       CHECK([[v rowsForPage: @"https://pay.shop.co.uk/basket"] count] == 1);
       [v lock];
 
       VKVault *f = [[VKVault alloc] initWithPath: path vaultTool: @""];
-      CHECK(await(^(VKDone k) { [f openToFillWithHeldKey: key done: k]; }) == nil);
+      CHECK(await(^(VKDone k) { [f openToFillWithHeldKey: [key mutableCopy] done: k]; }) == nil);
       CHECK([[f rowsForPage: @"https://evil.co.uk/shop.co.uk"] count] == 0);
       CHECK([[f rowsForPage: @""] count] == 0);
       NSArray<VKRow *> *offered = [f rowsForPage: @"shop.co.uk"];
@@ -810,9 +811,14 @@ main(int argc, char **argv)
       [f lock];
       CHECK(await(^(VKDone k) { [v unlockWithPassphrase: @"new one" done: k]; }) == nil);
       CHECK([v entryForKey: shop] != nil && v.isHeld);
+      [v setSearch: @"nothing has this"];
+      [v setShowsDeleted: YES];
+      CHECK([[v loginsToSuggest] count] > 0 && [[[v loginsToSuggest] firstObject].site length] > 0);
+      [v setShowsDeleted: NO];
+      [v setSearch: @""];
       CHECK([v letGoOfKey: NULL] && !v.isHeld);
       [v lock];
-      e = await(^(VKDone k) { [v unlockWithHeldKey: key done: k]; });
+      e = await(^(VKDone k) { [v unlockWithHeldKey: [key mutableCopy] done: k]; });
       SAME([e localizedDescription], @"Type your passphrase this time.");
       CHECK(await(^(VKDone k) { [v unlockWithPassphrase: @"new one" done: k]; }) == nil);
 

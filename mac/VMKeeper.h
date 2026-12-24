@@ -17,7 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL) keep: (NSMutableData *)key;
 + (void) drop;
 /* Shows the system's question. `done` gets nil if it wasn't answered. */
-+ (void) take: (NSString *)why done: (void (^)(NSData *_Nullable key))done;
++ (void) take: (NSString *)why done: (void (^)(NSMutableData *_Nullable key))done;
 /* Sites and sign-in names in Apple's list, for suggestions in fields. */
 + (BOOL) suggests;
 + (void) setSuggests: (BOOL)on;

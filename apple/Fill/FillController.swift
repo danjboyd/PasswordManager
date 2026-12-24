@@ -5,12 +5,21 @@ import SwiftUI
 final class FillController: ASCredentialProviderViewController {
     private let vault = VKVault.phone(path: Keeper.path, name: "", copier: { _ in false })
 
+    private var isOver = false
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        NotificationCenter.default.addObserver(self, selector: #selector(away), name: .NSExtensionHostDidEnterBackground, object: nil)
+    }
+
+    @objc private func away() { vault.lock() }
+
     override func prepareCredentialList(for sites: [ASCredentialServiceIdentifier]) {
-        show(FillScreen(vault: vault, pages: sites.map(\.identifier), wants: .password, wanted: nil, done: give))
+        show(FillScreen(vault: vault, pages: pages(sites), wants: .password, wanted: nil, isOver: { [weak self] in self?.isOver ?? true }, done: give))
     }
 
     override func prepareOneTimeCodeCredentialList(for sites: [ASCredentialServiceIdentifier]) {
-        show(FillScreen(vault: vault, pages: sites.map(\.identifier), wants: .oneTimeCode, wanted: nil, done: give))
+        show(FillScreen(vault: vault, pages: pages(sites), wants: .oneTimeCode, wanted: nil, isOver: { [weak self] in self?.isOver ?? true }, done: give))
     }
 
     /// There's always a face to check first.
@@ -19,9 +28,14 @@ final class FillController: ASCredentialProviderViewController {
     }
 
     override func prepareInterfaceToProvideCredential(for request: any ASCredentialRequest) {
-        show(FillScreen(vault: vault, pages: [request.credentialIdentity.serviceIdentifier.identifier],
+        show(FillScreen(vault: vault, pages: pages([request.credentialIdentity.serviceIdentifier]),
                         wants: request.type == .oneTimeCode ? .oneTimeCode : .password,
-                        wanted: request.credentialIdentity.recordIdentifier, done: give))
+                        wanted: request.credentialIdentity.recordIdentifier, isOver: { [weak self] in self?.isOver ?? true }, done: give))
+    }
+
+    /// Sites only: an app's own name could be mistaken for one.
+    private func pages(_ all: [ASCredentialServiceIdentifier]) -> [String] {
+        all.filter { $0.type == .domain || $0.type == .URL }.map(\.identifier)
     }
 
     private func show(_ screen: FillScreen) {
@@ -34,6 +48,7 @@ final class FillController: ASCredentialProviderViewController {
     }
 
     private func give(_ g: Given) {
+        isOver = true
         vault.lock()
         switch g {
         case .password(let user, let password):
@@ -46,12 +61,14 @@ final class FillController: ASCredentialProviderViewController {
     }
 
     private func stop(_ why: ASExtensionError.Code) {
+        isOver = true
         vault.lock()
         extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: why.rawValue))
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        isOver = true
         vault.lock()
     }
 }

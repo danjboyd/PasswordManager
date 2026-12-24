@@ -9,7 +9,9 @@ enum Keeper {
     static let group = "group.io.github.danjboyd.Vault"
 
     static var path: String {
+        #if DEBUG
         if let p = ProcessInfo.processInfo.environment["VAULT_FILE"] { return p }
+        #endif
         guard let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) else {
             return VKVault.defaultPath()   // unsigned, as in the first tests
         }
@@ -61,7 +63,7 @@ enum Keeper {
 
     /// Shows the system's own question, and gives the key or nothing. The
     /// caller asks for the passphrase then.
-    static func take(_ why: String) async -> Data? {
+    static func take(_ why: String) async -> NSMutableData? {
         let context = LAContext()
         context.localizedFallbackTitle = ""   // the passphrase is on our own screen
         context.localizedReason = why
@@ -75,7 +77,8 @@ enum Keeper {
         let query = ask as CFDictionary
         return await Task.detached {
             var found: CFTypeRef?
-            return SecItemCopyMatching(query, &found) == errSecSuccess ? found as? Data : nil
+            guard SecItemCopyMatching(query, &found) == errSecSuccess, let d = found as? Data else { return nil }
+            return NSMutableData(data: d)
         }.value
     }
 }

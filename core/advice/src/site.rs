@@ -6,7 +6,12 @@ use psl::{List, Psl as _};
 /// `https://Mail.Example:443/inbox`.
 fn host(site: &str) -> String {
     let rest = site.trim();
-    let rest = rest.split_once("://").map_or(rest, |(_, r)| r);
+    // Only at the start: an address may carry another one, as in
+    // `bank.example/login?next=https://shop.example`.
+    let rest = match rest.split_once("://") {
+        Some((scheme, r)) if !scheme.contains(['/', '\\', '?', '#']) => r,
+        _ => rest,
+    };
     // Browsers take \ for /, so what comes after it isn't the host.
     let rest = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
     let rest = rest.rsplit('@').next().unwrap_or_default();
@@ -38,10 +43,20 @@ pub enum Suits {
     SameOwner,
 }
 
-/// Whether to offer a login with this site on a page.
+/// Whether to offer a login with this site on a page. Ports don't matter.
+///
+/// Anyone on the way can stand in for a public site that isn't encrypted, so
+/// nothing is offered there. A router at home seldom is, and is asked by name.
 #[must_use]
 pub fn suits(site: &str, page: &str) -> Option<Suits> {
+    let open = page
+        .trim()
+        .get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("http://"));
     let (site, page) = (host(site), host(page));
+    if open && registered(&page).is_some() {
+        return None;
+    }
     if site.is_empty() || page.is_empty() {
         return None;
     }
@@ -75,6 +90,17 @@ mod tests {
             ("bank.com", "https://evil.net/bank.com", None),
             ("bank.com", "https://evil.net\\@bank.com", None),
             ("bank.com", "https://evil.net/?x=://bank.com", None),
+            (
+                "bank.com/login?next=https://evil.net/x",
+                "https://evil.net/",
+                None,
+            ),
+            (
+                "bank.com/login?next=https://evil.net/x",
+                "https://bank.com/",
+                yes,
+            ),
+            ("bank.com#://evil.net", "https://evil.net/", None),
             ("bank.co.uk", "https://evil.co.uk", None),
             ("co.uk", "https://bank.co.uk", None),
             ("anna.github.io", "https://evil.github.io", None),
@@ -90,5 +116,8 @@ mod tests {
             assert_eq!(suits(site, page), want, "{site} on {page}");
             assert_eq!(suits(page, site), want, "{page} on {site}");
         }
+        // Not encrypted.
+        assert_eq!(suits("bank.com", "http://bank.com/"), None);
+        assert_eq!(suits("bank.com", "HTTP://www.bank.com/"), None);
     }
 }

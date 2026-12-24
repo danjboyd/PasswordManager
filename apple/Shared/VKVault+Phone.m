@@ -191,8 +191,8 @@ telling(Told done)
   }];
 }
 
-- (void) phOpenHeld: (NSData *)key done: (Told)done { [self unlockWithHeldKey: key done: telling(done)]; }
-- (void) phFill: (NSData *)key done: (Told)done { [self openToFillWithHeldKey: key done: telling(done)]; }
+- (void) phOpenHeld: (NSMutableData *)key done: (Told)done { [self unlockWithHeldKey: key done: telling(done)]; }
+- (void) phFill: (NSMutableData *)key done: (Told)done { [self openToFillWithHeldKey: key done: telling(done)]; }
 
 @end
 

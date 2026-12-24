@@ -99,7 +99,7 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 - Random days on three computers, with failures and restores, through a simulated and
   a real server.
 - The vault file and the server's database, stopped dead at each write step.
-- Three security reviews of our own code, on December 24, 2026. DECISIONS.md lists what
+- Four security reviews of our own code, on December 24, 2026. DECISIONS.md lists what
   they found. Three of the findings were critical, which is why we want an outside one.
 - Coverage-guided fuzzing of every format, import and server answer (`fuzz/`).
 - Test vectors, and the separate Python reader.

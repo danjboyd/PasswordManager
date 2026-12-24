@@ -111,14 +111,14 @@ struct SettingsScreen: View {
         section("Servers")
         ForEach(vault.servers, id: \.key) { s in
             if s.address == nil {
-                RowView(title: "Not connected", under: "Your passwords are on this iPhone only. A server brings them to your other devices, and never sees what’s in them.").plainRow()
+                RowView(title: "Not connected", under: "Your passwords are on this iPhone only. A server brings them to your other devices, and never sees what’s in them.", lines: nil).plainRow()
                 tap("Connect with an invitation", "") { asks = .invitation(s) }
             } else {
-                Button { s.syncNow() } label: { RowView(title: s.title, under: s.problem.isEmpty ? s.stateText : s.problem) }
+                Button { s.syncNow() } label: { RowView(title: s.title, under: s.problem.isEmpty ? s.stateText : s.problem, lines: nil) }
                     .buttonStyle(RowPress()).plainRow().accessibilityHint("Syncs now")
                 ForEach(s.devices, id: \.key) { d in
                     HStack {
-                        RowView(title: d.name, under: d.isThis ? "This iPhone" : "")
+                        RowView(title: d.name, under: d.isThis ? "This iPhone" : "", lines: nil)
                         if !d.isThis { Button("Remove") { leaving = (s, d) }.buttonStyle(CroButton()).padding(.trailing, 14) }
                     }
                     .plainRow()
@@ -203,7 +203,7 @@ struct AskSheet: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(f.0).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.quiet)
                         if f.2 {
-                            SecureField(f.0, text: f.1, prompt: Text("")).focused($focus, equals: i).croField(focused: focus == i)
+                            SecureField(f.0, text: f.1, prompt: Text("")).accessibilityIdentifier("ask-\(i)").focused($focus, equals: i).croField(focused: focus == i)
                         } else {
                             TextField(f.0, text: f.1, prompt: Text(""), axis: .vertical).secretTyping()
                                 .focused($focus, equals: i).croField(focused: focus == i)

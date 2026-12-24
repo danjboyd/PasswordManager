@@ -72,12 +72,14 @@ final class Model: ObservableObject {
     private var timer: Timer?
 
     init() {
-        let env = ProcessInfo.processInfo.environment
         let path = Keeper.path
+        #if DEBUG
+        let env = ProcessInfo.processInfo.environment
         // For the tests: begin with nothing.
         if env["VAULT_FRESH"] != nil, env["VAULT_FILE"] != nil {
             try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent)
         }
+        #endif
         vault = VKVault.phone(path: path, name: UIDevice.current.name) { secret in
             UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: secret]],
                 options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 30)])

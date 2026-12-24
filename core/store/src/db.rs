@@ -273,6 +273,14 @@ impl Db {
         Ok(Self(c, None))
     }
 
+    /// Whether it was opened only to read.
+    ///
+    /// # Errors
+    /// If SQLite fails.
+    pub fn only_reads(&self) -> Result<bool> {
+        Ok(self.0.is_readonly("main")?)
+    }
+
     /// Start a transaction. Nothing is kept unless it's committed.
     ///
     /// # Errors

@@ -42,7 +42,7 @@ build/Vault.app: rust $(APP) $(FILL) main.m $(KIT) $(wildcard *.h $(ROOT)/VaultK
 
 build/pictures-test: rust Tests/pictures.m $(APP) $(KIT)
 	mkdir -p build
-	clang $(FLAGS) Tests/pictures.m $(APP) $(KIT) $(LIBS) -o $@
+	clang $(FLAGS) -DVAULT_TESTS Tests/pictures.m $(APP) $(KIT) $(LIBS) -o $@
 
 pictures: build/pictures-test
 	rm -rf build/pictures && mkdir -p build/pictures

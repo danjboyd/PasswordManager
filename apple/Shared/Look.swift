@@ -340,6 +340,13 @@ extension View {
     }
 }
 
+/// A row that also has a menu: only a tap opens it, so a long touch is the menu's.
+struct RowTap: PrimitiveButtonStyle {
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.contentShape(Rectangle()).onTapGesture { c.trigger() }
+    }
+}
+
 struct RowPress: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View {
         c.label.background(c.isPressed ? Look.band : .clear)
