@@ -11,9 +11,14 @@ vaultkit-test_OBJCFLAGS = -fobjc-arc -Wall -Wextra -Werror -g -fno-omit-frame-po
 # The TPM's libraries, for a core that was built with --features vault-ffi/tpm.
 TSS := $(shell nm -C $(TARGET)/libvault_ffi.a 2>/dev/null | grep -qm1 'U Esys_Unseal' && \
   pkg-config --libs tss2-esys tss2-tctildr tss2-mu)
-vaultkit-test_TOOL_LIBS = $(TARGET)/libvault_ffi.a $(TSS) -lm
+ifneq ($(findstring mingw,$(GNUSTEP_TARGET_OS))$(findstring windows,$(GNUSTEP_TARGET_OS)),)
+# What Rust takes from Windows.
+SYSTEM = -lws2_32 -luserenv -lntdll -lbcrypt -lcrypt32 -lsecur32 -lncrypt -lwer -lole32 -loleaut32 -lgdi32 -luser32 -ladvapi32
+EXE = .exe
+endif
+vaultkit-test_TOOL_LIBS = $(TARGET)/libvault_ffi.a $(TSS) $(SYSTEM) -lm
 
 include $(GNUSTEP_MAKEFILES)/tool.make
 
 check:: all
-	./obj/vaultkit-test $(abspath $(TARGET))/vault
+	./obj/vaultkit-test $(abspath $(TARGET))/vault$(EXE)

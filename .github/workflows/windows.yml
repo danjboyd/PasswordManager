@@ -82,8 +82,10 @@ jobs:
           export PATH="/clang64/bin:$PATH:$(cygpath "$USERPROFILE")/.cargo/bin:/c/Program Files/CMake/bin:/c/Program Files/Git/cmd"
           export GNUSTEP_MAKEFILES=/clang64/share/GNUstep/Makefiles
           export CARGO_BUILD_TARGET=x86_64-pc-windows-gnullvm CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=clang CC_x86_64_pc_windows_gnullvm=clang CXX_x86_64_pc_windows_gnullvm=clang++
+          export CPATH=$HOME/include   # a stand-in for the dlfcn.h that Trellis takes from Unix
           export T=target/x86_64-pc-windows-gnullvm/debug
           X
+          mkdir -p "$HOME/include"; cp .github/windows-dlfcn.h "$HOME/include/dlfcn.h"
       - name: The core
         run: |
           . "$HOME/env.sh"; cargo build --locked -p vault-ffi -p vault; ls -l $T | head -20

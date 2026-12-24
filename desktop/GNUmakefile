@@ -11,7 +11,7 @@ ifneq ($(findstring mingw,$(GNUSTEP_TARGET_OS))$(findstring windows,$(GNUSTEP_TA
 WATCH = VTWatchWindows.m
 EXE = .exe
 # What Rust and the watcher take from Windows.
-SYSTEM = -lpowrprof -lwtsapi32 -lws2_32 -luserenv -lntdll -lbcrypt -lcrypt32 -lsecur32 -lncrypt -lwer -lshell32 -lole32 -loleaut32
+SYSTEM = -lpowrprof -lwtsapi32 -lws2_32 -luserenv -lntdll -lbcrypt -lcrypt32 -lsecur32 -lncrypt -lwer -lshell32 -lole32 -loleaut32 -lgdi32 -luser32 -ladvapi32
 else
 WATCH = VTWatch.m
 SYSTEM = -lX11

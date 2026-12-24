@@ -5,6 +5,16 @@
 #include <powrprof.h>
 #include <wtsapi32.h>
 
+/* From Microsoft's powrprof.h and winuser.h. MinGW's lack them. */
+#ifndef DEVICE_NOTIFY_CALLBACK
+#define DEVICE_NOTIFY_CALLBACK 2
+typedef ULONG CALLBACK DEVICE_NOTIFY_CALLBACK_ROUTINE(PVOID, ULONG, PVOID);
+typedef struct {
+  DEVICE_NOTIFY_CALLBACK_ROUTINE *Callback;
+  PVOID Context;
+} DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS;
+#endif
+
 @implementation VTWatch
 {
   void (^_away)(void);
