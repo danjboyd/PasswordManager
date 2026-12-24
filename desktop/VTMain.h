@@ -1,0 +1,28 @@
+/* The list, the card and the status bar. */
+#import "VTWindow.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface VTMain : NSObject <VTScreen>
+- (instancetype) initWithWindow: (VTWindow *)window vault: (VKVault *)vault;
+- (void) show;
+- (void) bringInFile: (NSString *)path;
+
+/* The app menu's commands. */
+- (IBAction) showPasswords: (nullable id)sender;
+- (IBAction) showDeleted: (nullable id)sender;
+- (IBAction) focusSearch: (nullable id)sender;
+- (IBAction) addEntry: (nullable id)sender;
+- (IBAction) copyMain: (nullable id)sender;
+- (IBAction) copyUsername: (nullable id)sender;
+- (IBAction) copyCode: (nullable id)sender;
+- (IBAction) deleteEntry: (nullable id)sender;
+- (IBAction) undo: (nullable id)sender;
+- (IBAction) bringIn: (nullable id)sender;
+- (IBAction) exportKeePass: (nullable id)sender;
+- (IBAction) exportCSV: (nullable id)sender;
+- (IBAction) saveCopy: (nullable id)sender;
+- (IBAction) makeRecoveryCode: (nullable id)sender;
+@end
+
+NS_ASSUME_NONNULL_END

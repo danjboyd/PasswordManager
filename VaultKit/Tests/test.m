@@ -175,6 +175,13 @@ main(int argc, char **argv)
         }];
       }
 
+      /* Undo is offered beside its own change and nothing else. */
+      CHECK([v setText: @"new notes" forField: VKFieldNotes ofKey: mail error: NULL]);
+      CHECK([v messageHasUndo]);
+      [v say: @"Something else."];
+      CHECK(![v messageHasUndo] && [v canUndo]);
+      CHECK([v undo: NULL] != nil && ![v messageHasUndo]);
+
       /* The clipboard, when there's a screen. */
       if (getenv("DISPLAY") != NULL)
         CHECK([v copyField: VKFieldPassword ofKey: mail error: NULL]);

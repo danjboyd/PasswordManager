@@ -11,7 +11,7 @@ use vault_model::entry::Editor;
 use vault_model::{Blob, Entry, EntryId, Kind, Summary, Value, field};
 use vault_store::seal::{locked_blob, secret_text};
 use vault_store::session::read_recovery_code;
-use vault_store::{Locked, Session, Undo, generate};
+use vault_store::{Locked, Session, Undo, generate, onetime};
 use zeroize::Zeroizing;
 
 /// As in `vault.h`.
@@ -598,6 +598,32 @@ pub unsafe extern "C" fn vault_entry_text(entry: *const VaultEntry, f: u64) -> V
             }))
         })
     }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_code(
+    entry: *const VaultEntry,
+    now: u64,
+    out: *mut *mut VaultText,
+    left: *mut u32,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        let mut seconds = 0;
+        give(out, || {
+            let e = &object(entry)?.0;
+            let from = e
+                .secrets
+                .get(field::ONE_TIME_CODE)
+                .and_then(Value::as_text)
+                .ok_or(VaultStatus::NotFound)?;
+            let c = onetime::code(from, now).ok_or(VaultStatus::Unreadable)?;
+            seconds = c.left;
+            text_of(secret_text(&c.digits)?)
+        })?;
+        put(left, seconds);
+        Ok(())
+    })
 }
 
 #[unsafe(no_mangle)]

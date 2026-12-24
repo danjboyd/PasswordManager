@@ -248,6 +248,9 @@ fn keepass_in_and_out_judged_by_keepassxc() {
     let code = |f: &str| v.keepassxc(&["show", "-t", f, "Web/Mail"], kp);
     // Codes change every 30 seconds, so allow one change between the two.
     assert!((0..3).any(|_| code("in.kdbx") == code("out.kdbx")));
+    // Ours is the same code, worked out by our own core.
+    let ours = || v.unlocked(&["get", "Mail", "code", "--show"], "");
+    assert!((0..3).any(|_| ours() == code("in.kdbx")));
     let back = v.keepassxc(&["export", "-f", "xml", "out.kdbx"], kp);
     assert!(
         back.contains("<Value ProtectInMemory=\"True\">second</Value>"),

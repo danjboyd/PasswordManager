@@ -1,0 +1,22 @@
+<!-- owner: VTFirst -->
+<!-- The first time: nothing to sign up for. -->
+<column class="screen">
+  <window-header title="This computer"/>
+  <column class="middle">
+    <label class="big">Your passwords, on your computer</label>
+    <text class="say">Nothing to sign up for. You can add a server later to share them with your phone.</text>
+    <column class="buttons">
+      <button id="startButton" kind="primary" action="start:">Start</button>
+      <button action="bringIn:">Bring in a KeePass file…</button>
+      <button action="useCopy:">Use a saved copy…</button>
+    </column>
+  </column>
+</column>
+<style>
+  .screen { flex: 1; background-color: var(--tr-cro-inspector, Window); }
+  .middle { flex: 1; align-items: center; justify-content: center; padding: 30px; }
+  .big { font-size: 31px; font-weight: 500; color: var(--tr-cro-ink, CanvasText); margin-bottom: 8px; }
+  .say { width: 340px; text-align: center; font-size: 16px; color: var(--tr-cro-muted, GrayText); margin-bottom: 24px; }
+  .buttons { gap: 14px; align-items: center; }
+  .buttons > button { height: 36px; }
+</style>

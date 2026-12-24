@@ -1,0 +1,153 @@
+/* Vault for the desktop. VaultKit does the work; this puts it on screen. */
+#import <AppKit/AppKit.h>
+#import "VTFirst.h"
+#import "VTMain.h"
+
+@interface VTApp : NSObject <NSApplicationDelegate>
+@end
+
+@implementation VTApp
+{
+  VTWindow *_window;
+  VKVault *_vault;
+  VTFirst *_first;
+  VTMain *_main;
+  NSTimer *_timer;
+}
+
+static void
+add(NSMenu *menu, NSString *title, SEL action, NSString *key, NSUInteger mask, id target)
+{
+  NSMenuItem *i = (NSMenuItem *)[menu addItemWithTitle: title action: action keyEquivalent: key];
+
+  [i setKeyEquivalentModifierMask: mask];
+  [i setTarget: target];
+}
+
+static NSMenu *
+group(NSMenu *menu, NSString *title)
+{
+  NSMenu *sub = [[NSMenu alloc] initWithTitle: title];
+  NSMenuItem *i = (NSMenuItem *)[menu addItemWithTitle: title action: NULL keyEquivalent: @""];
+
+  [menu setSubmenu: sub forItem: i];
+  return sub;
+}
+
+/* Cromatica draws this as the app menu under the window's title. */
+- (void) makeMenu
+{
+  NSMenu *menu = [[NSMenu alloc] initWithTitle: @"Vault"], *m;
+
+  m = group(menu, @"Show");
+  add(m, @"All passwords", @selector(showPasswords:), @"", 0, _main);
+  add(m, @"Recently deleted", @selector(showDeleted:), @"", 0, _main);
+  add(m, @"Search", @selector(focusSearch:), @"f", NSControlKeyMask, _main);
+  m = group(menu, @"Passwords");
+  add(m, @"Add", @selector(addEntry:), @"n", NSControlKeyMask, _main);
+  add(m, @"Copy password", @selector(copyMain:), @"", 0, _main);
+  add(m, @"Copy sign-in name", @selector(copyUsername:), @"b", NSControlKeyMask, _main);
+  add(m, @"Copy one-time code", @selector(copyCode:), @"t", NSControlKeyMask, _main);
+  add(m, @"Delete", @selector(deleteEntry:), @"", 0, _main);
+  add(m, @"Undo", @selector(undo:), @"z", NSControlKeyMask, _main);
+  [m addItem: [NSMenuItem separatorItem]];
+  add(m, @"Bring in a file…", @selector(bringIn:), @"", 0, _main);
+  add(m, @"Export to KeePass…", @selector(exportKeePass:), @"", 0, _main);
+  add(m, @"Export to CSV…", @selector(exportCSV:), @"", 0, _main);
+  m = group(menu, @"Settings");
+  add(m, @"New recovery code…", @selector(makeRecoveryCode:), @"", 0, _main);
+  add(m, @"Save a copy…", @selector(saveCopy:), @"", 0, _main);
+  [m addItem: [NSMenuItem separatorItem]];
+  add(m, @"Lock", @selector(lock:), @"l", NSControlKeyMask, self);
+  add(m, @"Quit", @selector(terminate:), @"q", NSControlKeyMask, NSApp);
+  [NSApp setMainMenu: menu];
+}
+
+- (void) applicationWillFinishLaunching: (NSNotification *)n
+{
+  NSString *path = [[[NSProcessInfo processInfo] environment] objectForKey: @"VAULT_FILE"];
+  NSString *tool = [[NSBundle mainBundle] pathForResource: @"vault" ofType: @""];
+  VTApp *__weak me = self;
+
+  _vault = [[VKVault alloc] initWithPath: [path length] > 0 ? path : [VKVault defaultPath]
+                               vaultTool: tool ?: @""];
+  _window = [[VTWindow alloc] initWithContentRect: NSMakeRect(120, 120, 900, 640)
+                                        styleMask: NSTitledWindowMask | NSClosableWindowMask
+             | NSMiniaturizableWindowMask | NSResizableWindowMask
+                                          backing: NSBackingStoreBuffered defer: NO];
+  [_window setReleasedWhenClosed: NO];
+  [_window setMinSize: NSMakeSize(720, 480)];
+  [_window setVault: _vault];
+  _first = [[VTFirst alloc] initWithWindow: _window vault: _vault];
+  _main = [[VTMain alloc] initWithWindow: _window vault: _vault];
+  [_first setWhenOpen: ^(NSString *file) { [me openedWith: file]; }];
+  [self makeMenu];
+  [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(vaultLocked:)
+                                               name: VKVaultDidLockNotification object: _vault];
+}
+
+- (void) applicationDidFinishLaunching: (NSNotification *)n
+{
+  [_first show];
+  [_window center];
+  [_window makeKeyAndOrderFront: nil];
+  [_first screenDidAppear];
+  _timer = [NSTimer scheduledTimerWithTimeInterval: 1 target: self selector: @selector(tick:)
+                                          userInfo: nil repeats: YES];
+}
+
+- (void) openedWith: (NSString *)file
+{
+  [_main show];
+  if (file != nil)
+    [_main performSelector: @selector(bringInFile:) withObject: file afterDelay: 0.1];
+}
+
+- (void) tick: (NSTimer *)t
+{
+  [_vault tick];
+}
+
+- (IBAction) lock: (id)sender
+{
+  [_vault lock];
+}
+
+- (void) vaultLocked: (NSNotification *)n
+{
+  [_first show];
+}
+
+- (BOOL) validateMenuItem: (NSMenuItem *)item
+{
+  return [item action] != @selector(lock:) || [_vault isUnlocked];
+}
+
+- (BOOL) applicationShouldTerminateAfterLastWindowClosed: (NSApplication *)a
+{
+  return YES;
+}
+
+- (void) applicationWillTerminate: (NSNotification *)n
+{
+  [_timer invalidate];
+  [[NSNotificationCenter defaultCenter] removeObserver: self];
+  [_vault lock];
+}
+
+@end
+
+int
+main(int argc, const char **argv)
+{
+  VKProtectProcess();
+  @autoreleasepool
+    {
+      static VTApp *app;
+
+      [NSApplication sharedApplication];
+      app = [[VTApp alloc] init];
+      [NSApp setDelegate: app];
+      return NSApplicationMain(argc, argv);
+    }
+}

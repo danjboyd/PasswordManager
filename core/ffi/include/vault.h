@@ -147,6 +147,11 @@ uint64_t vault_entry_password_changed(const VaultEntry *entry);
 VaultBytes vault_entry_text(const VaultEntry *entry, uint64_t field);
 size_t vault_entry_site_count(const VaultEntry *entry);
 VaultBytes vault_entry_site(const VaultEntry *entry, size_t index);
+/* The one-time code for this moment (seconds since 1970) and how many seconds
+ * it still works. VAULT_NOT_FOUND without one, VAULT_UNREADABLE for a kind
+ * this version can't work out. */
+VaultStatus vault_entry_code(const VaultEntry *entry, uint64_t now,
+                             VaultText **out, uint32_t *left);
 /* Values two devices set apart. 0 when there's nothing to choose. */
 size_t vault_entry_choice_count(const VaultEntry *entry, uint64_t field);
 VaultBytes vault_entry_choice(const VaultEntry *entry, uint64_t field,

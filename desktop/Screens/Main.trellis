@@ -1,0 +1,232 @@
+<!-- owner: VTMain -->
+<!-- The list, the card and the status bar. The card is put together from the
+     templates below, one line for each field the entry has. -->
+<column class="screen">
+  <window-header id="header" title="This computer">
+    <field id="searchField" kind="search" placeholder="Search" a11y-label="Search"/>
+    <button id="addButton" kind="primary" action="addEntry:">Add</button>
+  </window-header>
+  <row id="body" class="body">
+    <column id="side" class="side">
+      <virtual id="list" class="list" layout="list" template="entry" estimated-size="46" a11y-label="Passwords">
+        <template id="entry">
+          <row id="rowBox" class="entry">
+            <box id="tile" class="tile"><label id="glyph" class="glyph" icon="vault-key"/></box>
+            <column class="names">
+              <label id="name" class="name"/>
+              <label id="under" class="under"/>
+            </column>
+          </row>
+        </template>
+        <template id="chosen">
+          <row id="rowBox" class="entry chosen">
+            <box id="tile" class="tile tile-chosen"><label id="glyph" class="glyph" icon="vault-key"/></box>
+            <column class="names">
+              <label id="name" class="name on"/>
+              <label id="under" class="under on"/>
+            </column>
+          </row>
+        </template>
+        <template id="group"><label id="name" class="group"/></template>
+      </virtual>
+      <text id="nothing" class="nothing" hidden="yes"/>
+    </column>
+    <scroll id="cardScroll" scrollbar="auto" class="card-side"><column id="cardHolder" class="holder"/></scroll>
+  </row>
+  <row class="status">
+    <button id="listButton" class="small" action="showList:" hidden="yes">All passwords</button>
+    <label id="messageLabel" class="message" wraps="no"/>
+    <button id="undoButton" class="small" action="undo:" hidden="yes">Undo</button>
+    <spacer/>
+    <label id="reminderLabel" class="reminder" wraps="no"/>
+  </row>
+
+  <dialog id="filePassword" title="This file has a password" text="Type the password it opens with in KeePass.">
+    <field id="filePasswordField" secure="yes" a11y-label="File password" style="width: 300px; height: 36px"/>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Bring in</button>
+  </dialog>
+  <dialog id="exportPassword" title="Choose a password for the file" text="Anyone with the file and this password can read everything in your vault.">
+    <column><field id="exportPasswordField" secure="yes" a11y-label="Password" style="width: 300px; height: 36px"/>
+    <field id="exportAgainField" secure="yes" a11y-label="The same again" placeholder="The same again" style="width: 300px; height: 36px; margin-top: 8px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Export</button>
+  </dialog>
+  <dialog id="plainExport" title="Export without a lock?" text="A CSV file isn’t encrypted. Any program or person with the file can read every password in it. Delete it as soon as you’re done.">
+    <button kind="secondary">Cancel</button>
+    <button kind="destructive" action="noop:">Export anyway</button>
+  </dialog>
+  <dialog id="purge" title="Delete it forever?" text="It can’t be brought back.">
+    <button kind="secondary">Cancel</button>
+    <button kind="destructive" action="noop:">Delete forever</button>
+  </dialog>
+  <dialog id="codeDialog" title="Your recovery code" text="Write it on paper and keep it somewhere safe. It opens your vault without the passphrase, and it’s only shown once.">
+    <row><label id="codeText" selectable="yes" wraps="yes" style="width: 500px; font-size: 19px; font-weight: 500; text-align: center"/></row>
+    <button kind="primary" action="noop:">I’ve written it down</button>
+  </dialog>
+</column>
+
+<template id="card">
+  <column class="card">
+    <row class="head">
+      <row id="plane" class="plane"><label id="title" class="title" wraps="no"/></row>
+      <label id="where" class="where" wraps="no"/>
+    </row>
+    <column id="lines" class="lines"/>
+    <row id="foot" class="foot"/>
+  </column>
+</template>
+
+<template id="line">
+  <row class="line">
+    <label id="key" class="k"/>
+    <row id="valueBox" class="value"><label id="value" class="v" wraps="yes"/><label id="dots" class="dots">••••••••••</label></row>
+    <button id="show" class="icon" bordered="no" icon="vault-eye" a11y-label="Show" action="showField:"/>
+    <button id="copy" class="icon" bordered="no" icon="vault-copy" a11y-label="Copy" action="copyField:"/>
+    <button id="open" class="icon" bordered="no" icon="vault-open" a11y-label="Open the site" action="openSite:"/>
+  </row>
+</template>
+
+<template id="edit-line">
+  <row class="line edit">
+    <label id="key" class="k"/>
+    <field id="input" class="input" a11y-label="Value"/>
+  </row>
+</template>
+
+<template id="long-line">
+  <row class="line edit top">
+    <label id="key" class="k k-top"/>
+    <box class="area"><textarea id="input" rows="4" class="text" a11y-label="Value"/></box>
+  </row>
+</template>
+
+<template id="hint"><column><text id="reuse" class="hint"/></column></template>
+
+<template id="report-line"><column class="report"><text id="words" class="report-words"/></column></template>
+
+<template id="kinds">
+  <row class="kinds-row"><segmented id="kindChooser" class="kinds" items="Login, Wi-Fi, Card, Note" selected="Login" a11y-label="Kind" action="pickKind:"/></row>
+</template>
+
+<template id="replace-foot">
+  <row class="replace-foot">
+    <label id="words" class="grow quiet" wraps="yes">Change it on the site first.</label>
+    <button class="big-button" action="cancelEdit:">Cancel</button>
+    <button id="replaceButton" class="big-button" kind="primary" action="replacePassword:">Replace password</button>
+  </row>
+</template>
+
+<template id="earlier">
+  <row class="line">
+    <label id="key" class="k"/>
+    <row class="value"><label id="value" class="v" wraps="yes"/><label id="dots" class="dots">••••••••••</label></row>
+    <button id="show" class="icon" bordered="no" icon="vault-eye" a11y-label="Show" action="showEarlier:"/>
+    <button id="copy" class="icon" bordered="no" icon="vault-copy" a11y-label="Copy" action="copyEarlier:"/>
+    <button id="restore" class="small" action="restoreEarlier:">Restore</button>
+  </row>
+</template>
+
+<template id="choice">
+  <row class="line choice">
+    <label id="key" class="k"/>
+    <row class="value"><label id="value" class="v" wraps="yes"/></row>
+    <button id="keep" class="small" action="keepChoice:">Keep this one</button>
+  </row>
+</template>
+
+<template id="view-foot">
+  <row class="foot-row">
+    <action-bar id="deleteBar" class="solo"><button action="deleteEntry:" tone="warning">Delete</button></action-bar>
+    <button id="changed" class="quiet-button" bordered="no" icon="chevron-down" action="toggleEarlier:">Changed today</button>
+    <label id="unchanged" class="quiet"/>
+    <spacer/>
+    <action-bar id="copyBar" class="solo"><button action="copyMain:" tone="info">Copy password</button></action-bar>
+  </row>
+</template>
+
+<template id="add-foot">
+  <row class="foot-row">
+    <spacer/>
+    <button class="big-button" action="discardDraft:">Cancel</button>
+    <button class="big-button" kind="primary" action="saveDraft:">Add</button>
+  </row>
+</template>
+
+<template id="deleted-foot">
+  <row class="foot-row">
+    <button class="big-button" kind="destructive" action="purgeEntry:">Delete forever</button>
+    <spacer/>
+    <button class="big-button" action="restoreEntry:">Put it back</button>
+  </row>
+</template>
+
+<template id="empty">
+  <column class="empty">
+    <label id="title" class="empty-title"/>
+    <text id="words" class="empty-words"/>
+  </column>
+</template>
+
+<style>
+  .screen { flex: 1; background-color: var(--tr-cro-inspector, Window); }
+  .body { flex: 1; min-height: 0; align-items: stretch; }
+  #searchField { width: 320px; height: 36px; }
+  .side { flex: 0 0 37%; min-width: 0; background-color: var(--tr-cro-sidebar, #dde4db); border-right: 1px solid var(--tr-cro-rule, #d8d2c4); }
+  .list { flex: 1; padding: 6px 0; }
+  .entry { min-height: 46px; margin-right: 10px; padding: 3px 12px 3px 14px; gap: 12px; align-items: center; border-top-right-radius: 3px; border-bottom-right-radius: 32px; }
+  .chosen { -tr-theme-style: CromaticaPlaneShaped-petrol; background-color: var(--tr-cro-petrol-face, #195d6c); }
+  .tile { flex: none; width: 26px; height: 24px; align-items: center; justify-content: center; border-radius: 2px; border-bottom-right-radius: 11px; background-color: var(--tr-cro-petrol-face, #195d6c); }
+  .tile-chosen { background-color: rgba(255,250,236,0.2); }
+  .glyph { width: 16px; height: 16px; color: #fffdf6; }
+  .names { flex: 1; min-width: 0; }
+  .name { font-size: 17px; color: var(--tr-cro-ink, CanvasText); }
+  .under { font-size: 14px; color: var(--tr-cro-muted, GrayText); }
+  .on { color: #fffdf6; }
+  .group { margin: 12px 18px 4px 18px; font-size: 15px; font-weight: 500; color: var(--tr-cro-muted, GrayText); }
+  .nothing { margin: 34px 20px; text-align: center; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
+
+  .card-side { flex: 1; min-width: 0; }
+  .holder { padding: 16px; }
+  .card { border: 1px solid var(--tr-cro-rule, #d8d2c4); border-radius: 5px; background-color: var(--tr-cro-editor, Canvas); }
+  .head { height: 48px; align-items: stretch; background-color: var(--tr-cro-card-head, #ece6d9); border-top-left-radius: 5px; border-top-right-radius: 5px; }
+  .plane { flex: 0 1 auto; min-width: 0; max-width: 80%; align-items: center; padding: 0 62px 0 20px; border-top-left-radius: 5px; border-top-right-radius: 4px; border-bottom-right-radius: 48px; background-color: var(--tr-cro-petrol-face, #195d6c); }
+  .title { flex-shrink: 1; min-width: 0; font-size: 25px; font-weight: 500; color: #fffdf6; }
+  .where { flex: 1; min-width: 0; align-self: center; margin: 0 16px; text-align: right; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
+  .lines { padding: 0 20px; }
+  .line { min-height: 48px; gap: 12px; align-items: center; border-bottom: 1px solid var(--tr-cro-rule, #d8d2c4); }
+  .k { flex: none; width: 106px; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
+  .value { flex: 1; min-width: 0; min-height: 34px; align-items: center; border-radius: 3px; }
+  .v { flex: 1; min-width: 0; margin: 4px 0; font-size: 17px; color: var(--tr-cro-ink, CanvasText); }
+  .dots { flex: 1; font-size: 34px; color: var(--tr-cro-ink, CanvasText); }
+  .icon { flex: none; width: 34px; height: 34px; color: var(--tr-cro-muted, GrayText); }
+  .edit { border-bottom: none; padding: 6px 0; }
+  .input { flex: 1; min-width: 80px; height: 36px; }
+  .top { align-items: flex-start; }
+  .k-top { margin-top: 8px; }
+  .area { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--tr-cro-rule-strong, #b9b2a2); border-radius: 3px; background-color: var(--tr-cro-editor, Canvas); }
+  .text { flex: 1; min-width: 80px; font-size: 16px; }
+  .hint { margin: 0 0 8px 118px; font-size: 15px; color: var(--tr-cro-muted, GrayText); }
+  .kinds-row { padding: 14px 0 8px 0; }
+  .kinds { flex: none; height: 30px; }
+  .report { padding: 10px 0; }
+  .report-words { font-size: 16px; color: var(--tr-cro-ink, CanvasText); }
+  .choice { background-color: var(--tr-cro-saffron-tint, #fbefd2); margin: 0 -20px; padding: 0 20px; }
+  .replace-foot { gap: 12px; padding: 4px 0 14px 0; align-items: center; border-bottom: 1px solid var(--tr-cro-rule, #d8d2c4); }
+  .grow { flex: 1; min-width: 0; }
+  .quiet { font-size: 16px; color: var(--tr-cro-muted, GrayText); }
+  .more { align-self: flex-start; height: 30px; margin-top: 14px; }
+  .foot { padding: 18px 20px; }
+  .foot-row { flex: 1; gap: 14px; align-items: center; }
+  .solo { height: 36px; flex: none; }
+  .quiet-button { flex: 0 1 auto; min-width: 0; height: 32px; color: var(--tr-cro-muted, GrayText); }
+  .big-button { flex: none; height: 36px; }
+  .small { flex: none; height: 28px; }
+  .empty { align-items: center; padding: 90px 20px; gap: 6px; }
+  .empty-title { font-size: 25px; font-weight: 500; color: var(--tr-cro-ink, CanvasText); }
+  .empty-words { max-width: 340px; text-align: center; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
+
+  .status { flex: none; height: 36px; padding: 0 14px; gap: 12px; align-items: center; background-color: var(--tr-cro-card-head, #ece6d9); border-top: 1px solid var(--tr-cro-rule, #d8d2c4); }
+  .message { flex: 0 1 auto; min-width: 0; font-size: 15px; color: var(--tr-cro-ink, CanvasText); }
+  .reminder { flex: 0 1 auto; min-width: 0; font-size: 15px; color: var(--tr-cro-muted, GrayText); }
+</style>

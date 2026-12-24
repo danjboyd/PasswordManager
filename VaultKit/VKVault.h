@@ -69,6 +69,9 @@ extern NSString *const VKVaultDidChangeNotification;
 - (BOOL) hasField: (VKField)field;
 - (NSString *) textForField: (VKField)field;
 - (NSUInteger) lengthOfField: (VKField)field;
+/* The one-time code for this moment and the seconds it has left. nil without
+ * one, or for a kind that isn't known. */
+- (nullable NSString *) codeNow: (nullable NSInteger *)left;
 /* "Changed 12 days ago" */
 @property (readonly) NSString *changedText;
 /* Earlier passwords, newest first. */
@@ -147,6 +150,8 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (BOOL) restoreKey: (NSString *)key error: (NSError **)error;
 - (BOOL) purgeKey: (NSString *)key error: (NSError **)error;
 - (BOOL) canUndo;
+/* The message is about the change that Undo takes back, so offer it there. */
+- (BOOL) messageHasUndo;
 /* Returns the key of the entry it changed. */
 - (nullable NSString *) undo: (NSError **)error;
 - (NSString *) generatePassword;

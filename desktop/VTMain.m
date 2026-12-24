@@ -1,0 +1,1432 @@
+#import "VTMain.h"
+#import "TRVirtualBox.h"
+#import "TRWindowHeader.h"
+#import "TRDialog.h"
+
+/* The card can ask for the name too, which isn't one of a kind's fields. */
+static NSString *const draftKey = @"draft";
+
+@interface VTMain () <TRVirtualDataSource, NSTextFieldDelegate, NSTextViewDelegate>
+@property (nonatomic, strong) TRWindowHeader *header;
+@property (nonatomic, strong) NSTextField *searchField, *messageLabel, *reminderLabel, *nothing;
+@property (nonatomic, strong) NSButton *addButton, *undoButton, *listButton;
+@property (nonatomic, strong) TRBoxView *body, *side, *cardHolder;
+@property (nonatomic, strong) NSScrollView *cardScroll;
+@property (nonatomic, strong) TRVirtualBox *list;
+@property (nonatomic, strong) TRDialog *filePassword, *exportPassword, *plainExport, *purge, *codeDialog;
+@property (nonatomic, strong) NSTextField *filePasswordField, *exportPasswordField, *exportAgainField;
+@property (nonatomic, strong) NSTextField *codeText;
+- (IBAction) showList: (id)sender;
+- (IBAction) cancelEdit: (id)sender;
+- (IBAction) replacePassword: (id)sender;
+- (IBAction) addField: (id)sender;
+- (IBAction) pickKind: (id)sender;
+- (IBAction) discardDraft: (id)sender;
+- (IBAction) saveDraft: (id)sender;
+- (IBAction) showField: (id)sender;
+- (IBAction) showEarlier: (id)sender;
+- (IBAction) toggleEarlier: (id)sender;
+- (IBAction) copyField: (id)sender;
+- (IBAction) copyEarlier: (id)sender;
+- (IBAction) restoreEarlier: (id)sender;
+- (IBAction) keepChoice: (id)sender;
+- (IBAction) openSite: (id)sender;
+- (IBAction) restoreEntry: (id)sender;
+- (IBAction) purgeEntry: (id)sender;
+- (IBAction) noop: (id)sender;
+@end
+
+@implementation VTMain
+{
+  VTWindow *_window;
+  VKVault *_vault;
+  TRMarkupDocument *_doc;
+  NSArray *_items;            /* VKRow, or NSString for a category's heading */
+  NSArray *_shownRows;        /* the rows _items came from */
+  NSString *_selected;        /* a key, "draft", or nil */
+  NSMutableSet *_revealed;    /* fields, and -1-n for earlier passwords */
+  VKField _editing;           /* 0 when nothing is being edited */
+  NSView *_input;             /* its field or text area */
+  NSString *_generated;       /* the new password offered while replacing */
+  NSTextField *_codeLabel;    /* shows the running one-time code */
+  NSMutableSet *_asked;       /* optional fields opened while adding */
+  NSArray *_reportLines;
+  NSString *_reportTitle;
+  BOOL _showsEarlier;
+  BOOL _narrow, _cardInFront; /* when narrow, list and card take turns */
+  BOOL _building;
+}
+
+- (instancetype) initWithWindow: (VTWindow *)w vault: (VKVault *)v
+{
+  if ((self = [super init]) != nil)
+    {
+      _window = w;
+      _vault = v;
+      _revealed = [NSMutableSet set];
+      _asked = [NSMutableSet set];
+      [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(vaultChanged:)
+                                                   name: VKVaultDidChangeNotification object: v];
+    }
+  return self;
+}
+
+- (void) dealloc
+{
+  [[NSNotificationCenter defaultCenter] removeObserver: self];
+}
+
+- (void) show
+{
+  _doc = [_window showScreen: @"Main" owner: self];
+}
+
+/* ---- VTScreen ---- */
+
+- (void) screenDidAppear
+{
+  [_list setDataSource: self];
+  [_list setAutohidesScrollers: YES];
+  [_searchField setDelegate: self];
+  _shownRows = nil;
+  [self fitWidth];
+  [self refreshList];
+  if (_selected == nil && [_vault draft] == nil)
+    _selected = [self firstKey];
+  else if ([_vault draft] != nil)
+    _selected = draftKey;
+  [self selectionMoved];
+  [self refreshStatus];
+  /* The templates come with the document, which -show hasn't got yet. */
+  [self performSelector: @selector(appeared) withObject: nil afterDelay: 0];
+}
+
+- (void) appeared
+{
+  [self buildCard];
+  [_window makeFirstResponder: _searchField];
+}
+
+- (void) screenWillGo
+{
+  _editing = 0;
+  _input = nil;
+  _codeLabel = nil;
+  _generated = nil;
+  _selected = nil;
+  _reportLines = nil;
+  [_revealed removeAllObjects];
+  [_asked removeAllObjects];
+  for (NSTextField *f in @[_searchField ?: (id)[NSNull null], _filePasswordField ?: (id)[NSNull null],
+                           _exportPasswordField ?: (id)[NSNull null],
+                           _exportAgainField ?: (id)[NSNull null], _codeText ?: (id)[NSNull null]])
+    if ((id)f != [NSNull null])
+      [f setStringValue: @""];
+  [[TRDialog shownDialogForWindow: _window] end];
+  [self clear: _cardHolder];
+  _items = nil;
+  _shownRows = nil;
+  [_list setDataSource: nil];
+}
+
+static BOOL
+isTyping(id responder)
+{
+  return [responder isKindOfClass: [NSText class]] && [responder isEditable];
+}
+
+/* The list's keys work wherever the keyboard is, except in a field that has
+ * its own use for them. */
+- (BOOL) screenKeyDown: (NSEvent *)e
+{
+  NSString *s = [e charactersIgnoringModifiers];
+  NSUInteger mods = [e modifierFlags]
+    & (NSControlKeyMask | NSAlternateKeyMask | NSCommandKeyMask);
+  id r = [_window firstResponder];
+  BOOL searching = [r isKindOfClass: [NSText class]] && [r delegate] == (id)_searchField;
+  BOOL typing = isTyping(r) && !searching;
+  BOOL area = typing && ![r isFieldEditor];
+  unichar c;
+
+  if ([s length] == 0 || [TRDialog shownDialogForWindow: _window] != nil)
+    return NO;
+  c = [s characterAtIndex: 0];
+  if (c == 27)
+    {
+      [self escape];
+      return YES;
+    }
+  if (c == '\r' || c == 3 || c == '\n')
+    {
+      if (area && !(mods & NSControlKeyMask))
+        return NO;
+      if ([_selected isEqual: draftKey] && (typing || !searching))
+        {
+          if ([r isKindOfClass: [NSButton class]] && !typing)
+            return NO;
+          [self saveDraft: nil];
+        }
+      else if (_generated != nil)
+        [self replacePassword: nil];
+      else if (typing)
+        [self commitEdit];
+      else if ([r isKindOfClass: [NSButton class]] || [r isKindOfClass: [TRBoxView class]]
+               || [r isKindOfClass: [NSSegmentedControl class]])
+        return NO;                       /* Return presses what has the focus */
+      else
+        [self copyMain: nil];
+      return YES;
+    }
+  if (typing || mods != 0)
+    return NO;
+  switch (c)
+    {
+      case NSUpArrowFunctionKey: [self move: -1]; return YES;
+      case NSDownArrowFunctionKey: [self move: 1]; return YES;
+      case NSPageUpFunctionKey: [self move: -10]; return YES;
+      case NSPageDownFunctionKey: [self move: 10]; return YES;
+      case NSDeleteFunctionKey:
+        if (searching && [[r string] length] > 0)
+          return NO;
+        [self deleteEntry: nil];
+        return YES;
+    }
+  /* Typing anywhere searches. */
+  if (!searching && c > ' ' && c != 127 && c < 0xf700)
+    [self focusSearch: nil];
+  return NO;
+}
+
+- (void) escape
+{
+  if (_editing != 0 || _generated != nil)
+    [self cancelEdit: nil];
+  else if ([_selected isEqual: draftKey] && ![[_vault draft] isTouched])
+    [self discardDraft: nil];
+  else if ([[_searchField stringValue] length] > 0)
+    {
+      [_searchField setStringValue: @""];
+      [_vault setSearch: @""];
+      [self focusSearch: nil];
+    }
+  else if (_reportLines != nil)
+    [self selectKey: [self firstKey]];
+  else if (_narrow && _cardInFront)
+    [self showList: nil];
+  else
+    [self focusSearch: nil];
+}
+
+/* ---- The window's width ---- */
+
+- (void) windowDidResize: (NSNotification *)n
+{
+  [self fitWidth];
+}
+
+- (void) fitWidth
+{
+  _narrow = NSWidth([[_window contentView] bounds]) < 860;
+  [_body setHidden: _narrow && _cardInFront forSubview: _side];
+  [_body setHidden: _narrow && !_cardInFront forSubview: _cardScroll];
+  [_body setStyleDeclarations: _narrow ? @"flex: 1 1 auto; border-right-width: 0"
+                                       : @"flex: 0 0 37%; border-right-width: 1px"
+                   forSubview: _side];
+  [(TRBoxView *)[_listButton superview] setHidden: !(_narrow && _cardInFront)
+                                       forSubview: _listButton];
+}
+
+- (IBAction) showList: (id)sender
+{
+  _cardInFront = NO;
+  [self fitWidth];
+  [_window makeFirstResponder: _searchField];
+}
+
+/* ---- The list ---- */
+
+- (NSString *) firstKey
+{
+  for (id i in _items)
+    if ([i isKindOfClass: [VKRow class]] && ![i isDraft])
+      return [i key];
+  return nil;
+}
+
+- (NSInteger) indexOfKey: (NSString *)key
+{
+  return key == nil ? NSNotFound
+    : (NSInteger)[_items indexOfObjectPassingTest: ^BOOL(id i, NSUInteger n, BOOL *stop) {
+        (void)n; (void)stop;
+        return [i isKindOfClass: [VKRow class]] && [[i key] isEqual: key];
+      }];
+}
+
+- (void) refreshList
+{
+  NSArray *rows = [_vault rows];
+  NSMutableArray *a;
+  NSString *last = nil;
+
+  if (rows == _shownRows)
+    return;
+  _shownRows = rows;
+  a = [NSMutableArray arrayWithCapacity: [rows count]];
+  for (VKRow *r in rows)
+    {
+      if ([_vault hasCategories] && ![r isDraft])
+        {
+          NSString *g = [r.category length] > 0 ? r.category : @"No category";
+
+          if (![g isEqual: last])
+            [a addObject: g];
+          last = g;
+        }
+      [a addObject: r];
+    }
+  _items = a;
+  [_list reloadData];
+  [self refreshNothing];
+}
+
+- (void) refreshNothing
+{
+  NSString *words = @"";
+
+  if ([_items count] == 0 && [_vault isUnlocked])
+    {
+      if ([[_vault search] length] > 0)
+        words = [NSString stringWithFormat: @"Nothing matches “%@”.", [_vault search]];
+      else
+        words = [_vault showsDeleted] ? @"Nothing was deleted in the last 30 days."
+          : @"Nothing here yet. Add a password, or bring them in from another program.";
+    }
+  [_nothing setStringValue: words];
+  [_side setHidden: [words length] == 0 forSubview: _nothing];
+}
+
+- (NSInteger) numberOfItemsInVirtualBox: (TRVirtualBox *)box
+{
+  return (NSInteger)[_items count];
+}
+
+- (id) virtualBox: (TRVirtualBox *)box keyForItemAtIndex: (NSInteger)i
+{
+  id item = _items[(NSUInteger)i];
+
+  if (![item isKindOfClass: [VKRow class]])
+    return [@"group " stringByAppendingString: item];
+  /* The selected row is another template, so it's another item. */
+  return [[item key] isEqual: _selected] ? [@"chosen " stringByAppendingString: [item key]]
+    : [item key];
+}
+
+- (NSString *) virtualBox: (TRVirtualBox *)box templateForItemAtIndex: (NSInteger)i
+{
+  id item = _items[(NSUInteger)i];
+
+  if (![item isKindOfClass: [VKRow class]])
+    return @"group";
+  return [[item key] isEqual: _selected] ? @"chosen" : @"entry";
+}
+
+static NSString *
+familyOfKind(VKKind kind)
+{
+  switch (kind)
+    {
+      case VKKindLogin: return @"petrol";
+      case VKKindWiFi: return @"olive";
+      case VKKindCard: return @"saffron";
+      case VKKindNote: return @"aubergine";
+    }
+  return @"petrol";
+}
+
+static NSString *
+iconOfKind(VKKind kind)
+{
+  switch (kind)
+    {
+      case VKKindLogin: return @"vault-key";
+      case VKKindWiFi: return @"vault-wifi";
+      case VKKindCard: return @"vault-card";
+      case VKKindNote: return @"vault-note";
+    }
+  return @"vault-key";
+}
+
+static NSString *
+planeOfKind(VKKind kind)
+{
+  NSString *f = familyOfKind(kind);
+
+  return [NSString stringWithFormat: @"-tr-theme-style: CromaticaPlaneShaped-%@;"
+    @" background-color: var(--tr-cro-%@-face)", f, f];
+}
+
+- (void) virtualBox: (TRVirtualBox *)box configureView: (NSView *)view atIndex: (NSInteger)i
+{
+  id item = _items[(NSUInteger)i];
+  VKRow *r = item;
+  TRBoxView *row = VTFind(view, @"rowBox") ?: view;
+  NSString *under;
+
+  if (![item isKindOfClass: [VKRow class]])
+    {
+      NSTextField *name = [view isKindOfClass: [NSTextField class]] ? (id)view
+        : VTFind(view, @"name");
+
+      [name setStringValue: item];
+      return;
+    }
+  [VTFind(view, @"name") setStringValue: r.title];
+  under = r.needsChoice ? @"Changed in two places" : r.subtitle;
+  [VTFind(view, @"under") setStringValue: under];
+  [(TRBoxView *)[VTFind(view, @"under") superview] setHidden: [under length] == 0
+                                                  forSubview: VTFind(view, @"under")];
+  {
+    TRIconImageView *glyph = VTFind(view, @"glyph");
+
+    /* A new name alone doesn't redraw it (Trellis 0.13.3). */
+    [glyph setIconName: iconOfKind(r.kind)];
+    [glyph setImage: TRIconImage(iconOfKind(r.kind), 16, NO)];
+  }
+  if (![r.key isEqual: _selected])
+    [(TRBoxView *)VTFind(view, @"tile") setStyleDeclarations: planeOfKind(r.kind)];
+  if ([row isKindOfClass: [TRBoxView class]])
+    {
+      NSString *key = r.key;
+      __weak VTMain *me = self;
+
+      [row tr_setAccessibilityLabel: r.title];
+      [row tr_setTabIndex: -1];          /* the arrow keys move through rows */
+      [row tr_setClickTarget: nil handler: ^{
+        VTMain *s = me;
+
+        [s selectKey: key];
+        if (s != nil && s->_narrow)
+          {
+            s->_cardInFront = YES;
+            [s fitWidth];
+          }
+      }];
+    }
+}
+
+- (void) move: (NSInteger)by
+{
+  NSInteger n = (NSInteger)[_items count], at = [self indexOfKey: _selected];
+  NSInteger step = by < 0 ? -1 : 1, to;
+
+  if (n == 0)
+    return;
+  to = at == NSNotFound ? (by < 0 ? n - 1 : 0) : at + by;
+  to = MAX(0, MIN(n - 1, to));
+  while (to >= 0 && to < n && ![_items[(NSUInteger)to] isKindOfClass: [VKRow class]])
+    to += step;
+  if (to >= 0 && to < n && to != at)
+    [self selectKey: [_items[(NSUInteger)to] key]];
+}
+
+/* Selecting something else keeps an edit and leaves a draft where it is. */
+- (void) selectKey: (NSString *)key
+{
+  if (_editing != 0)
+    [self commitEdit];
+  _generated = nil;
+  _selected = [key copy];
+  _reportLines = nil;
+  _showsEarlier = NO;
+  [_revealed removeAllObjects];
+  [self selectionMoved];
+  [self buildCard];
+}
+
+- (void) selectionMoved
+{
+  NSInteger i = [self indexOfKey: _selected];
+
+  [_list reloadData];
+  if (i != NSNotFound)
+    [_list scrollToItemAtIndex: i position: TRVirtualScrollPositionNearest];
+}
+
+- (void) vaultChanged: (NSNotification *)n
+{
+  if (![_vault isUnlocked] || [_window screenOwner] != self)
+    return;
+  [self refreshList];
+  [self refreshStatus];
+  [self refreshCode];
+}
+
+- (void) refreshStatus
+{
+  TRBoxView *bar = (TRBoxView *)[_undoButton superview];
+
+  [_messageLabel setStringValue: [_vault message]];
+  [_reminderLabel setStringValue: [_vault reminder]];
+  /* A label that grows isn't always measured again by itself. */
+  [bar invalidateSubview: _messageLabel];
+  [bar invalidateSubview: _reminderLabel];
+  [bar setHidden: ![_vault messageHasUndo] forSubview: _undoButton];
+  [_header setTitle: [_vault showsDeleted] ? @"Recently deleted" : @"This computer"];
+}
+
+/* Say what went wrong, if something did. */
+- (BOOL) check: (BOOL)ok error: (NSError *)error
+{
+  if (!ok)
+    [_vault say: [error localizedDescription] ?: @"That didn’t work."];
+  return ok;
+}
+
+/* ---- The card ---- */
+
+- (NSView *) make: (NSString *)template
+{
+  NSError *error = nil;
+  NSView *v = [TRLoader instantiateTemplate: template ofDocument: _doc owner: self error: &error];
+
+  if (v == nil)
+    NSLog(@"The template %@ didn’t load: %@", template, [error localizedDescription]);
+  return v ?: [TRBoxView boxWithStyle: nil];
+}
+
+- (void) clear: (NSView *)box
+{
+  for (NSView *v in [[box subviews] copy])
+    [v removeFromSuperview];
+}
+
+- (void) buildCard
+{
+  VKEntry *e = nil;
+
+  if (_building || _doc == nil || ![_vault isUnlocked])
+    return;
+  _building = YES;
+  _input = nil;
+  _codeLabel = nil;
+  [self clear: _cardHolder];
+  if (_reportLines != nil)
+    [self buildReport];
+  else if ([_selected isEqual: draftKey] && [_vault draft] != nil)
+    [self buildDraft];
+  else if (_selected != nil && (e = [_vault entryForKey: _selected]) != nil)
+    [self buildEntry: e];
+  else
+    [self buildEmpty];
+  [_cardHolder layoutTrellisIfNeeded];
+  _building = NO;
+}
+
+- (void) buildEmpty
+{
+  NSView *v;
+
+  if ([_vault count] > 0 || [_vault showsDeleted])
+    return;
+  v = [self make: @"empty"];
+  [VTFind(v, @"title") setStringValue: @"No passwords yet"];
+  [VTFind(v, @"words") setStringValue: @"Press Add to make one, or open the Vault menu to"
+    @" bring them in from KeePass or a CSV file."];
+  [_cardHolder addSubview: v];
+}
+
+- (NSView *) cardTitled: (NSString *)title kind: (VKKind)kind
+{
+  NSView *card = [self make: @"card"];
+
+  [VTFind(card, @"title") setStringValue: title];
+  [(TRBoxView *)VTFind(card, @"plane") setStyleDeclarations: planeOfKind(kind)];
+  [_cardHolder addSubview: card];
+  return card;
+}
+
+- (void) buildReport
+{
+  NSView *card = [self cardTitled: _reportTitle kind: VKKindLogin];
+  TRBoxView *lines = VTFind(card, @"lines");
+
+  for (NSString *s in _reportLines)
+    {
+      NSView *l = [self make: @"report-line"];
+
+      [VTFind(l, @"words") setStringValue: s];
+      [lines addSubview: l];
+    }
+}
+
+static void
+hide(NSView *line, NSString *name, BOOL hidden)
+{
+  NSView *v = VTFind(line, name);
+
+  [(TRBoxView *)[v superview] setHidden: hidden forSubview: v];
+}
+
+- (void) onClick: (NSView *)box do: (void (^)(void))what label: (NSString *)label
+{
+  [(TRBoxView *)box tr_setClickTarget: nil handler: what];
+  [box tr_setAccessibilityLabel: label];
+}
+
+- (void) buildEntry: (VKEntry *)e
+{
+  NSView *card = [self cardTitled: e.title kind: e.kind];
+  TRBoxView *lines = VTFind(card, @"lines"), *foot = VTFind(card, @"foot");
+  NSArray *main = VKMainFieldsOfKind(e.kind);
+  NSMutableArray *missing = [NSMutableArray array];
+  BOOL deleted = [_vault showsDeleted];
+  __weak VTMain *me = self;
+  NSView *f;
+
+  if ([e hasField: VKFieldCategory])
+    [VTFind(card, @"where") setStringValue: [e textForField: VKFieldCategory]];
+  if (!deleted)
+    [self onClick: VTFind(card, @"plane") do: ^{ [me edit: VKFieldTitle]; } label: @"Change the name"];
+  if (_editing == VKFieldTitle)
+    [lines addSubview: [self inputFor: VKFieldTitle text: e.title]];
+  for (NSNumber *n in VKFieldsOfKind(e.kind))
+    {
+      VKField field = [n integerValue];
+      BOOL has = [e hasField: field];
+      NSArray *choices = [e choicesForField: field];
+
+      if (field == _editing)
+        [lines addSubview: [self inputFor: field text: [e textForField: field]]];
+      else if ([choices count] > 1 && !deleted)
+        [self addChoices: choices field: field to: lines];
+      else if (!has && ![main containsObject: n])
+        [missing addObject: n];
+      else
+        [self addLine: field of: e to: lines];
+      if (field == VKFieldPassword && _generated != nil)
+        [self addReplacementTo: lines];
+    }
+  if (_showsEarlier)
+    [self addEarlier: e to: lines];
+  if ([missing count] > 0 && !deleted && _editing == 0 && _generated == nil)
+    [lines addSubview: [self barFor: missing]];
+
+  if (_generated != nil)
+    {
+      [(TRBoxView *)card setHidden: YES forSubview: foot];
+      return;
+    }
+  f = [self make: deleted ? @"deleted-foot" : @"view-foot"];
+  VTAim(f, self, 0);
+  if (!deleted)
+    {
+      NSButton *b = VTFind(f, @"changed");
+      NSSegmentedControl *copy = VTFind(f, @"copyBar");
+      BOOL more = [e.earlier count] > 0;
+
+      [b setTitle: e.changedText];
+      [VTFind(f, @"unchanged") setStringValue: e.changedText];
+      hide(f, @"changed", !more);
+      hide(f, @"unchanged", more);
+      if (e.kind != VKKindLogin && e.kind != VKKindWiFi)
+        [copy setLabel: e.kind == VKKindCard ? @"Copy number" : @"Copy note" forSegment: 0];
+    }
+  [foot addSubview: f];
+}
+
+- (void) addLine: (VKField)field of: (VKEntry *)e to: (TRBoxView *)lines
+{
+  NSView *l = [self make: @"line"];
+  BOOL has = [e hasField: field], hidden = VKFieldIsHidden(field);
+  BOOL shown = [_revealed containsObject: @(field)], deleted = [_vault showsDeleted], replacing;
+  NSTextField *value = VTFind(l, @"value");
+  NSString *text = @"";
+  __weak VTMain *me = self;
+
+  if (has && (!hidden || shown))
+    text = [e textForField: field];
+  hide(l, @"dots", !(has && hidden && !shown) || field == VKFieldOneTimeCode);
+  hide(l, @"value", has && hidden && !shown && field != VKFieldOneTimeCode);
+  /* A site asks for the old password beside the new one. */
+  replacing = field == VKFieldPassword && _generated != nil;
+  [VTFind(l, @"key") setStringValue: replacing ? @"Old password" : VKFieldLabel(field)];
+  if (field == VKFieldOneTimeCode)
+    {
+      _codeLabel = value;
+      text = @"";
+    }
+  [value setStringValue: text];
+  VTAim(l, self, field);
+  hide(l, @"show", !(has && hidden) || field == VKFieldOneTimeCode);
+  hide(l, @"copy", !has || (hidden && field != VKFieldOneTimeCode && field != VKFieldCardCode && !replacing)
+       || field == VKFieldSite);
+  hide(l, @"open", !(has && field == VKFieldSite) || [self siteOf: e] == nil);
+  if (!deleted && !replacing)
+    [self onClick: VTFind(l, @"valueBox") do: ^{ [me edit: field]; }
+            label: [@"Change " stringByAppendingString: [VKFieldLabel(field) lowercaseString]]];
+  [lines addSubview: l];
+  if (field == VKFieldOneTimeCode)
+    [self refreshCode];
+}
+
+/* The running code, in two halves, with the seconds it has left. */
+- (void) refreshCode
+{
+  NSInteger left = 0;
+  NSString *c, *text;
+
+  if (_codeLabel == nil || _selected == nil)
+    return;
+  c = [[_vault entryForKey: _selected] codeNow: &left];
+  if (c == nil)
+    text = @"Vault doesn’t know this kind of code";
+  else
+    text = [NSString stringWithFormat: @"%@ %@   %ld s", [c substringToIndex: [c length] / 2],
+      [c substringFromIndex: [c length] / 2], (long)left];
+  if (![text isEqual: [_codeLabel stringValue]])
+    [_codeLabel setStringValue: text];
+}
+
+- (void) addChoices: (NSArray *)choices field: (VKField)field to: (TRBoxView *)lines
+{
+  NSView *h = [self make: @"report-line"];
+  NSUInteger i = 0;
+
+  [VTFind(h, @"words") setStringValue: [NSString stringWithFormat:
+    @"%@ was changed in two places. Try both, then keep the one that works.", VKFieldLabel(field)]];
+  [lines addSubview: h];
+  for (NSString *c in choices)
+    {
+      NSView *l = [self make: @"choice"];
+
+      [VTFind(l, @"key") setStringValue: i == 0 ? VKFieldLabel(field) : @""];
+      [VTFind(l, @"value") setStringValue: c];
+      VTAim(l, self, field * 100 + (NSInteger)i++);
+      [lines addSubview: l];
+    }
+}
+
+- (void) addReplacementTo: (TRBoxView *)lines
+{
+  NSView *l = [self make: @"edit-line"], *f = [self make: @"replace-foot"];
+  NSTextField *input = VTFind(l, @"input");
+
+  [VTFind(l, @"key") setStringValue: @"New password"];
+  [input setStringValue: _generated];
+  [input setDelegate: self];
+  [input tr_setAccessibilityLabel: @"New password"];
+  _input = input;
+  VTAim(f, self, 0);
+  [lines addSubview: l];
+  [lines addSubview: f];
+  [self hintReuse: _generated under: f except: _selected];
+}
+
+- (void) hintReuse: (NSString *)password under: (NSView *)foot except: (NSString *)key
+{
+  NSArray *t = [password length] > 0 ? [_vault titlesUsingPassword: password except: key] : @[];
+
+  [VTFind(foot, @"words") setStringValue: [t count] == 0 ? @"Change it on the site first."
+    : [@"Also used for " stringByAppendingString: [t componentsJoinedByString: @", "]]];
+}
+
+- (void) addEarlier: (VKEntry *)e to: (TRBoxView *)lines
+{
+  for (VKEarlier *old in e.earlier)
+    {
+      NSView *l = [self make: @"earlier"];
+      BOOL shown = [_revealed containsObject: @(-1 - old.index)];
+      NSString *when = old.when;
+
+      if ([when length] > 0)
+        when = [[[when substringToIndex: 1] uppercaseString]
+          stringByAppendingString: [when substringFromIndex: 1]];
+      [VTFind(l, @"key") setStringValue: when];
+      [VTFind(l, @"value") setStringValue: shown ? [e earlierPassword: old.index] : @""];
+      hide(l, @"dots", shown);
+      hide(l, @"value", !shown);
+      VTAim(l, self, old.index);
+      [lines addSubview: l];
+    }
+}
+
+/* + Category / + Notes: one joined button for what isn't filled in. */
+- (NSView *) barFor: (NSArray *)fields
+{
+  NSMutableString *m = [NSMutableString stringWithString: @"<column style=\"align-items: flex-start;"
+    @" padding: 14px 0 0 0\"><action-bar id=\"bar\" no-outlet=\"yes\" style=\"height: 30px\">"];
+  NSError *error = nil;
+  TRMarkupDocument *d;
+  TRBoxView *b;
+
+  for (NSNumber *n in fields)
+    [m appendFormat: @"<button action=\"addField:\" arg=\"%@\">+ %@</button>", n,
+      VKFieldLabel([n integerValue])];
+  [m appendString: @"</action-bar></column>"];
+  d = [TRMarkupDocument documentWithString: m name: @"more" error: &error];
+  b = d != nil ? [TRLoader loadDocument: d owner: self error: &error] : nil;
+  if (b == nil)
+    NSLog(@"The joined button didn’t load: %@", [error localizedDescription]);
+  return b ?: [TRBoxView boxWithStyle: nil];
+}
+
+/* ---- Editing in place ---- */
+
+- (NSView *) inputFor: (VKField)field text: (NSString *)text
+{
+  BOOL area = field == VKFieldNotes || field == VKFieldText;
+  NSView *l = [self make: area ? @"long-line" : @"edit-line"];
+  id input = VTFind(l, @"input");
+
+  [VTFind(l, @"key") setStringValue: VKFieldLabel(field)];
+  if (area)
+    [input setString: text];
+  else
+    {
+      [input setStringValue: text];
+      [input setTag: field];
+    }
+  [input setDelegate: self];
+  [input tr_setAccessibilityLabel: VKFieldLabel(field)];
+  if (_editing == field)
+    _input = input;
+  return l;
+}
+
+- (void) edit: (VKField)field
+{
+  if (_selected == nil || [_vault showsDeleted])
+    return;
+  if (_editing != 0)
+    [self commitEdit];
+  if (field == VKFieldPassword && [[_vault entryForKey: _selected] hasField: field])
+    _generated = [_vault generatePassword];
+  else
+    _editing = field;
+  [self buildCard];
+  [self focusInput];
+}
+
+- (void) focusInput
+{
+  if (_input == nil)
+    return;
+  [_window makeFirstResponder: _input];
+  if ([_input isKindOfClass: [NSTextField class]])
+    [(NSTextField *)_input selectText: nil];
+}
+
+static NSString *
+textIn(id input)
+{
+  return [input isKindOfClass: [NSText class]] ? [[input string] copy] : [input stringValue];
+}
+
+- (void) commitEdit
+{
+  VKField field = _editing;
+  NSString *text, *key = _selected;
+  NSError *error = nil;
+
+  if (field == 0 || _input == nil)
+    return;
+  /* Leave _editing at 0 first: taking the keyboard away calls back here. */
+  _editing = 0;
+  if ([_input isKindOfClass: [NSTextField class]])
+    [(NSTextField *)_input validateEditing];
+  text = textIn(_input);
+  _input = nil;
+  if (![text isEqual: [[_vault entryForKey: key] textForField: field]])
+    (void)[self check: [_vault setText: text forField: field ofKey: key error: &error] error: error];
+  [self rebuildLater];
+}
+
+/* Never take a field away while it's still handling its own event. */
+- (void) rebuildLater
+{
+  [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(rebuild) object: nil];
+  [self performSelector: @selector(rebuild) withObject: nil afterDelay: 0];
+}
+
+- (void) rebuild
+{
+  if ([_window screenOwner] != self)
+    return;
+  if (_editing != 0 || _generated != nil)
+    return;
+  [self buildCard];
+  if (![[_window firstResponder] isKindOfClass: [NSText class]])
+    [_window makeFirstResponder: _searchField];
+}
+
+- (IBAction) cancelEdit: (id)sender
+{
+  _editing = 0;
+  _generated = nil;
+  _input = nil;
+  [self rebuildLater];
+}
+
+- (IBAction) replacePassword: (id)sender
+{
+  NSString *text;
+  NSError *error = nil;
+
+  if (_generated == nil || _input == nil)
+    return;
+  [(NSTextField *)_input validateEditing];
+  text = textIn(_input);
+  if ([text length] == 0)
+    {
+      [_vault say: @"Type the new password first."];
+      return;
+    }
+  if (![self check: [_vault setText: text forField: VKFieldPassword ofKey: _selected error: &error]
+             error: error])
+    return;
+  [self cancelEdit: nil];
+}
+
+- (void) controlTextDidChange: (NSNotification *)n
+{
+  NSTextField *f = [n object];
+  NSText *editor = [[n userInfo] objectForKey: @"NSFieldEditor"];
+  NSString *text = [(editor != nil ? [editor string] : [f stringValue]) copy];
+
+  if (f == _searchField)
+    {
+      [_vault setSearch: text];
+      [self searchChanged];
+    }
+  else if (_generated != nil && f == _input)
+    {
+      _generated = text;
+      [self hintReuse: text under: _cardHolder except: _selected];
+    }
+  else if ([_selected isEqual: draftKey])
+    {
+      [[_vault draft] setText: text forField: [f tag]];
+      if ([f tag] == VKFieldPassword)
+        [self hintDraft];
+    }
+}
+
+/* The best match is selected, so Return copies its password. */
+- (void) searchChanged
+{
+  [self refreshList];
+  if (_narrow && _cardInFront)
+    {
+      _cardInFront = NO;
+      [self fitWidth];
+    }
+  if ([[_vault search] length] > 0 || [self indexOfKey: _selected] == NSNotFound)
+    [self selectKey: [self firstKey]];
+}
+
+- (void) controlTextDidEndEditing: (NSNotification *)n
+{
+  if ([n object] == _input && _editing != 0)
+    [self commitEdit];
+}
+
+- (void) textDidChange: (NSNotification *)n
+{
+  NSTextView *t = [n object];
+
+  if ([_selected isEqual: draftKey])
+    [[_vault draft] setText: [[t string] copy] forField: [self fieldOfArea: t]];
+}
+
+- (void) textDidEndEditing: (NSNotification *)n
+{
+  if ([n object] == _input && _editing != 0)
+    [self commitEdit];
+}
+
+/* A draft shows at most one of these. */
+- (VKField) fieldOfArea: (NSTextView *)t
+{
+  return [[_vault draft] kind] == VKKindNote ? VKFieldText : VKFieldNotes;
+}
+
+- (IBAction) addField: (id)sender
+{
+  VKField field = [[sender tr_actionArgument] integerValue];
+
+  if ([_selected isEqual: draftKey])
+    {
+      [_asked addObject: @(field)];
+      [self buildCard];
+      [_window makeFirstResponder: [self draftInput: field]];
+    }
+  else
+    [self edit: field];
+}
+
+/* ---- Adding ---- */
+
+- (void) buildDraft
+{
+  VKDraft *d = [_vault draft];
+  NSView *card = [self cardTitled: @"New password" kind: d.kind], *k = [self make: @"kinds"], *f, *h;
+  TRBoxView *lines = VTFind(card, @"lines");
+  NSMutableArray *missing = [NSMutableArray array];
+  NSArray *main = VKMainFieldsOfKind(d.kind);
+  NSSegmentedControl *kinds = VTFind(k, @"kindChooser");
+
+  [kinds setSelectedSegment: d.kind - 1];
+  [kinds setTarget: self];
+  [lines addSubview: k];
+  [lines addSubview: [self inputFor: VKFieldTitle text: [d textForField: VKFieldTitle]]];
+  for (NSNumber *n in VKFieldsOfKind(d.kind))
+    {
+      NSString *text = [d textForField: [n integerValue]];
+
+      if (![main containsObject: n] && ![_asked containsObject: n] && [text length] == 0)
+        {
+          [missing addObject: n];
+          continue;
+        }
+      [lines addSubview: [self inputFor: [n integerValue] text: text]];
+      if ([n integerValue] == VKFieldPassword)
+        {
+          h = [self make: @"hint"];
+          [lines addSubview: h];
+        }
+    }
+  if ([missing count] > 0)
+    [lines addSubview: [self barFor: missing]];
+  f = [self make: @"add-foot"];
+  VTAim(f, self, 0);
+  [VTFind(card, @"foot") addSubview: f];
+  [self hintDraft];
+}
+
+- (void) hintDraft
+{
+  NSTextField *h = VTFind(_cardHolder, @"reuse");
+  NSString *p = [[_vault draft] textForField: VKFieldPassword];
+  NSArray *t = [p length] > 0 ? [_vault titlesUsingPassword: p except: nil] : @[];
+
+  if (h == nil)
+    return;
+  [h setStringValue: [t count] == 0 ? @""
+    : [@"Also used for " stringByAppendingString: [t componentsJoinedByString: @", "]]];
+  [(TRBoxView *)[h superview] setHidden: [t count] == 0 forSubview: h];
+}
+
+- (NSView *) draftInput: (VKField)field
+{
+  NSMutableArray *todo = [NSMutableArray arrayWithObject: _cardHolder];
+
+  while ([todo count] > 0)
+    {
+      NSView *v = [todo lastObject];
+
+      [todo removeLastObject];
+      if ([v isKindOfClass: [NSTextView class]] && (field == VKFieldNotes || field == VKFieldText))
+        return v;
+      if ([v isKindOfClass: [NSTextField class]] && [(NSTextField *)v isEditable] && [v tag] == field)
+        return v;
+      [todo addObjectsFromArray: [v subviews]];
+    }
+  return nil;
+}
+
+- (IBAction) addEntry: (id)sender
+{
+  if (![_vault isUnlocked])
+    return;
+  if (_editing != 0)
+    [self commitEdit];
+  if ([_vault showsDeleted])
+    [self showPasswords: nil];
+  if ([_vault draft] == nil)
+    [_asked removeAllObjects];
+  (void)[_vault startDraft];
+  [self refreshList];
+  _cardInFront = YES;
+  [self fitWidth];
+  [self selectKey: draftKey];
+  [_window makeFirstResponder: [self draftInput: VKFieldTitle]];
+}
+
+- (IBAction) pickKind: (id)sender
+{
+  [[_vault draft] setKind: [(NSSegmentedControl *)sender selectedSegment] + 1];
+  [self refreshList];
+  [self buildCard];
+  [_window makeFirstResponder: [self draftInput: VKFieldTitle]];
+}
+
+- (IBAction) discardDraft: (id)sender
+{
+  [_vault discardDraft];
+  [_asked removeAllObjects];
+  [self refreshList];
+  _cardInFront = NO;
+  [self fitWidth];
+  [self selectKey: [self firstKey]];
+  [_window makeFirstResponder: _searchField];
+}
+
+- (IBAction) saveDraft: (id)sender
+{
+  NSError *error = nil;
+  NSString *key;
+
+  if ([_vault draft] == nil)
+    return;
+  [_window makeFirstResponder: nil];
+  key = [_vault saveDraft: &error];
+  if (![self check: key != nil error: error])
+    {
+      if ([[[_vault draft] textForField: VKFieldTitle] length] == 0)
+        [_window makeFirstResponder: [self draftInput: VKFieldTitle]];
+      return;
+    }
+  [_asked removeAllObjects];
+  [self refreshList];
+  [self selectKey: key];
+  [_window makeFirstResponder: _searchField];
+}
+
+/* ---- What the card's buttons do ---- */
+
+- (void) toggle: (NSInteger)what
+{
+  if ([_revealed containsObject: @(what)])
+    [_revealed removeObject: @(what)];
+  else
+    [_revealed addObject: @(what)];
+  [self buildCard];
+}
+
+- (IBAction) showField: (id)sender { [self toggle: [sender tag]]; }
+- (IBAction) showEarlier: (id)sender { [self toggle: -1 - [sender tag]]; }
+
+- (IBAction) toggleEarlier: (id)sender
+{
+  _showsEarlier = !_showsEarlier;
+  [self buildCard];
+}
+
+- (void) copyFieldNumber: (VKField)f
+{
+  NSError *error = nil;
+
+  if (_selected == nil || [_selected isEqual: draftKey])
+    return;
+  (void)[self check: [_vault copyField: f ofKey: _selected error: &error] error: error];
+}
+
+- (IBAction) copyField: (id)sender { [self copyFieldNumber: [sender tag]]; }
+- (IBAction) copyUsername: (id)sender { [self copyFieldNumber: VKFieldUsername]; }
+- (IBAction) copyCode: (id)sender { [self copyFieldNumber: VKFieldOneTimeCode]; }
+
+- (IBAction) copyMain: (id)sender
+{
+  VKRow *r = _selected != nil ? [_vault rowForKey: _selected] : nil;
+
+  if (r != nil && ![r isDraft])
+    [self copyFieldNumber: VKMainSecretOfKind(r.kind)];
+}
+
+- (IBAction) copyEarlier: (id)sender
+{
+  NSError *error = nil;
+
+  (void)[self check: [_vault copyEarlier: [sender tag] ofKey: _selected error: &error] error: error];
+}
+
+- (IBAction) restoreEarlier: (id)sender
+{
+  NSString *old = [[_vault entryForKey: _selected] earlierPassword: [sender tag]];
+  NSError *error = nil;
+
+  if ([self check: [_vault setText: old forField: VKFieldPassword ofKey: _selected error: &error]
+            error: error])
+    {
+      _showsEarlier = NO;
+      [self rebuildLater];
+    }
+}
+
+- (IBAction) keepChoice: (id)sender
+{
+  VKField field = [sender tag] / 100;
+  NSUInteger i = (NSUInteger)([sender tag] % 100);
+  NSArray *c = [[_vault entryForKey: _selected] choicesForField: field];
+  NSError *error = nil;
+
+  if (i < [c count]
+      && [self check: [_vault setText: c[i] forField: field ofKey: _selected error: &error]
+               error: error])
+    [self rebuildLater];
+}
+
+/* Only web addresses. A brought-in file could name anything. */
+- (NSURL *) siteOf: (VKEntry *)e
+{
+  NSString *s = [[[e textForField: VKFieldSite] componentsSeparatedByString: @", "] firstObject];
+  NSURL *u;
+
+  if ([s length] == 0)
+    return nil;
+  if ([s rangeOfString: @"://"].location == NSNotFound)
+    s = [@"https://" stringByAppendingString: s];
+  u = [NSURL URLWithString: s];
+  if ([[u host] length] == 0 || ![@[@"https", @"http"] containsObject: [[u scheme] lowercaseString]])
+    return nil;
+  return u;
+}
+
+- (IBAction) openSite: (id)sender
+{
+  NSURL *u = [self siteOf: [_vault entryForKey: _selected]];
+
+  if (u == nil || ![[NSWorkspace sharedWorkspace] openURL: u])
+    [_vault say: @"The site couldn’t be opened."];
+}
+
+/* After the selected entry leaves the list, select the one that took its
+ * place. */
+- (void) afterRemovingAt: (NSInteger)i
+{
+  NSInteger n;
+
+  [self refreshList];
+  n = (NSInteger)[_items count];
+  i = MIN(i, n - 1);
+  while (i >= 0 && ![_items[(NSUInteger)i] isKindOfClass: [VKRow class]])
+    i--;
+  [self selectKey: i >= 0 ? [_items[(NSUInteger)i] key] : [self firstKey]];
+  if (_narrow && _cardInFront)
+    [self showList: nil];
+}
+
+- (IBAction) deleteEntry: (id)sender
+{
+  NSError *error = nil;
+  NSInteger i = [self indexOfKey: _selected];
+
+  if (i == NSNotFound || [_selected isEqual: draftKey] || [_vault showsDeleted])
+    return;
+  if ([self check: [_vault deleteKey: _selected error: &error] error: error])
+    [self afterRemovingAt: i];
+}
+
+- (IBAction) restoreEntry: (id)sender
+{
+  NSError *error = nil;
+  NSInteger i = [self indexOfKey: _selected];
+
+  if (i != NSNotFound && [self check: [_vault restoreKey: _selected error: &error] error: error])
+    [self afterRemovingAt: i];
+}
+
+- (IBAction) purgeEntry: (id)sender
+{
+  NSInteger i = [self indexOfKey: _selected];
+  NSString *key = _selected;
+
+  if (i == NSNotFound)
+    return;
+  [_purge setTitle: [NSString stringWithFormat: @"Delete %@ forever?", [_vault rowForKey: key].title]];
+  [self ask: _purge then: ^{
+    NSError *error = nil;
+
+    if ([self check: [self->_vault purgeKey: key error: &error] error: error])
+      [self afterRemovingAt: i];
+  }];
+}
+
+- (IBAction) undo: (id)sender
+{
+  NSError *error = nil;
+  NSString *key;
+
+  if (_editing != 0 || _generated != nil || ![_vault canUndo])
+    return;
+  key = [_vault undo: &error];
+  if (![self check: key != nil error: error])
+    return;
+  [self refreshList];
+  [self selectKey: [self indexOfKey: key] != NSNotFound ? key : [self firstKey]];
+}
+
+/* ---- The app menu ---- */
+
+- (IBAction) noop: (id)sender {}
+
+- (void) showDeletedNow: (BOOL)deleted
+{
+  if (_editing != 0)
+    [self commitEdit];
+  [_searchField setStringValue: @""];
+  [_vault setSearch: @""];
+  [_vault setShowsDeleted: deleted];
+  [self refreshList];
+  [self refreshStatus];
+  _cardInFront = NO;
+  [self fitWidth];
+  [self selectKey: [self firstKey]];
+}
+
+- (IBAction) showPasswords: (id)sender { [self showDeletedNow: NO]; }
+- (IBAction) showDeleted: (id)sender { [self showDeletedNow: YES]; }
+
+- (IBAction) focusSearch: (id)sender
+{
+  if (_editing != 0)
+    [self commitEdit];
+  if ([_window firstResponder] != [_searchField currentEditor] || [_searchField currentEditor] == nil)
+    [_window makeFirstResponder: _searchField];
+}
+
+/* Show a question, and act if it isn't cancelled. */
+- (void) ask: (TRDialog *)d then: (void (^)(void))act
+{
+  [d beginForWindow: _window completion: ^(NSButton *pressed) {
+    /* The vault may have locked itself meanwhile. */
+    if (pressed != nil && pressed != [self cancelOf: d] && [self->_vault isUnlocked])
+      act();
+  }];
+}
+
+- (NSButton *) cancelOf: (TRDialog *)d
+{
+  for (NSButton *b in d.buttons)
+    if ([[b title] isEqual: @"Cancel"])
+      return b;
+  return nil;
+}
+
+- (IBAction) bringIn: (id)sender
+{
+  NSString *path = VTChooseFile(@[@"kdbx", @"csv"]);
+
+  if (path != nil)
+    [self bringInFile: path];
+}
+
+- (void) bringInFile: (NSString *)path
+{
+  if (![VKVault fileNeedsPassword: path])
+    {
+      [self bringIn: path password: @""];
+      return;
+    }
+  [_filePasswordField setStringValue: @""];
+  [self ask: _filePassword then: ^{
+    NSString *p = [self->_filePasswordField stringValue];
+
+    [self->_filePasswordField setStringValue: @""];
+    [self bringIn: path password: p];
+  }];
+  [[_filePasswordField window] makeFirstResponder: _filePasswordField];
+}
+
+- (void) bringIn: (NSString *)path password: (NSString *)password
+{
+  [_vault importFile: path password: password done: ^(VKReport *report, NSError *error) {
+    if (![self check: report != nil error: error])
+      return;
+    self->_reportTitle = @"Brought in";
+    self->_selected = nil;
+    self->_reportLines = report.lines;
+    [self refreshList];
+    [self selectionMoved];
+    self->_cardInFront = YES;
+    [self fitWidth];
+    [self buildCard];
+  }];
+}
+
+- (IBAction) exportKeePass: (id)sender
+{
+  [_exportPasswordField setStringValue: @""];
+  [_exportAgainField setStringValue: @""];
+  [self ask: _exportPassword then: ^{
+    NSString *p = [self->_exportPasswordField stringValue], *path;
+    BOOL same = [p isEqual: [self->_exportAgainField stringValue]];
+    NSError *error = nil;
+
+    [self->_exportPasswordField setStringValue: @""];
+    [self->_exportAgainField setStringValue: @""];
+    if ([p length] == 0 || !same)
+      {
+        [self->_vault say: [p length] == 0 ? @"The file needs a password. Nothing was exported."
+          : @"The two passwords don’t match. Nothing was exported."];
+        return;
+      }
+    path = VTChooseNewFile(@"Passwords.kdbx", @"kdbx");
+    if (path != nil)
+      (void)[self check: [self->_vault exportKeePassTo: path password: p error: &error] error: error];
+  }];
+  [[_exportPasswordField window] makeFirstResponder: _exportPasswordField];
+}
+
+- (IBAction) exportCSV: (id)sender
+{
+  [self ask: _plainExport then: ^{
+    NSString *path = VTChooseNewFile(@"Passwords.csv", @"csv");
+    NSError *error = nil;
+
+    if (path != nil)
+      (void)[self check: [self->_vault exportCSVTo: path error: &error] error: error];
+  }];
+}
+
+- (IBAction) saveCopy: (id)sender
+{
+  NSString *path = VTChooseNewFile(@"Passwords.vaultcopy", @"vaultcopy");
+  NSError *error = nil;
+
+  if (path != nil)
+    (void)[self check: [_vault writeCopyTo: path error: &error] error: error];
+}
+
+- (IBAction) makeRecoveryCode: (id)sender
+{
+  NSError *error = nil;
+  NSString *code = [_vault addRecoveryCode: &error];
+
+  if (![self check: code != nil error: error])
+    return;
+  [_codeText setStringValue: code];
+  [_codeDialog beginForWindow: _window completion: ^(NSButton *b) {
+    (void)b;
+    [self->_codeText setStringValue: @""];
+  }];
+}
+
+- (BOOL) validateMenuItem: (NSMenuItem *)item
+{
+  SEL a = [item action];
+  VKRow *r = _selected != nil ? [_vault rowForKey: _selected] : nil;
+  BOOL entry = r != nil && ![r isDraft];
+
+  if (![_vault isUnlocked] || [_window screenOwner] != self)
+    return NO;
+  if (a == @selector(undo:))
+    return [_vault canUndo];
+  if (a == @selector(deleteEntry:))
+    return entry && ![_vault showsDeleted];
+  if (a == @selector(copyMain:))
+    return entry;
+  if (a == @selector(copyUsername:))
+    return entry && [r.username length] > 0;
+  if (a == @selector(copyCode:))
+    return entry && [[_vault entryForKey: _selected] hasField: VKFieldOneTimeCode];
+  return YES;
+}
+
+- (BOOL) windowShouldClose: (id)sender
+{
+  [NSApp terminate: nil];
+  return NO;
+}
+
+@end

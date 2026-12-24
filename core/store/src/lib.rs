@@ -5,6 +5,7 @@ pub mod copy;
 pub mod db;
 pub mod generate;
 pub mod keyring;
+pub mod onetime;
 pub mod seal;
 pub mod session;
 

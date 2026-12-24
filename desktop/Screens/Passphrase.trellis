@@ -1,0 +1,41 @@
+<!-- owner: VTFirst -->
+<!-- Choosing a passphrase: for a new vault, or a restored one. -->
+<column class="screen">
+  <window-header title="This computer"/>
+  <column class="middle">
+    <label class="big">Choose a passphrase</label>
+    <text id="advice" class="say">It opens your vault. Nobody can look it up for you, so pick something you’ll remember. Four unrelated words work well.</text>
+    <column class="form">
+      <column id="codeBox" class="one" hidden="yes">
+        <label class="k" label-for="codeField">Recovery code</label>
+        <field id="codeField" class="field"/>
+      </column>
+      <column class="one">
+        <label class="k" label-for="passphraseField">Passphrase</label>
+        <field id="passphraseField" class="field" secure="yes"/>
+      </column>
+      <column class="one">
+        <label class="k" label-for="againField">The same again</label>
+        <field id="againField" class="field" secure="yes"/>
+      </column>
+      <text id="problem" class="problem"/>
+      <row class="actions">
+        <button id="backButton" action="back:">Back</button>
+        <button id="goButton" kind="primary" action="makeVault:">Start</button>
+      </row>
+    </column>
+  </column>
+</column>
+<style>
+  .screen { flex: 1; background-color: var(--tr-cro-inspector, Window); }
+  .middle { flex: 1; align-items: center; justify-content: center; padding: 20px 30px; }
+  .big { font-size: 31px; font-weight: 500; color: var(--tr-cro-ink, CanvasText); margin-bottom: 8px; }
+  .say { width: 400px; text-align: center; font-size: 16px; color: var(--tr-cro-muted, GrayText); margin-bottom: 20px; }
+  .form { width: 360px; gap: 12px; }
+  .one { gap: 4px; }
+  .k { font-size: 16px; color: var(--tr-cro-muted, GrayText); }
+  .field { height: 36px; min-width: 200px; }
+  .problem { min-height: 40px; font-size: 16px; color: var(--tr-cro-ink, CanvasText); }
+  .actions { gap: 12px; justify-content: flex-end; }
+  .actions > button { height: 36px; }
+</style>

@@ -321,6 +321,21 @@ tidySite(NSString *s)
   return string([self bytesForField: f]);
 }
 
+- (NSString *) codeNow: (NSInteger *)left
+{
+  VaultText *t = NULL;
+  uint32_t n = 0;
+  NSString *s;
+
+  if (vault_entry_code(_entry, (uint64_t)time(NULL), &t, &n) != VAULT_OK)
+    return nil;
+  s = string(vault_text_bytes(t));
+  vault_text_free(t);
+  if (left != NULL)
+    *left = (NSInteger)n;
+  return s;
+}
+
 - (NSUInteger) lengthOfField: (VKField)f
 {
   return [self bytesForField: f].length;
@@ -454,6 +469,7 @@ static const NSUInteger undoMost = 50;
 {
   VaultSession *_session;
   NSString *_tool;
+  BOOL _undoes;               /* _message is about the newest undo */
   NSArray *_all;              /* VKRow, sorted, for _showsDeleted */
   NSArray *_shown;            /* after the search, with the draft */
   NSInteger _live;            /* entries that aren't deleted */
@@ -487,6 +503,7 @@ static const NSUInteger undoMost = 50;
   _live = 0;
   _undo = [NSMutableArray array];
   _message = @"";
+  _undoes = NO;
   _search = @"";
   _showsDeleted = NO;
   _draft = nil;
@@ -833,6 +850,7 @@ static const NSUInteger undoMost = 50;
 - (void) say: (NSString *)m
 {
   _message = [m copy] ?: @"";
+  _undoes = NO;
   [self changed];
 }
 
@@ -842,6 +860,7 @@ static const NSUInteger undoMost = 50;
   if ([_undo count] > undoMost)
     [_undo removeObjectAtIndex: 0];
   _message = m;
+  _undoes = YES;
   [self reload];
   [self changed];
 }
@@ -1014,9 +1033,15 @@ setField(VaultEdit *edit, VKField f, NSString *text)
     return memcmp(u.entry.bytes, i.bytes, 16) != 0;
   }]];
   _message = [NSString stringWithFormat: @"Deleted %@ forever.", title];
+  _undoes = NO;
   [self reload];
   [self changed];
   return YES;
+}
+
+- (BOOL) messageHasUndo
+{
+  return _undoes && [self canUndo];
 }
 
 - (BOOL) canUndo
@@ -1035,6 +1060,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
     return nil;
   [_undo removeLastObject];
   _message = @"Undone.";
+  _undoes = NO;
   [self reload];
   [self changed];
   return keyOf(u.entry);
@@ -1078,6 +1104,21 @@ setField(VaultEdit *edit, VKField f, NSString *text)
           @{NSLocalizedDescriptionKey: [NSString stringWithFormat: @"%@ has no %@ to copy.",
             e.title, [VKFieldLabel(f) lowercaseString]]}];
       return NO;
+    }
+  if (f == VKFieldOneTimeCode)
+    {
+      /* The code, and never the secret it comes from. */
+      VaultText *t = NULL;
+      VaultStatus s = vault_entry_code(e->_entry, (uint64_t)time(NULL), &t, NULL);
+      BOOL ok = NO;
+
+      if (s == VAULT_OK)
+        ok = [self copyBytes: vault_text_bytes(t) named: VKFieldLabel(f) error: error];
+      else if (error != NULL)
+        *error = [NSError errorWithDomain: VKErrorDomain code: s userInfo:
+          @{NSLocalizedDescriptionKey: @"Vault doesn’t know this kind of one-time code."}];
+      vault_text_free(t);
+      return ok;
     }
   return [self copyBytes: [e bytesForField: f] named: VKFieldLabel(f) error: error];
 }

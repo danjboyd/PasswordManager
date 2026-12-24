@@ -1,0 +1,26 @@
+<!-- owner: VTFirst -->
+<column class="screen">
+  <window-header title="Locked"/>
+  <column class="middle">
+    <label class="big">Vault is locked</label>
+    <column class="form">
+      <label class="k" label-for="passphraseField">Passphrase</label>
+      <row class="line">
+        <field id="passphraseField" class="field" secure="yes"/>
+        <button id="goButton" kind="primary" action="unlock:">Unlock</button>
+      </row>
+      <text id="problem" class="problem"/>
+    </column>
+  </column>
+</column>
+<style>
+  .screen { flex: 1; background-color: var(--tr-cro-inspector, Window); }
+  .middle { flex: 1; align-items: center; justify-content: center; padding: 30px; }
+  .big { font-size: 31px; font-weight: 500; color: var(--tr-cro-ink, CanvasText); margin-bottom: 20px; }
+  .form { width: 400px; gap: 4px; }
+  .k { font-size: 16px; color: var(--tr-cro-muted, GrayText); }
+  .line { gap: 12px; align-items: center; }
+  .field { flex: 1; height: 36px; min-width: 200px; }
+  .line > button { height: 36px; }
+  .problem { min-height: 48px; margin-top: 6px; font-size: 16px; color: var(--tr-cro-ink, CanvasText); }
+</style>

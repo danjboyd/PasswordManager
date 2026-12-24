@@ -13,7 +13,7 @@ use vault_model::entry::Editor;
 use vault_model::{EntryId, Kind, Summary, Value, field};
 use vault_store::copy::CopyKey;
 use vault_store::session::read_recovery_code;
-use vault_store::{Locked, Session, generate};
+use vault_store::{Locked, Session, generate, onetime};
 use zeroize::Zeroizing;
 
 type Failure = Box<dyn std::error::Error>;
@@ -319,10 +319,18 @@ fn get(s: &Session, a: &Args, words: &[String]) -> Outcome {
     let mut out = io::stdout().lock();
     let mut any = false;
     for v in values {
-        let text = v.as_text().unwrap_or_default();
+        let mut text = Zeroizing::new(v.as_text().unwrap_or_default().to_owned());
         any = true;
+        if what == "code" {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_secs();
+            text = onetime::code(&text, now)
+                .ok_or("this kind of one-time code isn't known")?
+                .digits;
+        }
         if a.show {
-            writeln!(out, "{text}")?;
+            writeln!(out, "{}", *text)?;
         } else {
             clip::copy(&std::env::current_exe()?, text.as_bytes())?;
             eprintln!(

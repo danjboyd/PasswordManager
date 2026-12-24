@@ -1,0 +1,25 @@
+<!-- owner: VTFirst -->
+<!-- Right after a vault is made: the two ways back in. -->
+<column class="screen">
+  <window-header title="This computer"/>
+  <column class="middle">
+    <label class="big">In case you forget it</label>
+    <text class="say">A recovery code opens your vault without the passphrase. Write it on paper and keep it somewhere safe, because it’s only shown once.</text>
+    <button id="codeButton" class="one" action="makeCode:">Make a recovery code</button>
+    <box id="paper" class="paper" hidden="yes"><label id="codeLabel" class="code" selectable="yes" wraps="yes"/></box>
+    <text class="say">A saved copy, on a memory stick for instance, brings your passwords back if this computer breaks. It’s encrypted.</text>
+    <button id="saveButton" class="one" action="saveCopy:">Save a copy…</button>
+    <text id="problem" class="problem"/>
+    <button id="doneButton" kind="primary" class="one" action="finish:">Go to my passwords</button>
+  </column>
+</column>
+<style>
+  .screen { flex: 1; background-color: var(--tr-cro-inspector, Window); }
+  .middle { flex: 1; align-items: center; justify-content: center; padding: 20px 30px; }
+  .big { font-size: 31px; font-weight: 500; color: var(--tr-cro-ink, CanvasText); margin-bottom: 8px; }
+  .say { width: 460px; text-align: center; font-size: 16px; color: var(--tr-cro-muted, GrayText); margin-bottom: 16px; }
+  .paper { width: 540px; padding: 14px 20px; margin-bottom: 16px; border: 1px solid var(--tr-cro-rule, #d8d2c4); border-radius: 5px; background-color: var(--tr-cro-editor, Canvas); }
+  .code { flex: 1; font-size: 19px; font-weight: 500; text-align: center; color: var(--tr-cro-ink, CanvasText); }
+  .problem { width: 460px; min-height: 28px; text-align: center; font-size: 16px; margin-top: 10px; color: var(--tr-cro-ink, CanvasText); }
+  .one { height: 36px; margin-bottom: 26px; }
+</style>

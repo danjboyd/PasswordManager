@@ -1,0 +1,34 @@
+/* What the screens share: one window whose content is swapped between
+ * Trellis screens, and the loading of those screens. */
+#import <AppKit/AppKit.h>
+#import "TRLoader.h"
+#import "VKVault.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+/* A screen sees key presses before the window does. */
+@protocol VTScreen <NSObject>
+/* YES if the key was handled. */
+- (BOOL) screenKeyDown: (NSEvent *)event;
+/* The screen is in the window. Put the keyboard where it belongs. */
+- (void) screenDidAppear;
+/* The screen is going: let go of anything secret. */
+- (void) screenWillGo;
+@end
+
+@interface VTWindow : NSWindow
+@property (nonatomic, weak, nullable) VKVault *vault;
+@property (nonatomic, strong, nullable) id<VTScreen> screenOwner;
+/* Load Screens/NAME.trellis for the owner and put it in the window. */
+- (nullable TRMarkupDocument *) showScreen: (NSString *)name owner: (id<VTScreen>)owner;
+@end
+
+/* The view with this ID inside a copy of a template. */
+id _Nullable VTFind(NSView *root, NSString *name);
+/* Put the button, field or action bar inside a template copy to work. */
+void VTAim(NSView *root, id target, NSInteger tag);
+/* Ask for a file. nil if the user changed their mind. */
+NSString *_Nullable VTChooseFile(NSArray<NSString *> *types);
+NSString *_Nullable VTChooseNewFile(NSString *name, NSString *type);
+
+NS_ASSUME_NONNULL_END
