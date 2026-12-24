@@ -1,0 +1,32 @@
+#!/bin/sh
+# What the container runs. `serve` sets everything up first, from the settings in
+# compose.yaml; running that twice changes nothing.
+set -eu
+tool=/usr/bin/vaultserver
+die() { echo "vaultserver: $*" >&2; sleep 5; exit 1; }
+
+wait_for_database() {
+  tries=0
+  until psql -X -Atqc 'SELECT 1' "$ARLEN_DATABASE_URL" >/dev/null 2>&1; do
+    tries=$((tries + 1))
+    [ $tries -lt 120 ] || die "the database doesn't answer"
+    sleep 1
+  done
+}
+
+case ${1:-serve} in
+  serve)
+    wait_for_database
+    "$tool" container-setup || die "setup failed. It's tried again"
+    exec "$tool" serve;;
+  nightly)
+    # Wait for the server's first setup, then back up now and each night at 3.
+    until "$tool" users >/dev/null 2>&1; do sleep 1; done
+    "$tool" nightly || true
+    while :; do
+      now=$(date +%s)
+      sleep $(( (86400 + 3 * 3600 - now % 86400) % 86400 + 1 ))
+      "$tool" nightly || true
+    done;;
+  *) exec "$tool" "$@";;
+esac

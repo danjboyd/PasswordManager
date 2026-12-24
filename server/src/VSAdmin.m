@@ -874,6 +874,15 @@ tooSlow(int signal)
 }
 
 /// Reach the server the way a device does.
+static BOOL
+isNumber(NSString *host)
+{
+  ASN1_OCTET_STRING *a = a2i_IPADDRESS([host UTF8String]);
+
+  ASN1_OCTET_STRING_free(a);
+  return a != NULL;
+}
+
 static void
 checkAddress(NSDictionary *server)
 {
@@ -890,7 +899,9 @@ checkAddress(NSDictionary *server)
   SSL_CTX_set_default_verify_paths(ctx);
   b = BIO_new_ssl_connect(ctx);
   BIO_get_ssl(b, &ssl);
-  SSL_set_tlsext_host_name(ssl, [host UTF8String]);
+  /* As devices do, which don't send a number as a name. */
+  if (!isNumber(host))
+    SSL_set_tlsext_host_name(ssl, [host UTF8String]);
   BIO_set_conn_hostname(b, [where UTF8String]);
   /* Whatever is at that address, this ends. */
   signal(SIGALRM, tooSlow);

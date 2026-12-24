@@ -5,6 +5,9 @@
 #   machine-test.sh after-reboot ./vault
 #   machine-test.sh upgrade NEWER.deb ./vault
 #   machine-test.sh remove
+# or, for the containers, with the folder container/ here:
+#   machine-test.sh containers vaultserver.deb ./vault
+#   machine-test.sh after-reboot ./vault
 # It needs sudo without a password, and starts in the user's own closed folder.
 set -euo pipefail
 cd ~
@@ -22,7 +25,63 @@ works() { # both computers see a new entry
   echo "$pass" | v b.db get "$1" --show | grep -q made-up-secret || no "$1 didn't reach the other computer"
 }
 
+connect() { # two computers, the first with the invitation
+  [ -s invitation ] || { cat setup.log; no "no invitation"; }
+  printf '%s\n%s\n' "$pass" "$pass" | v a.db start >/dev/null
+  printf '%s\n%s\n' "$pass" "$(cat invitation)" | v a.db join >/dev/null || no join
+  ok "joined after $((SECONDS - start)) s"
+  (printf '%s\n%s\n' "$pass" "$pass" | v b.db pair "$address" >pair.log 2>&1) &
+  for _ in $(seq 30); do code=$(grep -Eo '[0-9A-Z]{4,6}(-[0-9A-Z]{4,6})+' pair.log | head -1 || true); [ -z "$code" ] || break; sleep 1; done
+  [ -n "$code" ] || { cat pair.log; no "no pairing code"; }
+  printf '%s\n%s\n' "$pass" "$code" | v a.db allow --yes >/dev/null || no allow
+  wait
+}
+restored() {
+  echo "$pass" | v a.db sync --server-was-restored >/dev/null
+  echo "$pass" | v b.db sync --server-was-restored >/dev/null
+  works 'After a restore'
+}
+server() { # its command, wherever it is
+  if [ -d ~/container ]; then
+    (cd ~/container && sudo docker compose exec -T server vaultserver "$@")
+  else
+    sudo vaultserver "$@"
+  fi
+}
+
 case $step in
+  containers)
+    vault=$(realpath "$2") package=$(realpath "$1")
+    start=$SECONDS
+    sudo apt-get update -q >/dev/null
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker.io docker-compose-v2 docker-buildx >apt.log 2>&1 || { tail apt.log; no docker; }
+    ok "docker after $((SECONDS - start)) s"
+    sudo container/build.sh "$package" >build.log 2>&1 || { cat build.log; no build; }
+    ok "image built after $((SECONDS - start)) s. People will download it instead"
+    address=$(hostname -I | cut -d' ' -f1)
+    cd container
+    echo "VAULT_ADDRESS=$address" >.env
+    sudo docker compose up -d --wait >../setup.log 2>&1 || { cat ../setup.log; no "docker compose"; }
+    cd ..
+    ok "set up after $((SECONDS - start)) s"
+    server doctor >doctor.log || { cat doctor.log; no doctor; }
+    server invite >setup.log
+    grep -Eo 'https://[^ ]+#[^ ]+' setup.log | head -1 >invitation
+    connect
+    works First
+    ok "two computers in step after $((SECONDS - start)) s"
+    server backup | grep -Eo '/[^ ,]*[.]vaultbackup' >backup
+    works Later
+    server restore "$(cat backup)" --yes >/dev/null || no restore
+    restored
+    ok "put back a backup"
+    (cd container && sudo docker compose cp server:/var/lib/vaultserver/backups ../kept >/dev/null 2>&1)
+    sudo sh -c 'ls kept/*.vaultbackup' >/dev/null || no "copying the backups out"
+    ok "backups can be copied out"
+    (cd container && sudo docker compose up -d --force-recreate --wait >/dev/null 2>&1)
+    works 'After starting again'
+    ok "new containers kept everything"
+    ;;
   install)
     vault=$(realpath "$2")
     start=$SECONDS
@@ -33,25 +92,14 @@ case $step in
     sudo vaultserver setup --address "$address" >setup.log 2>&1 || { cat setup.log; no setup; }
     ok "set up after $((SECONDS - start)) s"
     grep -q FAULT setup.log && no "$(cat setup.log)"
-    # The first invitation, as one line of text beside the QR code.
-    grep -Eo 'vault:[^ ]+|https://[^ ]+#[^ ]+' setup.log | head -1 >invitation
-    [ -s invitation ] || { cat setup.log; no "no invitation"; }
-    printf '%s\n%s\n' "$pass" "$pass" | v a.db start >/dev/null
-    printf '%s\n%s\n' "$pass" "$(cat invitation)" | v a.db join >/dev/null || no join
-    ok "joined after $((SECONDS - start)) s"
-    (printf '%s\n%s\n' "$pass" "$pass" | v b.db pair "$address" >pair.log 2>&1) &
-    for _ in $(seq 30); do code=$(grep -Eo '[0-9A-Z]{4,6}(-[0-9A-Z]{4,6})+' pair.log | head -1 || true); [ -z "$code" ] || break; sleep 1; done
-    [ -n "$code" ] || { cat pair.log; no "no pairing code"; }
-    printf '%s\n%s\n' "$pass" "$code" | v a.db allow --yes >/dev/null || no allow
-    wait
+    grep -Eo 'https://[^ ]+#[^ ]+' setup.log | head -1 >invitation
+    connect
     works First
     ok "two computers in step after $((SECONDS - start)) s"
     sudo vaultserver backup . || no "backup into a closed folder"
     works Later
     sudo vaultserver restore ./*.vaultbackup --yes >/dev/null || no "restore from a closed folder"
-    echo "$pass" | v a.db sync --server-was-restored >/dev/null
-    echo "$pass" | v b.db sync --server-was-restored >/dev/null
-    works 'After a restore'
+    restored
     ok "put back a backup kept in the user's own folder"
     sudo sh -c 'ls /var/lib/vaultserver' | grep -q carry && no "left a copy behind"
     sudo systemctl start vaultserver-nightly.service || no nightly
@@ -60,7 +108,7 @@ case $step in
     ;;
   after-reboot)
     vault=$(realpath "$1")
-    for _ in $(seq 30); do sudo vaultserver doctor >doctor.log && break; sleep 1; done
+    for _ in $(seq 30); do server doctor >doctor.log 2>&1 && break; sleep 1; done
     grep -q FAULT doctor.log && { cat doctor.log; no doctor; }
     works 'After a reboot'
     ok "it came back by itself"

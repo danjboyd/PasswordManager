@@ -1,0 +1,81 @@
+# Vault's sync server, its database and its TLS proxy. Start it with the address
+# that people's computers and phones will use, a name or a number:
+#
+#   echo VAULT_ADDRESS=192.168.1.5 >.env && docker compose up -d --wait
+#   docker compose exec server vaultserver invite
+#
+# A name that the internet reaches, on ports 80 and 443, can have a certificate
+# from Let's Encrypt. That accepts their terms and puts the name in public lists:
+# add VAULT_CERTIFICATE=public to .env. Otherwise the server makes its own, which
+# Vault's apps trust and nothing else does. After changing .env, start it again.
+name: vault
+services:
+  proxy:
+    image: docker.io/library/caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    # The server writes the settings when it starts.
+    command: ["sh", "-c", "until [ -s /etc/vault-proxy/Caddyfile ]; do sleep 1; done; exec caddy run --watch --config /etc/vault-proxy/Caddyfile"]
+    volumes:
+      - proxy-settings:/etc/vault-proxy:ro
+      - certificate:/etc/vaultserver/own:ro
+      - proxy-data:/data
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+  database:
+    image: docker.io/library/postgres:17
+    restart: unless-stopped
+    # Only the server can reach it, through a socket. It has no network at all.
+    network_mode: none
+    command: ["postgres", "-c", "listen_addresses="]
+    environment:
+      POSTGRES_USER: vaultserver
+      POSTGRES_DB: vaultserver
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - database:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+    security_opt: ["no-new-privileges:true"]
+  server: &server
+    image: vaultserver
+    restart: unless-stopped
+    # Beside the proxy, so that it's reached from nowhere else.
+    network_mode: "service:proxy"
+    depends_on: [proxy, database]
+    environment: &settings
+      VAULT_ADDRESS: ${VAULT_ADDRESS:?Say which address devices will use, with a line such as VAULT_ADDRESS=192.168.1.5 in the file .env}
+      VAULT_NAME: ${VAULT_NAME:-Home}
+      VAULT_CERTIFICATE: ${VAULT_CERTIFICATE:-own}
+      VAULT_PAGE_ADDRESS: ${VAULT_PAGE_ADDRESS:-none}
+      VAULTSERVER_SIGN_IN_SECRET: ${VAULTSERVER_SIGN_IN_SECRET:-}
+    volumes: &folders
+      - proxy-settings:/etc/vault-proxy
+      - certificate:/etc/vaultserver/own
+      - socket:/var/run/postgresql
+      - ${VAULT_BACKUPS:-backups}:/var/lib/vaultserver/backups
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits: {core: 0, nofile: 65536}
+    healthcheck:
+      test: ["CMD", "curl", "-fso", "/dev/null", "http://127.0.0.1:7443/v1/server"]
+      interval: 30s
+      start_period: 60s
+      start_interval: 1s
+  nightly:
+    <<: *server
+    command: ["nightly"]
+    healthcheck:
+      test: ["CMD-SHELL", "ls /var/lib/vaultserver/backups/*.vaultbackup"]
+      interval: 60s
+      start_period: 60s
+      start_interval: 1s
+volumes:
+  database:
+  socket:
+  proxy-settings:
+  proxy-data:
+  certificate:
+  backups:

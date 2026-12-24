@@ -39,6 +39,35 @@ ask() { # question, usual answer
   [ -n "$answer" ] || answer=$2
 }
 
+# In a container this is the server's own user already, the proxy and database are
+# next door, and compose.yaml has the answers.
+container_setup() {
+  own=yes etc=$etc/own caddyfile=/etc/vault-proxy/Caddyfile page=${VAULT_PAGE_ADDRESS:-none}
+  [ "${VAULT_CERTIFICATE:-own}" != public ] || own=no
+  address_of "$VAULT_ADDRESS"
+  address=$given server=$host
+  ! is_private "$host" || [ "$own" = yes ] ||
+    die "no public authority gives a certificate for $host. Leave out VAULT_CERTIFICATE=public"
+  if [ "$page" != none ]; then
+    address_of "$page"
+    page=$given
+    ! is_private "$host" || die "the internet can't reach $host, so it's no address for the page"
+    [ "$host" != "$server" ] || die "the page needs another name than the server's"
+    host=$server
+  fi
+  set -- --address "https://$address" --name "${VAULT_NAME:-Home}"
+  case $page in none) set -- "$@" --page-address none;; *) set -- "$@" --page-address "https://$page";; esac
+  if [ "$own" = yes ]; then
+    certificate
+    set -- "$@" --certificate "$etc/certificate.pem"
+  fi
+  "$lib/vaultserver" setup "$@"
+  [ "$page" != none ] || page=
+  caddy_settings >"$caddyfile.new"
+  # The proxy reads it again only if it changed.
+  if cmp -s "$caddyfile.new" "$caddyfile"; then rm "$caddyfile.new"; else mv "$caddyfile.new" "$caddyfile"; fi
+}
+
 is_ip() { echo "$1" | grep -Eq '^[0-9]+(\.[0-9]+){3}$'; }
 
 # Names and numbers no public authority gives certificates for.
@@ -72,7 +101,7 @@ certificate() {
      -subj "/CN=Vault server" -addext "subjectAltName=$names" \
      -keyout "$etc/key.new" -out "$etc/certificate.new" 2>/dev/null) ||
     die "openssl couldn't make a certificate"
-  chgrp caddy "$etc/key.new"
+  [ -n "${VAULTSERVER_CONTAINER:-}" ] || chgrp caddy "$etc/key.new"
   chmod 640 "$etc/key.new"
   chmod 644 "$etc/certificate.new"
   mv "$etc/key.new" "$etc/key.pem"
@@ -124,6 +153,18 @@ address_of() {
     die "$host leads nowhere yet. Add the name where you manage it, or use this computer's number"
 }
 
+caddy_settings() {
+  echo "$mark"
+  # When the server is down, Caddy would write callers' addresses and what
+  # they asked for in its log.
+  printf '{\n\tlog {\n\t\texclude http.log.error\n\t}\n'
+  # Devices don't name a number they call, and behind a router or in a container
+  # Caddy can't tell it from where the call came in.
+  ! is_ip "$host" || printf '\tdefault_sni %s\n' "$host"
+  printf '}\n\n'
+  sites
+}
+
 proxy() {
   # What Debian ships, or what this wrote before, may be replaced. Nothing else.
   shipped=$(dpkg-query -W -f='${Conffiles}\n' caddy 2>/dev/null | awk -v f="$caddyfile" '$1 == f { print $2 }')
@@ -139,13 +180,7 @@ proxy() {
     fi
     return 0
   fi
-  {
-    echo "$mark"
-    # When the server is down, Caddy would write callers' addresses and what
-    # they asked for in its log.
-    printf '{\n\tlog {\n\t\texclude http.log.error\n\t}\n}\n\n'
-    sites
-  } >"$caddyfile.new"
+  caddy_settings >"$caddyfile.new"
   caddy validate --adapter caddyfile --config "$caddyfile.new" >/dev/null 2>&1 ||
     die "Caddy doesn't accept $caddyfile.new"
   mv "$caddyfile.new" "$caddyfile"
@@ -280,6 +315,12 @@ case ${1:-help} in
     exit;;
 esac
 settings
+if [ -n "${VAULTSERVER_CONTAINER:-}" ]; then
+  case $1 in
+    setup) die "in a container, change the settings in .env and run: docker compose up -d";;
+    container-setup) container_setup; exit;;
+  esac
+fi
 if [ "$1" = setup ]; then
   shift
   setup "$@"

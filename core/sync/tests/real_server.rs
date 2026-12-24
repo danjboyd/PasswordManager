@@ -911,8 +911,14 @@ fn a_server_stopped_at_any_step_leaves_whole_changes() {
     let steps = std::env::var("VAULT_STEPS").unwrap_or_else(|_| "1/23".into());
     let (first, stride) = steps.split_once('/').unwrap();
     let (mut at, stride): (u32, u32) = (first.parse().unwrap(), stride.parse().unwrap());
+    // VAULT_FROM goes on from a step, after a run that was cut short.
+    let from = std::env::var("VAULT_FROM").map_or(0, |f| f.parse().unwrap());
+    at += from / stride * stride;
     let mut stops = 0;
     loop {
+        if stops % 50 == 0 {
+            eprintln!("at step {at}");
+        }
         // This pairs far more often than the limit on strangers allows.
         server.sql("DELETE FROM limits");
         // A change on each, a new computer, and one removed: every kind of write.

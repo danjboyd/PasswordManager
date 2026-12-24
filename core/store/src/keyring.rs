@@ -230,30 +230,32 @@ pub fn open_user_key(log: &UserLog, keys: &DeviceKeys) -> Result<KemSecret> {
     }
 }
 
-/// Every key a vault has had, the first at index 0.
+/// Every key a vault has had, the first at index 0. They share one block of
+/// locked memory: a block each would use up what a person may lock.
 #[derive(Debug, Default)]
-pub struct VaultKeys(Vec<Key32>);
+pub struct VaultKeys(Option<LockedBuf>);
 
 impl VaultKeys {
+    fn all(&self) -> &[u8] {
+        self.0.as_ref().map_or(&[], LockedBuf::as_slice)
+    }
+
     /// The key with this number, counted from 1.
     #[must_use]
     pub fn get(&self, number: u64) -> Option<&[u8]> {
         let i = usize::try_from(number.checked_sub(1)?).ok()?;
-        self.0.get(i).map(Key32::expose)
+        self.all().as_chunks::<32>().0.get(i).map(|k| &k[..])
     }
 
-    fn joined(&self) -> Result<LockedBuf> {
-        let mut out = locked(self.0.len().saturating_mul(32))?;
-        for (dst, k) in out
-            .as_mut_slice()
-            .as_chunks_mut::<32>()
-            .0
-            .iter_mut()
-            .zip(&self.0)
-        {
-            dst.copy_from_slice(k.expose());
+    /// Forget the keys after this one.
+    fn truncate(&mut self, number: u64) -> Result<()> {
+        let end = usize::try_from(number.saturating_mul(32)).map_err(|_| Fault::KeyNumber)?;
+        if let Some(kept) = self.all().get(..end).filter(|k| k.len() < self.all().len()) {
+            let mut less = locked(end)?;
+            less.as_mut_slice().copy_from_slice(kept);
+            self.0 = Some(less);
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Add a new key.
@@ -261,7 +263,12 @@ impl VaultKeys {
     /// # Errors
     /// If locked memory runs out.
     pub fn grow(&mut self) -> Result<()> {
-        self.0.push(Key32::generate()?);
+        let old = self.all();
+        let mut more = locked(old.len().saturating_add(32))?;
+        let (first, last) = more.as_mut_slice().split_at_mut(old.len());
+        first.copy_from_slice(old);
+        last.copy_from_slice(Key32::generate()?.expose());
+        self.0 = Some(more);
         Ok(())
     }
 }
@@ -275,7 +282,7 @@ fn wrap_vault_keys(
     let context = vault::wrap_context(vault, number, user.id);
     Ok(KeyWrap {
         user_key_number: user.key_number,
-        sealed: seal_to(&user.key_public, &context, keys.joined()?.as_slice())?,
+        sealed: seal_to(&user.key_public, &context, keys.all())?,
     })
 }
 
@@ -342,8 +349,7 @@ pub fn change_vault(
     let mut key_check = log.key_check;
     let mut wraps = BTreeMap::new();
     // A key made for a change that then failed must not be left in the middle.
-    keys.0
-        .truncate(usize::try_from(number).map_err(|_| Fault::KeyNumber)?);
+    keys.truncate(number)?;
     match edit {
         Edit::NewKey => {}
         Edit::Let(who, role) => {
@@ -430,14 +436,7 @@ pub fn open_vault_keys(log: &VaultLog, user: UserId, user_key: &KemSecret) -> Re
     if plain.len() as u64 != number.saturating_mul(32) {
         return Err(Fault::Malformed.into());
     }
-    let keys = plain
-        .as_slice()
-        .as_chunks::<32>()
-        .0
-        .iter()
-        .map(|k| Key32::from_slice(k))
-        .collect::<vault_crypto::Result<Vec<_>>>()
-        .map(VaultKeys)?;
+    let keys = VaultKeys(Some(plain));
     let newest = keys.get(*number).ok_or(Fault::Malformed)?;
     if *number == log.key_number && key_check(newest, KEY_CHECK_LABEL)? != log.key_check {
         return Err(Fault::Forged.into());

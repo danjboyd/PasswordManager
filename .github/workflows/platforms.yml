@@ -1,0 +1,52 @@
+# The core, the command and VaultKit on every system the apps are for. Branches
+# called try/... run it too, for work on systems this project has no machine for.
+name: platforms
+on:
+  push:
+    branches: [main, 'try/**']
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@v1
+      - run: cargo test --workspace --locked --no-fail-fast
+  vaultkit-mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - run: cargo build --locked -p vault-ffi -p vault
+      - run: |
+          clang -fobjc-arc -Wall -Wextra -Werror -g -Icore/ffi/include -IVaultKit \
+            VaultKit/VKVault.m VaultKit/VKSync.m VaultKit/Tests/test.m \
+            target/debug/libvault_ffi.a -framework Foundation -framework Security -liconv -o vaultkit-test
+      - run: ./vaultkit-test "$PWD/target/debug/vault"
+  iphone:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-ios, aarch64-apple-ios-sim]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show && rustup target add ${{ matrix.target }}
+      - run: cargo build --locked --release -p vault-ffi --target ${{ matrix.target }}
