@@ -166,6 +166,12 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Move it</button>
   </dialog>
+  <dialog id="openVaultDialog" title="Copy to OpenVault" text="Programs that OpenVault allows can then use it. If the name is taken, they get this one from now on. Changing it here won’t change it there.">
+    <column><label class="form">Name in OpenVault</label>
+    <field id="openVaultField" a11y-label="Name in OpenVault" placeholder="web/database" style="width: 420px; height: 36px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Copy it</button>
+  </dialog>
   <dialog id="workAddress" title="Sign in at work" text="Your company’s own page opens in your browser. Ask your administrator for the server’s address.">
     <column><label class="form">Server address</label>
     <field id="workAddressField" a11y-label="Server address" placeholder="https://passwords.example" style="width: 420px; height: 36px"/></column>

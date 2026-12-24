@@ -1371,6 +1371,77 @@ pub unsafe extern "C" fn vault_copy(vault: *const c_char, secret: VaultBytes) ->
     })
 }
 
+/// A copy on its way to OpenVault.
+#[cfg(not(target_os = "ios"))]
+#[derive(Debug)]
+pub struct VaultSending(vault_clip::openvault::Sending);
+#[cfg(target_os = "ios")]
+#[derive(Debug)]
+pub struct VaultSending(core::convert::Infallible);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn vault_openvault_ready() -> bool {
+    #[cfg(not(target_os = "ios"))]
+    return ask(false, || Some(vault_clip::openvault::tool().is_some()));
+    #[cfg(target_os = "ios")]
+    false
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_openvault_start(
+    name: *const c_char,
+    secret: VaultBytes,
+    out: *mut *mut VaultSending,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            #[cfg(not(target_os = "ios"))]
+            {
+                vault_clip::openvault::start(string(name)?, secret.get()?)
+                    .map(VaultSending)
+                    .map_err(|e| match e.kind() {
+                        std::io::ErrorKind::InvalidInput => VaultStatus::BadArgument,
+                        std::io::ErrorKind::FileTooLarge => VaultStatus::TooLarge,
+                        _ => VaultStatus::NotFound,
+                    })
+            }
+            #[cfg(target_os = "ios")]
+            {
+                let _ = (string(name)?, secret.get()?);
+                Err(VaultStatus::NotFound)
+            }
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_openvault_finish(
+    sending: *mut VaultSending,
+    why: *mut *mut VaultText,
+) -> VaultStatus {
+    call(|| {
+        if sending.is_null() || why.is_null() {
+            return Err(VaultStatus::BadArgument);
+        }
+        // SAFETY: vault.h's contract: both are live, and `sending` is ours now.
+        let sending = unsafe {
+            why.write(core::ptr::null_mut());
+            Box::from_raw(sending)
+        };
+        #[cfg(not(target_os = "ios"))]
+        if let Err(e) = sending.0.finish() {
+            let said = VaultText(Blob::from(e.to_string().into_bytes()));
+            // SAFETY: as before.
+            unsafe { why.write(Box::into_raw(Box::new(said))) };
+            return Err(VaultStatus::Refused);
+        }
+        #[cfg(target_os = "ios")]
+        drop(sending);
+        Ok(())
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn vault_protect_process() -> VaultStatus {
     call(protect)

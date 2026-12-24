@@ -325,6 +325,12 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (BOOL) copyEarlier: (NSInteger)index ofKey: (NSString *)key error: (NSError **)error;
 - (BOOL) copyText: (NSString *)text named: (NSString *)name error: (NSError **)error;
 
+/* Whether OpenVault's vaultctl is set up on this computer. */
+@property (readonly) BOOL hasOpenVault;
+/* Copy an entry's main secret to OpenVault, under a name of OpenVault's. */
+- (void) sendKey: (NSString *)key toOpenVaultAs: (NSString *)name
+            done: (void (^)(NSError *_Nullable error))done;
+
 /* ---- Safety and files ---- */
 
 @property (readonly) BOOL hasRecoveryCode;

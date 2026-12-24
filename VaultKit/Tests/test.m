@@ -1,6 +1,8 @@
 /* VaultKit's tests. Invented data only. Usage: vaultkit-test VAULT-COMMAND */
 #include "vault.h"
 #import "../VKVault.h"
+#include <stdlib.h>
+#include <sys/stat.h>
 
 static int failures;
 
@@ -634,6 +636,33 @@ main(int argc, char **argv)
       SAME([v entryForKey: mail].changedText, @"Changed today");
       SAME([[v titlesUsingPassword: @"shared one" except: cafe] componentsJoinedByString: @","],
            @"éclair");
+
+      /* To OpenVault, through a stand-in for its vaultctl. */
+      NSString *bin = [NSTemporaryDirectory() stringByAppendingPathComponent:
+        [[NSUUID UUID] UUIDString]], *vaultctl = [bin stringByAppendingPathComponent: @"vaultctl"];
+
+      CHECK(!v.hasOpenVault);
+      [[NSFileManager defaultManager] createDirectoryAtPath: bin withIntermediateDirectories: YES
+                                                 attributes: nil error: NULL];
+      CHECK([@"#!/bin/sh\nread -r x\n[ \"$2\" != no ] || { echo 'vaultctl: denied' >&2; exit 1; }\n"
+        @"printf '%s %s' \"$*\" \"$x\" >\"$0.got\"\n" writeToFile: vaultctl atomically: NO
+        encoding: NSUTF8StringEncoding error: NULL]);
+      chmod([vaultctl fileSystemRepresentation], 0755);
+      setenv("PATH", [[NSString stringWithFormat: @"%@:%s", bin, getenv("PATH")] UTF8String], 1);
+      for (NSString *k in @[@"ADDR", @"NAME", @"CA", @"CERT", @"KEY"])
+        setenv([[@"OPENVAULT_" stringByAppendingString: k] UTF8String], "x", 1);
+      CHECK(v.hasOpenVault);
+      made = [[v entryForKey: mail] textForField: VKFieldPassword];
+      e = await(^(VKDone k) { [v sendKey: mail toOpenVaultAs: @"Bad name" done: k]; });
+      CHECK([[e localizedDescription] hasPrefix: @"OpenVault’s names"]);
+      e = await(^(VKDone k) { [v sendKey: mail toOpenVaultAs: @"no" done: k]; });
+      CHECK([[e localizedDescription] hasSuffix: @": denied"]);
+      CHECK(await(^(VKDone k) { [v sendKey: mail toOpenVaultAs: @"web/mail" done: k]; }) == nil);
+      SAME(v.message, @"OpenVault has a copy of Mail as web/mail.");
+      SAME([NSString stringWithContentsOfFile: [vaultctl stringByAppendingString: @".got"]
+                                     encoding: NSUTF8StringEncoding error: NULL],
+           [@"put web/mail " stringByAppendingString: made]);
+      [[NSFileManager defaultManager] removeItemAtPath: bin error: NULL];
 
       /* Editing, history and undo. */
       made = [[v entryForKey: mail] textForField: VKFieldPassword];

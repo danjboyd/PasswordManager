@@ -18,6 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) showServer: (nullable id)sender;
 - (IBAction) showVaults: (nullable id)sender;
 - (IBAction) moveEntry: (nullable id)sender;
+- (IBAction) copyToOpenVault: (nullable id)sender;
 - (IBAction) showLocking: (nullable id)sender;
 - (IBAction) focusSearch: (nullable id)sender;
 - (IBAction) addEntry: (nullable id)sender;

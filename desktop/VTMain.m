@@ -88,7 +88,7 @@ static NSString *const draftKey = @"draft";
 - (void) clearPanelFields
 {
   for (NSTextField *f in @[_vaultNameField, _myCodeText, _theirCodeField, _theirNameField,
-                           _renameField, _personNameField, _workAddressField, _serverNameField,
+                           _renameField, _personNameField, _workAddressField, _openVaultField, _serverNameField,
                            _pairCodeText, _pinPassField, _pinField, _pinAgainField])
     [f setStringValue: @""];
   [_invitationField setStringValue: @""];
@@ -1502,6 +1502,7 @@ textIn(id input)
 
 - (IBAction) showVaults: (id)sender { [self showPanel: @"vaults"]; }
 - (IBAction) moveEntry: (id)sender { [self next: @selector(moveEntryNow)]; }
+- (IBAction) copyToOpenVault: (id)sender { [self next: @selector(openVaultNow)]; }
 - (IBAction) showLocking: (id)sender { [self showPanel: @"locking"]; }
 - (IBAction) showHealth: (id)sender { [self showPanel: @"health"]; }
 - (IBAction) showPasswords: (id)sender { [self showDeletedNow: NO]; }
@@ -1707,6 +1708,8 @@ textIn(id input)
     return [_vault canUndo];
   if (a == @selector(moveEntry:))
     return entry && ![_vault showsDeleted] && [[_vault vaults] count] > 1;
+  if (a == @selector(copyToOpenVault:))
+    return entry && ![_vault showsDeleted];
   if (a == @selector(deleteEntry:))
     return entry && ![_vault showsDeleted];
   if (a == @selector(copyMain:))

@@ -1359,6 +1359,60 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   return ok;
 }
 
+- (BOOL) hasOpenVault { return vault_openvault_ready(); }
+
+- (void) sendKey: (NSString *)key toOpenVaultAs: (NSString *)name done: (VKDone)done
+{
+  VKEntry *e = [self entryForKey: key];
+  VKField f = e.kind == VKKindNote ? VKFieldText : e.kind == VKKindCard ? VKFieldCardNumber : VKFieldPassword;
+  VaultSending *sending = NULL;
+  NSString *no = nil;
+
+  if (e == nil)
+    no = @"That entry isn’t here any more.";
+  else if (vault_entry_choice_count(e->_entry, f) > 1)
+    no = @"Two devices changed this. Choose which to keep first.";
+  else if (![e hasField: f])
+    no = [NSString stringWithFormat: @"%@ has no %@ to copy.", e.title, [VKFieldLabel(f) lowercaseString]];
+  else
+    switch (vault_openvault_start([name UTF8String], [e bytesForField: f], &sending))
+      {
+        case VAULT_OK: break;
+        case VAULT_BAD_ARGUMENT:
+          no = @"OpenVault’s names have small letters, digits and . _ / - only, such as web/database.";
+          break;
+        case VAULT_TOO_LARGE:
+          no = @"That’s too long for OpenVault, which takes up to 64 KB.";
+          break;
+        default: no = @"OpenVault’s vaultctl couldn’t be started.";
+      }
+  if (no != nil)
+    done([NSError errorWithDomain: VKErrorDomain code: VAULT_REFUSED
+                         userInfo: @{NSLocalizedDescriptionKey: no}]);
+  else
+    [NSThread detachNewThreadSelector: @selector(sendInBackground:) toTarget: self
+      withObject: @[[NSValue valueWithPointer: sending], e.title, [name copy], [done copy]]];
+}
+
+- (void) sendInBackground: (NSArray *)work
+{
+  @autoreleasepool
+    {
+      VaultText *why = NULL;
+      VaultStatus s = vault_openvault_finish([work[0] pointerValue], &why);
+      NSString *said = why != NULL ? VKText(vault_text_bytes(why)) : @"OpenVault didn’t take it.";
+      NSError *e = s == VAULT_OK ? nil : [NSError errorWithDomain: VKErrorDomain code: s
+        userInfo: @{NSLocalizedDescriptionKey: said}];
+
+      vault_text_free(why);
+      [self performSelectorOnMainThread: @selector(call:) withObject: ^{
+        if (e == nil && [self isUnlocked])
+          [self say: [NSString stringWithFormat: @"OpenVault has a copy of %@ as %@.", work[1], work[2]]];
+        ((VKDone)work[3])(e);
+      } waitUntilDone: NO];
+    }
+}
+
 #pragma mark Safety and files
 
 - (BOOL) hasSavedCopy

@@ -57,6 +57,10 @@ To use the same vault on several computers, through a server of your own:
   vault send NAME CODE         Show a password on a computer that isn't yours. The
                                code is on that computer, on your server's own page
 
+To give a program a password, on a computer with OpenVault's vaultctl set up:
+  vault openvault NAME SECRET  Copy it to OpenVault under the name SECRET. If that
+                               name is taken, programs get this one from now on
+
 To use several servers, such as one at home and one at work:
   vault servers                List them, and those on your other computers
   vault join --as NAME         Use another server too, by any name you like. So
@@ -107,6 +111,28 @@ For open: --recovery to use the recovery code instead of the passphrase.
 Secrets are always asked for. When input isn't a terminal, they're read from
 it, one per line.
 ";
+
+/// Copy one secret to OpenVault. Nothing is read back.
+fn openvault(s: &Together, words: &[String]) -> Outcome {
+    let [name, to] = words else {
+        return Err("say which entry, and what OpenVault should call it".into());
+    };
+    let entry = s.entry(pick(&s.list(), std::slice::from_ref(name))?)?;
+    let f = named_field(main_name(entry.summary.kind()))?;
+    if entry.secrets.choices(f).len() > 1 {
+        return Err("two devices changed this. Set it again with vault edit to keep one".into());
+    }
+    let secret = entry.secrets.get(f).and_then(Value::as_text);
+    let secret = secret
+        .filter(|t| !t.is_empty())
+        .ok_or("there is nothing to copy")?;
+    vault_clip::openvault::start(to, secret.as_bytes())?.finish()?;
+    println!(
+        "OpenVault has a copy of “{}” as {to}. Changing it here won't change it there.",
+        entry.summary.text(field::TITLE)
+    );
+    Ok(())
+}
 
 /// Names for the fields people can ask for.
 const FIELDS: [(&str, u64, &str); 10] = [
@@ -352,17 +378,21 @@ fn list(s: &Together, a: &Args, words: &[String]) -> Outcome {
     Ok(())
 }
 
+/// What people mean by an entry's secret.
+const fn main_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Note => "text",
+        Kind::Card => "card-number",
+        _ => "password",
+    }
+}
+
 fn get(s: &Together, a: &Args, words: &[String]) -> Outcome {
     let id = pick(&s.list(), words)?;
     let entry = s.entry(id)?;
-    let what = words.get(1).map_or(
-        match entry.summary.kind() {
-            Kind::Note => "text",
-            Kind::Card => "card-number",
-            _ => "password",
-        },
-        String::as_str,
-    );
+    let what = words
+        .get(1)
+        .map_or(main_name(entry.summary.kind()), String::as_str);
     if what == "username" {
         println!("{}", entry.summary.text(field::USERNAME));
         return Ok(());
@@ -743,6 +773,14 @@ fn run() -> Outcome {
             server::allow(server::on(&mut s, &a)?, a.yes)
         }
         "devices" => server::devices(&unlock(&a)?, &a),
+        "openvault" => {
+            if vault_clip::openvault::tool().is_none() {
+                return Err(
+                    "vaultctl isn't set up on this computer. OpenVault's own guide says how".into(),
+                );
+            }
+            openvault(&unlock(&a)?, rest)
+        }
         "send" => server::send(&mut unlock(&a)?, a.yes, rest),
         "me" => {
             let mut s = unlock(&a)?;

@@ -587,6 +587,27 @@ static NSString *const askForCode = @"Ask them to choose Vaults, then Your code,
   }];
 }
 
+- (void) openVaultNow
+{
+  VKRow *r = _selected != nil ? [_vault rowForKey: _selected] : nil;
+  __weak VTMain *weak = self;
+
+  if (r == nil || r.isDraft)
+    return;
+  if (_editing != 0)
+    [self commitEdit];
+  [self.openVaultDialog setTitle: [NSString stringWithFormat: @"Copy %@ to OpenVault", r.title]];
+  [self.openVaultField setStringValue: @""];
+  [self ask: self.openVaultDialog first: self.openVaultField then: ^{
+    NSString *name = [[self.openVaultField stringValue]
+      stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+
+    [self->_vault sendKey: r.key toOpenVaultAs: name done: ^(NSError *error) {
+      (void)[weak check: error == nil error: error];
+    }];
+  }];
+}
+
 /* A new entry goes where the list is, unless they say otherwise. */
 - (NSView *) lineForDraftVault
 {

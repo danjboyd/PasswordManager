@@ -562,6 +562,17 @@ VaultStatus vault_server_set_pin(const VaultServer *server, VaultBytes passphras
 /* Copy a secret for 30 seconds, marked private. `vault` is the path of the
  * `vault` command, which holds the clipboard and outlives a crash. */
 VaultStatus vault_copy(const char *vault, VaultBytes secret);
+/* Copy a secret to OpenVault through its `vaultctl`, on a computer where that
+ * is set up. Nothing is read back. VAULT_BAD_ARGUMENT if OpenVault doesn't take
+ * such a name, VAULT_TOO_LARGE for a secret of no bytes or over 64 KB, and
+ * VAULT_NOT_FOUND if vaultctl can't be started. */
+typedef struct VaultSending VaultSending;
+bool vault_openvault_ready(void);
+VaultStatus vault_openvault_start(const char *name, VaultBytes secret,
+                                  VaultSending **out);
+/* Wait for it, on any thread, and free it. VAULT_REFUSED if OpenVault didn't
+ * take it; `why` is then what it said. */
+VaultStatus vault_openvault_finish(VaultSending *sending, VaultText **why);
 /* Keep other programs of this user from reading this program's memory, and
  * keep it out of crash dumps. Call it first. */
 VaultStatus vault_protect_process(void);

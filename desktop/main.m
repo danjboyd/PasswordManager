@@ -56,6 +56,9 @@ group(NSMenu *menu, NSString *title)
   add(m, @"Copy sign-in name", @selector(copyUsername:), @"b", NSControlKeyMask, _main);
   add(m, @"Copy one-time code", @selector(copyCode:), @"t", NSControlKeyMask, _main);
   add(m, @"Move to another vault…", @selector(moveEntry:), @"", 0, _main);
+  /* Only where there's an OpenVault to copy to. */
+  if ([_vault hasOpenVault])
+    add(m, @"Copy to OpenVault…", @selector(copyToOpenVault:), @"", 0, _main);
   add(m, @"Delete", @selector(deleteEntry:), @"", 0, _main);
   add(m, @"Undo", @selector(undo:), @"z", NSControlKeyMask, _main);
   [m addItem: [NSMenuItem separatorItem]];

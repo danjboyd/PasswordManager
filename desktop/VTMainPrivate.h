@@ -57,10 +57,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) TRBoxView *vaultServerRow;
 @property (nonatomic, strong) NSButton *noticeButton;
 @property (nonatomic, strong) TRDialog *makeVaultDialog, *myCode, *addSomeone, *renameDialog, *namePersonDialog;
-@property (nonatomic, strong) TRDialog *removeDialog, *moveDialog, *workAddress, *browserDialog, *serverName, *pairCode, *removeServerDialog, *pinDialog;
+@property (nonatomic, strong) TRDialog *removeDialog, *moveDialog, *openVaultDialog, *workAddress, *browserDialog, *serverName, *pairCode, *removeServerDialog, *pinDialog;
 @property (nonatomic, strong) NSTextField *pinPassField, *pinField, *pinAgainField;
 @property (nonatomic, strong) NSTextField *vaultNameField, *myCodeText, *theirCodeField, *theirNameField;
-@property (nonatomic, strong) NSTextField *renameField, *personNameField, *workAddressField, *serverNameField, *pairCodeText;
+@property (nonatomic, strong) NSTextField *renameField, *personNameField, *workAddressField, *openVaultField, *serverNameField, *pairCodeText;
 @property (nonatomic, strong) NSSegmentedControl *theirRole;
 - (IBAction) showList: (nullable id)sender;
 - (IBAction) cancelEdit: (nullable id)sender;
@@ -142,6 +142,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) buildPeople;
 - (void) buildSeen;
 - (void) moveEntryNow;
+- (void) openVaultNow;
 - (BOOL) backToSeen: (BOOL)changed;
 - (NSView *) person: (NSString *)name under: (NSString *)under;
 - (NSButton *) on: (NSView *)line button: (NSString *)which title: (NSString *)title

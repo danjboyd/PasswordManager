@@ -426,3 +426,7 @@ A second agent attacked the code for several servers and the PIN, and proved wha
 ## A leak on ARM, from blocks on the stack (Dec 24, 2026)
 
 GitHub's ARM machine found it: every request to the server kept its whole contents in memory. libobjc2's `objc_retain` copies a block that's still on the stack and returns the copy. Clang assumes it got the same pointer back. On x86 it happens to use the one returned; on ARM, with `-O2`, it releases the first one, and the copy is never freed. The server now copies such blocks itself (`VSStore`'s `transaction:`). The server's memory test runs on ARM for every change. The cause belongs in the runtime, and Arlen passes blocks of its own this way, so smaller leaks may remain on ARM until that's fixed.
+
+## Copy to OpenVault (Dec 24, 2026)
+
+`vault openvault NAME SECRET` and the Linux app's **Copy to OpenVault…** run `vaultctl put` and pass the secret through a pipe. Only the secret's name is an argument. "Set up" means that `vaultctl` is on the PATH and the five `OPENVAULT_…` settings it needs are in the environment; otherwise the menu has no such line. A desktop app only sees settings made for the whole session, not those in a shell's own file. OpenVault doesn't say whether a name is taken, so both warn that programs would get this secret from then on. Tried against a real `vaultd` in a virtual machine, with invented secrets.

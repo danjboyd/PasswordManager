@@ -2,6 +2,8 @@
 //! seconds, or as soon as something else is copied. When it leaves, its memory
 //! goes with it, and it still clears the clipboard if the app has crashed.
 
+pub mod openvault;
+
 use arboard::Clipboard;
 #[cfg(target_os = "macos")]
 use arboard::SetExtApple as _;

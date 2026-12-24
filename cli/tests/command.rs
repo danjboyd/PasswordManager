@@ -710,3 +710,54 @@ fn sending_a_password_to_another_computer() {
     let (ok, said) = v.try_it(&["send", "bank", "hello", "--yes"], &format!("{PASS}\n"));
     assert!(!ok && said.contains("isn't a code"), "{said}");
 }
+
+/// With a stand-in for `vaultctl`; `server/openvault.sh` tries the real one.
+#[cfg(unix)]
+#[test]
+fn a_password_copied_to_openvault() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let v = Vault::new();
+    let dir = v.0.path().join("bin");
+    std::fs::create_dir(&dir).unwrap();
+    let tool = dir.join("vaultctl");
+    let script = "#!/bin/sh\necho \"$@\" >\"$0.args\"\nread -r x\n[ \"$2\" != no ] || { echo 'vaultctl: vault error 2: denied' >&2; exit 1; }\nprintf %s \"$x\" >\"$0.got\"\n";
+    std::fs::write(&tool, script).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    v.unlocked(&["add", "Database", "--password"], "invented-secret\n");
+    let copy = |set: bool, name: &str| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_vault"));
+        c.args(["openvault", "database", name])
+            .env("VAULT_FILE", v.0.path().join("v.db"))
+            .env("PATH", format!("{}:/usr/bin:/bin", dir.display()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for k in ["ADDR", "NAME", "CA", "CERT", "KEY"] {
+            let k = format!("OPENVAULT_{k}");
+            if set {
+                c.env(k, "x")
+            } else {
+                c.env_remove(k)
+            };
+        }
+        let mut c = c.spawn().unwrap();
+        let _ = writeln!(c.stdin.take().unwrap(), "{PASS}");
+        let o = c.wait_with_output().unwrap();
+        let said = [o.stdout, o.stderr].concat();
+        (o.status.success(), String::from_utf8(said).unwrap())
+    };
+    let (ok, said) = copy(false, "web/db");
+    assert!(!ok && said.contains("isn't set up"), "{said}");
+    let (ok, said) = copy(true, "-H");
+    assert!(!ok && !dir.join("vaultctl.args").exists(), "{said}");
+    let (ok, said) = copy(true, "Web");
+    assert!(!ok && said.contains("small letters"), "{said}");
+    let (ok, said) = copy(true, "no");
+    assert!(!ok && said.contains("vault error 2: denied"), "{said}");
+    let (ok, said) = copy(true, "web/db");
+    assert!(ok && said.contains("as web/db"), "{said}");
+    // The secret went through the pipe, and only the name was an argument.
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+    assert_eq!(read("vaultctl.args"), "put web/db\n");
+    assert_eq!(read("vaultctl.got"), "invented-secret");
+}
