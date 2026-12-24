@@ -438,3 +438,15 @@ GitHub's ARM machine found it: every request to the server kept its whole conten
 - If the app was stopped in the middle of a write, the extension can't put that right, and asks the person to open Vault once.
 - **5,000 entries open in 0.16 seconds and take about 55 MB,** measured on Linux. Apple doesn't publish an extension's limit; developers report about 120 MB. Still to measure on an iPhone.
 - **A login is offered on a page with the same host or the same registered domain,** by the public suffix list (the crate `psl`, exempted in `cargo vet` like the others). So `bank.com` is offered on `www.bank.com`, never on `bank.com.evil.net`, and one `github.io` site's login never on another's. An unknown ending needs the same host. Everything else is under search, where the person chooses.
+
+## The Windows app so far
+
+Tried on GitHub's Windows machines on December 24, 2026. The command, VaultKit
+and the app build and run there, and a locked Windows session locks the vault.
+
+- **The theme is GNUstep's plain one.** Cromatica draws its window frames
+  through X11, so it needs its own Windows part before the app looks like the
+  one on Linux.
+- **The menu is in the window, and the left Ctrl is Ctrl.** GNUstep's defaults
+  on Windows are a menu beside the window and a Mac's Command key.
+- **Windows Hello isn't done.** The passphrase opens the vault.

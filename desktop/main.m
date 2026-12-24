@@ -232,6 +232,12 @@ main(int argc, const char **argv)
 
       /* Unless someone chose another theme for all their apps. */
       [[NSUserDefaults standardUserDefaults] registerDefaults: @{
+#ifdef _WIN32
+        /* A menu bar in the window. GNUstep's own is a panel beside it. */
+        @"NSMenuInterfaceStyle": @"NSWindows95InterfaceStyle",
+        /* GNUstep takes the left Ctrl for a Mac's Command there. */
+        @"GSFirstControlKey": @"Control_L",
+#endif
         @"GSTheme": @"Cromatica", @"GSScaleFactor": [NSString stringWithFormat: @"%g", desktopScale()]
       }];
       [NSApplication sharedApplication];
