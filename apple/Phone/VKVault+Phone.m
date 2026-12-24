@@ -1,0 +1,238 @@
+#import "VKVault+Phone.h"
+
+typedef void (^Told)(NSString *);
+
+static VKDone
+telling(Told done)
+{
+  return ^(NSError *e) { done(e == nil ? @"" : [e localizedDescription] ?: @"That didn’t work."); };
+}
+
+@implementation VKVault (Phone)
+
++ (instancetype) phoneVault: (NSString *)path name: (NSString *)name copier: (BOOL (^)(NSString *))copier
+{
+  VKVault *v = [[self alloc] initWithPath: path vaultTool: @""];
+
+  [v setDeviceName: name];
+  [v setCopier: copier];
+  return v;
+}
+
+/* YES, or say why not. */
+- (BOOL) phOK: (BOOL)ok error: (NSError *)e
+{
+  if (!ok)
+    [self say: [e localizedDescription] ?: @"That didn’t work."];
+  return ok;
+}
+
+- (void) phCreate: (NSString *)p done: (Told)done { [self createWithPassphrase: p done: telling(done)]; }
+- (void) phUnlock: (NSString *)p done: (Told)done { [self unlockWithPassphrase: p done: telling(done)]; }
+
+- (void) phRestore: (NSString *)path code: (NSString *)code passphrase: (NSString *)p done: (Told)done
+{
+  [self restoreCopy: path recoveryCode: code passphrase: p done: telling(done)];
+}
+
+- (void) phPair: (NSString *)address passphrase: (NSString *)p show: (Told)show done: (Told)done
+{
+  [self pairWithServer: address passphrase: p showCode: show done: telling(done)];
+}
+
+- (void) phMeet: (NSString *)address done: (void (^)(NSString *, NSString *))done
+{
+  [self meetServer: address done: ^(NSString *print, NSError *e) {
+    done(print, [e localizedDescription] ?: @"");
+  }];
+}
+
+- (void) phRecover: (NSString *)address print: (NSString *)print code: (NSString *)code
+        passphrase: (NSString *)p page: (Told)page done: (Told)done
+{
+  [self recoverFromServer: address fingerprint: print recoveryCode: code passphrase: p open: page
+                     done: telling(done)];
+}
+
+- (VKRow *) phRow: (NSString *)key { return [self rowForKey: key]; }
+- (VKEntry *) phEntry: (NSString *)key { return [self entryForKey: key]; }
+- (NSString *) phUnder: (VKRow *)row { return [self subtitleOf: row]; }
+
+- (NSString *) phAdvice: (NSString *)password typed: (BOOL)typed except: (NSString *)key
+{
+  NSMutableArray *a = [NSMutableArray array];
+  NSArray *also;
+
+  if ([password length] == 0)
+    return @"";
+  if (typed)
+    [a addObject: [[VKVault strengthText: password] stringByAppendingString: @"."]];
+  also = [self titlesUsingPassword: password except: key];
+  if ([also count] > 0)
+    [a addObject: [NSString stringWithFormat: @"Also used for %@.", [also componentsJoinedByString: @", "]]];
+  return [a componentsJoinedByString: @" "];
+}
+
+- (BOOL) phCopy: (VKField)field of: (NSString *)key
+{
+  NSError *e = nil;
+
+  return [self phOK: [self copyField: field ofKey: key error: &e] error: e];
+}
+
+- (BOOL) phCopyText: (NSString *)text name: (NSString *)name
+{
+  NSError *e = nil;
+
+  return [self phOK: [self copyText: text named: name error: &e] error: e];
+}
+
+- (BOOL) phSet: (NSString *)text field: (VKField)field of: (NSString *)key
+{
+  NSError *e = nil;
+
+  return [self phOK: [self setText: text forField: field ofKey: key error: &e] error: e];
+}
+
+- (BOOL) phDelete: (NSString *)key
+{
+  NSError *e = nil;
+
+  return [self phOK: [self deleteKey: key error: &e] error: e];
+}
+
+- (BOOL) phPutBack: (NSString *)key
+{
+  NSError *e = nil;
+
+  return [self phOK: [self restoreKey: key error: &e] error: e];
+}
+
+- (BOOL) phPurge: (NSString *)key
+{
+  NSError *e = nil;
+
+  return [self phOK: [self purgeKey: key error: &e] error: e];
+}
+
+- (NSString *) phUndo
+{
+  NSError *e = nil;
+  NSString *key = [self undo: &e];
+
+  (void)[self phOK: key != nil error: e];
+  return key;
+}
+
+- (void) phDraftKind: (VKKind)kind
+{
+  (void)[self startDraft];
+  [self setDraftKind: kind];
+}
+
+- (NSString *) phSaveDraft
+{
+  NSError *e = nil;
+  NSString *key = [self saveDraft: &e];
+
+  (void)[self phOK: key != nil error: e];
+  return key;
+}
+
+- (NSString *) phNewPassword { return [self generatePassword]; }
+- (void) phSay: (NSString *)words { [self say: words]; }
+
+- (void) phHealth: (void (^)(NSArray *))done
+{
+  [self checkHealth: ^(NSArray *all, NSError *e) {
+    if ([self phOK: all != nil error: e])
+      done(all);
+  }];
+}
+
+- (void) phLockAfter: (NSTimeInterval)seconds
+{
+  NSError *e = nil;
+
+  (void)[self phOK: [self rememberLockAfter: seconds error: &e] error: e];
+}
+
+- (BOOL) phSaveCopy: (NSString *)path
+{
+  NSError *e = nil;
+
+  return [self phOK: [self writeCopyTo: path error: &e] error: e];
+}
+
++ (BOOL) phNeedsPassword: (NSString *)path { return [self fileNeedsPassword: path]; }
+
+- (void) phBringIn: (NSString *)path password: (NSString *)password done: (Told)done
+{
+  [self importFile: path password: password done: ^(VKReport *r, NSError *e) {
+    if (r == nil)
+      {
+        done([e localizedDescription] ?: @"That didn’t work.");
+        return;
+      }
+    done([[@[[NSString stringWithFormat: @"%ld added, %ld already here.", (long)r.added, (long)r.already]]
+      arrayByAddingObjectsFromArray: r.lines] componentsJoinedByString: @"\n"]);
+  }];
+}
+
+- (void) phChangePassphrase: (NSString *)old to: (NSString *)p done: (Told)done
+{
+  [self changePassphrase: old to: p done: telling(done)];
+}
+
+@end
+
+@implementation VKEntry (Phone)
+- (BOOL) phHas: (VKField)field { return [self hasField: field]; }
+- (NSString *) phText: (VKField)field { return [self textForField: field]; }
+- (NSArray *) phChoices: (VKField)field { return [self choicesForField: field]; }
+- (NSString *) phEarlier: (NSInteger)index { return [self earlierPassword: index]; }
+- (NSString *) phCode
+{
+  NSInteger left = 0;
+  NSString *c = [self codeNow: &left];
+
+  if (c == nil)
+    return @"Vault doesn’t know this kind of code";
+  return [NSString stringWithFormat: @"%@ %@   %ld s", [c substringToIndex: [c length] / 2],
+    [c substringFromIndex: [c length] / 2], (long)left];
+}
+@end
+
+@implementation VKDraft (Phone)
+- (NSString *) phText: (VKField)field { return [self textForField: field]; }
+- (void) phSet: (NSString *)text field: (VKField)field { [self setText: text forField: field]; }
+@end
+
+@implementation VKServer (Phone)
+
+- (void) phNewCode: (void (^)(NSString *, NSString *))done
+{
+  [self addRecoveryCode: ^(NSString *code, NSError *e) {
+    done(code, code != nil ? @"" : [e localizedDescription] ?: @"That didn’t work.");
+  }];
+}
+
+- (void) phJoin: (NSString *)i done: (Told)done { [self joinWithInvitation: i done: telling(done)]; }
+
+- (void) phFind: (NSString *)code done: (void (^)(VKAsking *, NSString *))done
+{
+  [self findComputerWithCode: code done: ^(VKAsking *who, NSError *e) {
+    done(who, who != nil ? @"" : [e localizedDescription] ?: @"That didn’t work.");
+  }];
+}
+
+- (void) phLetIn: (VKAsking *)who done: (Told)done { [self letIn: who done: telling(done)]; }
+- (void) phRemove: (NSString *)device done: (Told)done { [self removeDevice: device done: telling(done)]; }
+
+@end
+
+NSInteger
+PHStrength(NSString *password)
+{
+  return [VKVault strengthOf: password];
+}

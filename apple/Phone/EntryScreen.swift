@@ -1,0 +1,465 @@
+import SwiftUI
+
+struct EntryScreen: View {
+    let key: String, from: String
+    let leave: () -> Void
+    @EnvironmentObject private var model: Model
+    @State private var editing: VKField?
+    @State private var text = ""
+    @State private var fresh: String?          // the new password offered for the old one
+    @State private var offered = ""
+    @State private var shown: Set<Int> = []
+    @State private var earlier = false
+    @State private var asksPurge = false
+    @FocusState private var typing: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    private var vault: VKVault { model.vault }
+
+    var body: some View {
+        ScrollView {
+            if let e = vault.entry(key) {
+                VStack(alignment: .leading, spacing: 14) {
+                    card(e)
+                    foot(e)
+                }
+                .padding(12)
+            }
+        }
+        .background(Look.canvas)
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Header(title: from, back: { keep(); dismiss() }) { EmptyView() }
+        }
+        .accessibilityAction(.escape) { keep(); dismiss() }
+        .onDisappear { keep() }
+        .onChange(of: typing) { _, now in if !now { keep() } }
+        .onChange(of: text) { vault.userIsHere() }
+        .confirmationDialog("Delete it forever?", isPresented: $asksPurge, titleVisibility: .visible) {
+            Button("Delete forever", role: .destructive) { if vault.purge(key) { leave() } }
+        } message: {
+            Text("It can’t be brought back, except from a saved copy made before.")
+        }
+    }
+
+    // MARK: The card
+
+    private func card(_ e: VKEntry) -> some View {
+        let main = VKMainFieldsOfKind(e.kind).map(\.intValue)
+        let all = VKFieldsOfKind(e.kind).compactMap { VKField(rawValue: $0.intValue) }
+        let missing = all.filter { !e.has($0) && !main.contains($0.rawValue) && $0 != editing }
+
+        return VStack(alignment: .leading, spacing: 0) {
+            Button { edit(.title, e) } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(e.title).font(Look.text(22, .medium, .title3)).multilineTextAlignment(.leading)
+                    Text(e.has(.category) ? "\(VKKindName(e.kind)) · \(e.text(.category))" : VKKindName(e.kind))
+                        .font(Look.text(13, .regular, .footnote)).opacity(0.86)
+                }
+                .foregroundStyle(e.kind.family.ink)
+                .padding(.leading, 16).padding(.trailing, 44).padding(.vertical, 8)
+                .frame(minHeight: 56)
+                .background { TitlePlane().fill(e.kind.family.satin) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Changes the name")
+            .accessibilityIdentifier("title")
+
+            VStack(alignment: .leading, spacing: 16) {
+                if editing == .title { input(.title) }
+                ForEach(all, id: \.rawValue) { f in
+                    if f == editing {
+                        input(f)
+                    } else if e.choices(f).count > 1 {
+                        choices(f, e)
+                    } else if e.has(f) || main.contains(f.rawValue) {
+                        if f != .category { line(f, e) }
+                    }
+                    if f == .password, fresh != nil { replacement }
+                }
+                if !missing.isEmpty, editing == nil, fresh == nil, !vault.showsDeleted {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { more(missing, e) }
+                        VStack(alignment: .leading) { more(missing, e) }
+                    }
+                }
+            }
+            .padding(14)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Look.row)
+        .overlay { Rectangle().stroke(Look.rule, lineWidth: 1) }
+    }
+
+    private func more(_ fields: [VKField], _ e: VKEntry) -> some View {
+        ForEach(fields, id: \.rawValue) { f in
+            Button("+ \(VKFieldLabel(f))") { edit(f, e) }.buttonStyle(CroButton())
+        }
+    }
+
+    private func label(_ words: String) -> some View {
+        Text(words).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.quiet)
+    }
+
+    private func line(_ f: VKField, _ e: VKEntry) -> some View {
+        let has = e.has(f), hides = VKFieldIsHidden(f), open = shown.contains(f.rawValue)
+        let old = f == .password && fresh != nil
+
+        return VStack(alignment: .leading, spacing: 5) {
+            label(old ? "Old password" : VKFieldLabel(f))
+            HStack(spacing: 8) {
+                Button { edit(f, e) } label: {
+                    if f == .oneTimeCode, has {
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            Text(vault.entry(key)?.codeText() ?? "").monospacedDigit()
+                        }
+                        .croField(focused: false)
+                    } else {
+                        Text(!has ? " " : hides && !open ? "••••••••••" : e.text(f))
+                            .multilineTextAlignment(.leading)
+                            .croField(focused: false)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(VKFieldLabel(f))
+                .accessibilityValue(!has ? "Empty" : hides && !open ? "Hidden" : e.text(f))
+                .accessibilityHint("Changes it")
+                .accessibilityIdentifier("field-\(f.rawValue)")
+                .disabled(vault.showsDeleted || old)
+                if has { buttons(f, e, hides: hides, open: open, old: old) }
+            }
+            if f == .password, has, fresh == nil { about(e) }
+        }
+    }
+
+    @ViewBuilder
+    private func buttons(_ f: VKField, _ e: VKEntry, hides: Bool, open: Bool, old: Bool) -> some View {
+        let name = VKFieldLabel(f).lowercased()
+        let copy = Junction.Part(symbol: "doc.on.doc", says: "Copy \(name)",
+                                 family: hides && !old ? .petrol : .ivory) { _ = vault.copy(field: f, of: key) }
+        if f == .site {
+            if let url = site(e.text(f)) {
+                Junction(parts: [.init(symbol: "arrow.up.right.square", says: "Open in the browser", family: .ivory) { openURL(url) }])
+            }
+        } else if hides, f != .oneTimeCode {
+            Junction(parts: [.init(symbol: open ? "eye.slash" : "eye", says: open ? "Hide \(name)" : "Show \(name)",
+                                   family: .ivory) {
+                if open { shown.remove(f.rawValue) } else { shown.insert(f.rawValue) }
+            }, copy])
+        } else {
+            Junction(parts: [copy])
+        }
+    }
+
+    private func site(_ s: String) -> URL? {
+        guard let u = URL(string: s.contains("://") ? s : "https://" + s), let host = u.host(), !host.isEmpty,
+              ["http", "https"].contains(u.scheme?.lowercased() ?? "") else { return nil }
+        return u
+    }
+
+    /// When it was changed, and behind that the earlier ones.
+    @ViewBuilder private func about(_ e: VKEntry) -> some View {
+        if e.earlier.isEmpty {
+            label(e.changedText)
+        } else {
+            Button { earlier.toggle() } label: {
+                HStack(spacing: 6) {
+                    label(e.changedText)
+                    Image(systemName: earlier ? "chevron.up" : "chevron.down").font(.footnote).foregroundStyle(Look.quiet)
+                }
+                .frame(minHeight: 32).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityHint("Shows earlier passwords")
+            if earlier {
+                ForEach(e.earlier, id: \.index) { old in
+                    let id = -1 - old.index, open = shown.contains(id)
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading) {
+                            Text(open ? e.earlier(old.index) : "••••••••••").font(Look.text(17))
+                            label(old.when)
+                        }
+                        Spacer()
+                        Junction(parts: [.init(symbol: open ? "eye.slash" : "eye", says: open ? "Hide" : "Show", family: .ivory) {
+                            if open { shown.remove(id) } else { shown.insert(id) }
+                        }])
+                        Button("Restore") {
+                            _ = vault.set(text: e.earlier(old.index), field: .password, of: key)
+                            earlier = false
+                        }
+                        .buttonStyle(CroButton())
+                    }
+                }
+            }
+        }
+    }
+
+    private func choices(_ f: VKField, _ e: VKEntry) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(VKFieldLabel(f)) was changed in two places. Which one works?").font(Look.text(15, .medium, .subheadline))
+            ForEach(e.choices(f), id: \.self) { c in
+                HStack {
+                    Text(c).font(Look.text(17))
+                    Spacer()
+                    Button("Keep") { _ = vault.set(text: c, field: f, of: key) }.buttonStyle(CroButton())
+                }
+            }
+        }
+        .padding(12).background(Color(0xFBEBCB, 0x4A3A14))
+    }
+
+    // MARK: Changing
+
+    private func edit(_ f: VKField, _ e: VKEntry) {
+        guard !vault.showsDeleted else { return }
+        keep()
+        if f == .password, e.has(f) {
+            offered = vault.newPassword()
+            fresh = offered
+        } else {
+            text = e.text(f)
+            editing = f
+            typing = true
+        }
+    }
+
+    /// Leaving a field keeps what's in it.
+    private func keep() {
+        guard let f = editing else { return }
+        let now = text
+        editing = nil
+        text = ""
+        if vault.isUnlocked, let e = vault.entry(key), e.text(f) != now { _ = vault.set(text: now, field: f, of: key) }
+    }
+
+    private func input(_ f: VKField) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            label(f == .title ? "Name" : VKFieldLabel(f))
+            HStack(spacing: 8) {
+                TextField(VKFieldLabel(f), text: $text, prompt: Text(""), axis: f == .notes || f == .text ? .vertical : .horizontal)
+                    .focused($typing).autocorrectionDisabled()
+                    .textInputAutocapitalization(f == .title || f == .category || f == .notes || f == .text ? .sentences : .never)
+                    .submitLabel(.done)
+                    .onSubmit { keep() }
+                    .croField(focused: true)
+                    .accessibilityIdentifier("input")
+                if f == .notes || f == .text { Button("Keep") { keep() }.buttonStyle(CroButton(family: .petrol)) }
+            }
+        }
+    }
+
+    private var replacement: some View {
+        let new = Binding(get: { fresh ?? "" }, set: { fresh = $0 })
+        let advice = vault.advice(on: fresh ?? "", typed: fresh != offered, except: key)
+
+        return VStack(alignment: .leading, spacing: 5) {
+            label("New password")
+            HStack(spacing: 8) {
+                TextField("New password", text: new).secretTyping().croField(focused: true)
+                    .accessibilityIdentifier("new-password")
+                Junction(parts: [.init(symbol: "doc.on.doc", says: "Copy new password", family: .ivory) {
+                    _ = vault.copy(text: fresh ?? "", name: "New password")
+                }])
+            }
+            if fresh != offered { Strength(password: fresh ?? "") }
+            label(advice.isEmpty ? "Change it on the site first." : advice)
+            ViewThatFits(in: .horizontal) {
+                HStack { cancel; Spacer(); replace }
+                VStack(alignment: .leading) { replace; cancel }
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private var cancel: some View { Button("Cancel") { fresh = nil }.buttonStyle(CroButton()) }
+    private var replace: some View {
+        Button("Replace password") {
+            if vault.set(text: fresh ?? "", field: .password, of: key) { fresh = nil }
+        }
+        .buttonStyle(CroButton(family: .cinnabar))
+    }
+
+    @ViewBuilder private func foot(_ e: VKEntry) -> some View {
+        HStack {
+            Text(place).font(Look.text(14, .regular, .footnote)).foregroundStyle(Look.quiet)
+            Spacer()
+            if vault.showsDeleted {
+                Button("Delete forever…") { asksPurge = true }.buttonStyle(CroButton(family: .saffron))
+                Button("Put back") { if vault.putBack(key) { leave() } }.buttonStyle(CroButton())
+            } else if fresh == nil {
+                Button("Delete") { editing = nil; if vault.remove(key) { leave() } }
+                    .buttonStyle(CroButton(family: .saffron))
+            }
+        }
+    }
+
+    private var place: String {
+        guard let r = vault.row(key), let v = vault.vaults.first(where: { $0.key == r.vaultKey }),
+              let s = vault.servers.first(where: { $0.key == v.serverKey }), s.address != nil else { return "On this iPhone only" }
+        return s.hasName ? "On your \(s.title) server" : "On \(s.title)"
+    }
+}
+
+/// How hard a password is to guess, as a bar. The words say it too.
+struct Strength: View {
+    let password: String
+
+    var body: some View {
+        let n = PHStrength(password)
+        GeometryReader { g in
+            Rectangle().fill((n < 2 ? Family.cinnabar : n < 3 ? .saffron : .olive).satin)
+                .frame(width: g.size.width * CGFloat(max(n, 0) + 1) / 5)
+        }
+        .frame(height: 7).background(Look.band).accessibilityHidden(true)
+    }
+}
+
+/// Adding. What's typed is kept when the sheet goes, if the person says so.
+struct NewSheet: View {
+    let done: (String?) -> Void
+    @EnvironmentObject private var model: Model
+    @State private var kind = VKKind.login
+    @State private var texts: [Int: String] = [:]
+    @State private var asked: Set<Int> = []
+    @State private var asks = false
+    @FocusState private var focus: Int?
+
+    private var vault: VKVault { model.vault }
+    private var touched: Bool { vault.draft?.isTouched ?? false }
+
+    var body: some View {
+        let all = [VKField.title] + VKFieldsOfKind(kind).compactMap { VKField(rawValue: $0.intValue) }
+        let main = VKMainFieldsOfKind(kind).map(\.intValue)
+        let missing = all.filter { $0 != .title && !main.contains($0.rawValue) && !asked.contains($0.rawValue)
+            && (texts[$0.rawValue] ?? "").isEmpty }
+
+        VStack(spacing: 0) {
+            HStack {
+                Button("Cancel") { leave() }.buttonStyle(CroButton())
+                Spacer()
+                Button("Save") { save() }.buttonStyle(CroButton(family: .cinnabar))
+            }
+            .padding(12).background(Family.ivory.satin)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Picker("Kind", selection: $kind) {
+                        ForEach([VKKind.login, .wiFi, .card, .note], id: \.rawValue) { Text(VKKindName($0)).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    ForEach(all.filter { f in !missing.contains(f) }, id: \.rawValue) { field($0) }
+                    if !missing.isEmpty {
+                        ViewThatFits(in: .horizontal) {
+                            HStack { more(missing) }
+                            VStack(alignment: .leading) { more(missing) }
+                        }
+                    }
+                    if !vault.message.isEmpty, !model.hasUndo {
+                        Text(vault.message).font(Look.text(15)).foregroundStyle(Look.ink)
+                    }
+                }
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(Look.row)
+        .onAppear { load() }
+        .onChange(of: kind) { _, k in vault.makeDraft(k); load() }
+        .background(SheetGuard(stops: touched) { asks = true })
+        .confirmationDialog("Keep what you typed?", isPresented: $asks, titleVisibility: .visible) {
+            Button("Keep it for later") { done(nil) }
+            Button("Discard", role: .destructive) { vault.discardDraft(); done(nil) }
+        } message: {
+            Text("It’s kept, encrypted, and comes back when you tap New.")
+        }
+    }
+
+    private func more(_ fields: [VKField]) -> some View {
+        ForEach(fields, id: \.rawValue) { f in
+            Button("+ \(VKFieldLabel(f))") { asked.insert(f.rawValue); focus = f.rawValue }.buttonStyle(CroButton())
+        }
+    }
+
+    private func field(_ f: VKField) -> some View {
+        let words = f == .title ? "Name" : VKFieldLabel(f)
+        let long = f == .notes || f == .text
+        let text = Binding(get: { texts[f.rawValue] ?? "" }, set: { now in
+            texts[f.rawValue] = now
+            vault.draft?.set(text: now, field: f)
+            vault.userIsHere()
+        })
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(words).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.quiet)
+            TextField(words, text: text, prompt: Text(""), axis: long ? .vertical : .horizontal)
+                .focused($focus, equals: f.rawValue).autocorrectionDisabled()
+                .textInputAutocapitalization(f == .title || f == .category || long ? .sentences : .never)
+                .keyboardType(f == .cardNumber || f == .cardCode ? .numbersAndPunctuation : f == .site ? .URL : .default)
+                .croField(focused: focus == f.rawValue)
+                .accessibilityIdentifier("new-\(f.rawValue)")
+            if f == .password {
+                let made = vault.draft?.hasMadePassword ?? true
+                let advice = vault.advice(on: texts[f.rawValue] ?? "", typed: !made, except: nil)
+                if !made { Strength(password: texts[f.rawValue] ?? "") }
+                if !advice.isEmpty {
+                    Text(advice).font(Look.text(14, .regular, .footnote)).foregroundStyle(Look.quiet)
+                }
+            }
+        }
+    }
+
+    private func load() {
+        let d = vault.startDraft()
+        kind = d.kind
+        texts = [:]
+        for f in [VKField.title] + VKFieldsOfKind(d.kind).compactMap({ VKField(rawValue: $0.intValue) }) {
+            texts[f.rawValue] = d.text(f)
+        }
+    }
+
+    private func save() {
+        focus = nil
+        if let key = vault.keepDraft() { done(key) }
+    }
+
+    private func leave() {
+        if touched { asks = true } else { vault.discardDraft(); done(nil) }
+    }
+}
+
+/// Swiping the sheet away with something typed asks first. SwiftUI can stop the
+/// swipe but doesn't say that it was tried, and UIKit does.
+private struct SheetGuard: UIViewControllerRepresentable {
+    let stops: Bool, tried: () -> Void
+
+    func makeCoordinator() -> Watcher { Watcher() }
+    func makeUIViewController(context: Context) -> Finder { Finder(context.coordinator) }
+    func updateUIViewController(_ c: Finder, context: Context) {
+        context.coordinator.stops = stops
+        context.coordinator.tried = tried
+    }
+
+    final class Finder: UIViewController {
+        private let watcher: Watcher
+        init(_ w: Watcher) { watcher = w; super.init(nibName: nil, bundle: nil) }
+        required init?(coder: NSCoder) { nil }
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            var top: UIViewController = self
+            while let p = top.parent { top = p }
+            guard let sheet = top.presentationController, sheet.delegate !== watcher else { return }
+            watcher.next = sheet.delegate
+            sheet.delegate = watcher
+        }
+    }
+
+    final class Watcher: NSObject, UIAdaptivePresentationControllerDelegate {
+        var stops = false
+        var tried: () -> Void = {}
+        weak var next: UIAdaptivePresentationControllerDelegate?
+
+        func presentationControllerShouldDismiss(_ c: UIPresentationController) -> Bool { !stops }
+        func presentationControllerDidAttemptToDismiss(_ c: UIPresentationController) { tried() }
+        // SwiftUI listens for the rest, to know that its sheet went.
+        override func responds(to s: Selector!) -> Bool { super.responds(to: s) || next?.responds(to: s) == true }
+        override func forwardingTarget(for s: Selector!) -> Any? { next?.responds(to: s) == true ? next : nil }
+    }
+}

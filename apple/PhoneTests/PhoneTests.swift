@@ -1,0 +1,193 @@
+// Drives the app as a person would, and keeps pictures of it. What the system
+// does on every phone has to go on working under our own bars.
+import XCTest
+
+final class PhoneTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    private func start(_ name: String, extra: [String] = []) {
+        app = XCUIApplication()
+        app.launchEnvironment["VAULT_FILE"] = NSTemporaryDirectory() + "vault-\(name)/Vault.db"
+        app.launchEnvironment["VAULT_FRESH"] = "1"
+        app.launchArguments = extra
+        app.launch()
+    }
+
+    private func picture(_ name: String) {
+        Thread.sleep(forTimeInterval: 0.6)
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func type(_ text: String, into e: XCUIElement) {
+        XCTAssertTrue(e.waitForExistence(timeout: 5), "\(e)")
+        e.tap()
+        e.typeText(text)
+    }
+
+    private func makeVault() {
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
+        app.buttons["Start"].tap()
+        type("invented passphrase", into: app.secureTextFields["secret-1"])
+        type("invented passphrase", into: app.secureTextFields["secret-2"])
+        app.swipeDown()
+        app.buttons["Make the vault"].tap()
+        XCTAssertTrue(app.buttons["New"].waitForExistence(timeout: 30))
+    }
+
+    private func addLogin(_ name: String, _ user: String) {
+        app.buttons["New"].tap()
+        type(name, into: app.textFields["new-1"])
+        type(user, into: app.textFields["new-4"])
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["title"].waitForExistence(timeout: 5))
+        app.buttons["back"].tap()
+        XCTAssertTrue(app.buttons["row-\(name)"].waitForExistence(timeout: 5))
+    }
+
+    private var tabs: (vault: XCUIElement, health: XCUIElement, settings: XCUIElement) {
+        (app.buttons["tab-Vault"], app.buttons["tab-Health"], app.buttons["tab-Settings"])
+    }
+
+    func testTour() {
+        start("tour")
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
+        picture("1-welcome")
+        makeVault()
+        picture("2-empty")
+        app.buttons["New"].tap()
+        XCTAssertTrue(app.textFields["new-1"].waitForExistence(timeout: 5))
+        picture("3-new")
+        type("Electric company", into: app.textFields["new-1"])
+        type("anna@example.com", into: app.textFields["new-4"])
+        type("power.example.com", into: app.textFields["new-5"])
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["title"].waitForExistence(timeout: 5))
+        picture("4-entry")
+        app.buttons["Show password"].tap()
+        picture("5-shown")
+        app.buttons["Copy password"].tap()
+        XCTAssertTrue(app.staticTexts["message"].label.contains("30 seconds"))
+        app.buttons["Hide password"].tap()
+
+        // Changing a value in its place, and taking that back.
+        app.buttons["field-4"].tap()
+        let input = app.textFields["input"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        input.typeText("x\n")
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["field-4"].value as? String, "anna@example.comx")
+        app.buttons["Undo"].tap()
+        XCTAssertEqual(app.buttons["field-4"].value as? String, "anna@example.com")
+        app.buttons["field-20"].tap()
+        XCTAssertTrue(app.buttons["Replace password"].waitForExistence(timeout: 5))
+        picture("6-replace")
+        app.buttons["Cancel"].tap()
+
+        app.buttons["back"].tap()
+        for (n, u) in [("Courier", "anna@example.com"), ("Library", "20441877"), ("Mail", "anna@example.com")] { addLogin(n, u) }
+        picture("7-list")
+        tabs.health.tap()
+        picture("8-health")
+        tabs.settings.tap()
+        picture("9-settings")
+        XCUIDevice.shared.appearance = .dark
+        tabs.vault.tap()
+        picture("10-dark-list")
+        app.buttons["row-Mail"].tap()
+        picture("11-dark-entry")
+        XCUIDevice.shared.appearance = .light
+    }
+
+    func testWhatPhonesDo() {
+        start("behaves")
+        makeVault()
+        for n in ["Aa", "Bb", "Cc"] { addLogin(n, "anna") }
+        let row = app.buttons["row-Bb"], title = app.buttons["title"]
+
+        // Swiping back, and changing one's mind halfway.
+        row.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)),
+                   withVelocity: 60, thenHoldForDuration: 0.4)
+        XCTAssertTrue(title.waitForExistence(timeout: 3) && title.isHittable, "a short swipe stays")
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "swiping back goes back")
+
+        // Each tab keeps its place, and tapping the open one returns to its start.
+        row.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        tabs.settings.tap()
+        XCTAssertTrue(app.buttons["Lock now"].waitForExistence(timeout: 5))
+        tabs.vault.tap()
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "the tab kept its place")
+        tabs.vault.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "tapping it again returns to the list")
+
+        // Actions behind a row, and under a long touch.
+        row.swipeLeft()
+        XCTAssertTrue(app.buttons["Copy"].waitForExistence(timeout: 5))
+        picture("20-swipe-actions")
+        app.buttons["Copy"].tap()
+        XCTAssertTrue(app.staticTexts["message"].waitForExistence(timeout: 5))
+        row.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Copy sign-in name"].waitForExistence(timeout: 5))
+        picture("21-long-touch")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+
+        // Pulling down brings the search field.
+        XCTAssertFalse(app.textFields["search"].exists)
+        row.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        type("cc", into: app.textFields["search"])
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "the search narrows the list")
+        picture("22-search")
+        app.buttons["Clear"].tap()
+
+        // Swiping the sheet away asks about what was typed, and it comes back.
+        app.buttons["New"].tap()
+        type("Gym", into: app.textFields["new-1"])
+        app.buttons["Cancel"].coordinate(withNormalizedOffset: CGVector(dx: 2.5, dy: 0.2))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        XCTAssertTrue(app.buttons["Keep it for later"].waitForExistence(timeout: 5), "swiping away asks first")
+        picture("23-keep-draft")
+        app.buttons["Keep it for later"].tap()
+        XCTAssertTrue(app.buttons["New"].waitForExistence(timeout: 5))
+        app.buttons["New"].tap()
+        XCTAssertTrue(app.textFields["new-1"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["new-1"].value as? String, "Gym")
+        app.buttons["Cancel"].tap()
+        app.buttons["Discard"].tap()
+
+        // Locking leaves nothing on the screen.
+        tabs.settings.tap()
+        app.buttons["Lock now"].tap()
+        XCTAssertTrue(app.buttons["Unlock"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["row-Bb"].exists)
+        picture("24-locked")
+        type("wrong\n", into: app.secureTextFields["secret-0"])
+        XCTAssertTrue(app.staticTexts["problem"].waitForExistence(timeout: 20))
+        type("invented passphrase\n", into: app.secureTextFields["secret-0"])
+        XCTAssertTrue(app.buttons["New"].waitForExistence(timeout: 20))
+    }
+
+    func testLargestLetters() {
+        start("large", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
+        picture("30-large-welcome")
+        makeVault()
+        addLogin("Electric company", "anna@example.com")
+        picture("31-large-list")
+        app.buttons["row-Electric company"].tap()
+        picture("32-large-entry")
+        tabs.settings.tap()
+        picture("33-large-settings")
+    }
+}

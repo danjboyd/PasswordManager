@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>UIAppFonts</key><array><string>CromaticaSans-Regular.ttf</string><string>CromaticaSans-Medium.ttf</string><string>CromaticaSans-Bold.ttf</string><string>CromaticaSans-Italic.ttf</string><string>CromaticaSans-MediumItalic.ttf</string><string>CromaticaSans-BoldItalic.ttf</string></array>
+  <key>ITSAppUsesNonExemptEncryption</key><true/>
+</dict>
+</plist>

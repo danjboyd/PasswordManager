@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15, ubuntu-24.04-arm]
+        os: [windows-2025, macos-26, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q keepassxc
       - run: cargo test --workspace --locked --no-fail-fast
   vaultkit-mac:
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       MACOSX_DEPLOYMENT_TARGET: '15.0'
     steps:
@@ -43,7 +43,7 @@ jobs:
             target/debug/libvault_ffi.a -framework AppKit -framework Security -liconv -o vaultkit-test
       - run: ./vaultkit-test "$PWD/target/debug/vault"
   iphone:
-    runs-on: macos-15
+    runs-on: macos-26
     strategy:
       fail-fast: false
       matrix:

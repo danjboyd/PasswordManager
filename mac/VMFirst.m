@@ -292,9 +292,8 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
       [self say: @"The two don’t match. Type it again." at: _again];
       return;
     }
-  switch (_way)
+  if (_way == VMStart)
     {
-    case VMStart:
       [self busy: YES saying: @"Making your vault…"];
       [_vault createWithPassphrase: p done: ^(NSError *error) {
         if (error != nil)
@@ -302,19 +301,19 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
         else
           [self offerWaysBack];
       }];
-      break;
-    case VMCopy:
+    }
+  else if (_way == VMCopy)
+    {
       [self busy: YES saying: @"Restoring your passwords…"];
       [_vault restoreCopy: _copy recoveryCode: [_code stringValue] passphrase: p done: done];
-      break;
-    case VMJoin:
+    }
+  else
+    {
       [self busy: YES saying: @"Reaching the server…"];
-      [self joinWith: p];
-      break;
-    case VMRecover:
-      [self busy: YES saying: @"Reaching the server…"];
-      [self recoverWith: p];
-      break;
+      if (_way == VMJoin)
+        [self joinWith: p];
+      else
+        [self recoverWith: p];
     }
 }
 

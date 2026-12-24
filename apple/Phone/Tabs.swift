@@ -1,0 +1,146 @@
+// The three places of the app. TabView and NavigationStack do the work under
+// our own bars, so each tab keeps its place and going back is the system's.
+import SwiftUI
+
+enum Place: String, CaseIterable {
+    case vault = "Vault", health = "Health", settings = "Settings"
+    var symbol: String {
+        switch self {
+        case .vault: "lock.rectangle"
+        case .health: "heart"
+        case .settings: "gearshape"
+        }
+    }
+}
+
+struct Tabs: View {
+    @EnvironmentObject private var model: Model
+    @State private var place = Place.vault
+    @State private var paths: [Place: [String]] = [:]
+    /// Goes up when a tab that's already showing its first screen is tapped.
+    @State private var tops: [Place: Int] = [:]
+
+    var body: some View {
+        TabView(selection: $place) {
+            ForEach(Place.allCases, id: \.self) { p in
+                NavigationStack(path: Binding(get: { paths[p] ?? [] }, set: { paths[p] = $0 })) {
+                    screen(p)
+                        .toolbar(.hidden, for: .navigationBar)
+                        .navigationDestination(for: String.self) { key in
+                            EntryScreen(key: key, from: p.rawValue) { go(p, nil) }
+                                .toolbar(.hidden, for: .navigationBar)
+                        }
+                        .background(SwipeBack())
+                }
+                .toolbar(.hidden, for: .tabBar)
+                .tag(p)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                MessageBar()
+                TabBar(place: place, tap: tap)
+            }
+            .background { Look.band.ignoresSafeArea(edges: .bottom) }
+            .overlay(alignment: .top) { Look.rule.frame(height: 0.5) }
+        }
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in model.vault.userIsHere() })
+    }
+
+    @ViewBuilder private func screen(_ p: Place) -> some View {
+        switch p {
+        case .vault: ListScreen(top: tops[p] ?? 0) { go(p, $0) }
+        case .health: HealthScreen(top: tops[p] ?? 0) { go(p, $0) }
+        case .settings: SettingsScreen(top: tops[p] ?? 0)
+        }
+    }
+
+    private func go(_ p: Place, _ key: String?) { paths[p] = key.map { [$0] } ?? [] }
+
+    private func tap(_ p: Place) {
+        if p != place {
+            place = p
+        } else if paths[p]?.isEmpty == false {
+            paths[p] = []
+        } else {
+            tops[p, default: 0] += 1
+        }
+    }
+}
+
+private struct TabBar: View {
+    let place: Place, tap: (Place) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = 50
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(Place.allCases.enumerated()), id: \.element) { i, p in
+                let family: Family = p == place ? .aubergine : .ivory
+                let shape = Region(first: i == 0, last: i == Place.allCases.count - 1)
+                Button { tap(p) } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: p.symbol).font(.system(size: 16, weight: .medium))
+                        Text(p.rawValue).font(Look.text(14, .medium, .footnote)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .foregroundStyle(family.ink)
+                    .frame(maxWidth: .infinity, minHeight: height)
+                    .background { shape.fill(family.satin) }
+                    .overlay { shape.stroke(.black.opacity(0.08), lineWidth: 0.5) }
+                    .contentShape(shape)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(p == place ? [.isSelected] : [])
+                .accessibilityIdentifier("tab-\(p.rawValue)")
+                .zIndex(p == place ? 1 : 0)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .clipShape(Silhouette())
+        .shadow(color: .black.opacity(0.22), radius: 2, y: 1.5)
+        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .animation(still ? nil : .snappy(duration: 0.2), value: place)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Places")
+    }
+}
+
+/// What just happened, with Undo while it can be taken back.
+struct MessageBar: View {
+    @EnvironmentObject private var model: Model
+
+    var body: some View {
+        let words = model.vault.message.isEmpty ? model.vault.reminder : model.vault.message
+        if !words.isEmpty {
+            HStack(spacing: 12) {
+                Text(words).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.ink)
+                    .accessibilityIdentifier("message")
+                if model.hasUndo {
+                    Button("Undo") { _ = model.vault.takeBack() }.buttonStyle(CroButton())
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16).padding(.top, 8)
+        }
+    }
+}
+
+/// With our own header in place of the system's bar, the system stops the swipe
+/// from the edge. This gives it back, and only that: the gesture, how it's
+/// cancelled and what it shows stay the system's.
+private struct SwipeBack: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Finder { Finder() }
+    func updateUIViewController(_ c: Finder, context: Context) {}
+
+    final class Finder: UIViewController, UIGestureRecognizerDelegate {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            navigationController?.interactivePopGestureRecognizer?.delegate = self
+            navigationController?.interactivePopGestureRecognizer?.isEnabled = true
+        }
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            (navigationController?.viewControllers.count ?? 0) > 1
+        }
+    }
+}
