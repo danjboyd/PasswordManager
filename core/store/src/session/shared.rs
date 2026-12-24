@@ -499,6 +499,23 @@ impl Session {
         Ok(())
     }
 
+    /// Who last changed an entry's password, or the entry if it has none, when
+    /// that was somebody else. The name is empty for someone without one.
+    #[must_use]
+    pub fn changed_by(&self, id: EntryId) -> Option<String> {
+        let summary = self.summary(id).ok()?;
+        let of = |f| summary.fields.get(&f).and_then(|sets| sets.first());
+        let device = of(field::PASSWORD_CHANGED)
+            .or_else(|| of(field::CHANGED))?
+            .dot
+            .device;
+        let (who, _) = self
+            .people
+            .iter()
+            .find(|(_, p)| p.devices.contains_key(&device) || p.removed.contains_key(&device))?;
+        (*who != self.user).then(|| self.names().remove(who).unwrap_or_default())
+    }
+
     /// What this person calls others.
     fn names(&self) -> BTreeMap<UserId, String> {
         let read = || {

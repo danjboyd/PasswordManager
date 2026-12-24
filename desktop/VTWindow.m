@@ -1,4 +1,5 @@
 #import "VTWindow.h"
+#import <objc/runtime.h>
 
 @implementation VTWindow
 
@@ -46,6 +47,36 @@
   [self setContentView: box];
   [owner screenDidAppear];
   return doc;
+}
+
+@end
+
+@implementation VTChooser
+
++ (void) adopt: (NSPopUpButton *)b
+{
+  /* It has no variables of its own, so this is safe. */
+  if (b != nil && [b class] != self)
+    object_setClass(b, self);
+}
+
+- (void) keyDown: (NSEvent *)e
+{
+  NSString *s = [e charactersIgnoringModifiers];
+  unichar c = [s length] > 0 ? [s characterAtIndex: 0] : 0;
+  NSInteger to = [self indexOfSelectedItem];
+
+  if (c == '\t' || c == '\r' || c == 27)
+    {
+      [super keyDown: e];
+      return;
+    }
+  to += c == NSUpArrowFunctionKey ? -1 : c == NSDownArrowFunctionKey ? 1 : 0;
+  if (to < 0 || to >= [self numberOfItems] || to == [self indexOfSelectedItem])
+    return;
+  [self selectItemAtIndex: to];
+  if ([self action] != NULL)
+    [self sendAction: [self action] to: [self target]];
 }
 
 @end
@@ -176,6 +207,19 @@ VTRun(NSTask *task, NSString *input, void (^done)(BOOL))
     {
       end(NO);
     }
+}
+
+/* GNUstep only knows how to ask its own kind of programs, and shows an alert
+ * when there are none. */
+void
+VTOpenPage(NSURL *page, void (^failed)(void))
+{
+  NSTask *t = page != nil ? VTTask(@"xdg-open", @[[page absoluteString]]) : nil;
+
+  if (t == nil)
+    failed();
+  else
+    VTRun(t, nil, ^(BOOL ok) { if (!ok) failed(); });
 }
 
 BOOL

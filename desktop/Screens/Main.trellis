@@ -8,6 +8,7 @@
   </window-header>
   <row id="body" class="body">
     <column id="side" class="side">
+      <row id="chooserRow" class="side-top" hidden="yes"><popup id="vaultChooser" class="chooser" items="All vaults" action="pickVault:" a11y-label="Vault"/></row>
       <virtual id="list" class="list" layout="list" template="entry" estimated-size="46" a11y-label="Passwords">
         <template id="entry">
           <row id="rowBox" class="entry">
@@ -37,6 +38,7 @@
     <button id="listButton" class="small" action="showList:" hidden="yes">All passwords</button>
     <label id="messageLabel" class="message" wraps="no"/>
     <button id="undoButton" class="small" action="undo:" hidden="yes">Undo</button>
+    <button id="noticeButton" class="small" action="answerNotice:" hidden="yes">Sign in…</button>
     <spacer/>
     <button id="whyButton" class="small" action="showServer:" hidden="yes">See why</button>
     <label id="reminderLabel" class="reminder" wraps="no"/>
@@ -113,6 +115,55 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Change it</button>
   </dialog>
+  <dialog id="makeVaultDialog" title="New shared vault" text="You choose who’s in it, one by one. A name everyone will understand helps.">
+    <field id="vaultNameField" a11y-label="Name" placeholder="Family" style="width: 340px; height: 36px"/>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Make it</button>
+  </dialog>
+  <dialog id="myCode" title="Your code" text="Read it out to someone who wants to share with you, on the phone or face to face. It isn’t secret.">
+    <row><label id="myCodeText" selectable="yes" style="width: 440px; font-size: 24px; font-weight: 500; text-align: center"/></row>
+    <button kind="secondary" action="copyMyCode:">Copy</button>
+    <button kind="primary" action="noop:">Done</button>
+  </dialog>
+  <dialog id="addSomeone" title="Add someone" text="">
+    <column><label class="form">Their code</label>
+    <field id="theirCodeField" a11y-label="Their code" style="width: 420px; height: 36px"/>
+    <label class="form">What you call them</label>
+    <field id="theirNameField" a11y-label="What you call them" style="width: 420px; height: 36px"/>
+    <label class="form">They can</label>
+    <segmented id="theirRole" items="Use and change passwords, Also manage people" selected="Use and change passwords" a11y-label="They can" style="height: 30px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Add</button>
+  </dialog>
+  <dialog id="renameDialog" title="Rename the vault" text="Everyone in it sees the new name.">
+    <field id="renameField" a11y-label="Name" style="width: 340px; height: 36px"/>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Rename</button>
+  </dialog>
+  <dialog id="namePersonDialog" title="What do you call them?" text="">
+    <field id="personNameField" a11y-label="Name" style="width: 340px; height: 36px"/>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Save</button>
+  </dialog>
+  <dialog id="removeDialog" title="Remove them?" text="">
+    <button kind="secondary">Cancel</button>
+    <button kind="destructive" action="noop:">Remove</button>
+  </dialog>
+  <dialog id="moveDialog" title="Move it" text="">
+    <column><popup id="moveChooser" a11y-label="Vault" style="width: 320px; height: 32px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Move it</button>
+  </dialog>
+  <dialog id="workAddress" title="Sign in at work" text="Your company’s own page opens in your browser. Ask your administrator for the server’s address.">
+    <column><label class="form">Server address</label>
+    <field id="workAddressField" a11y-label="Server address" placeholder="https://passwords.example" style="width: 420px; height: 36px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Go on</button>
+  </dialog>
+  <dialog id="browserDialog" title="Finish in your browser" text="Your company’s sign-in page is open there. Vault goes on by itself when you’re done. Your company never learns your passphrase, and signing in doesn’t open your vault.">
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="openPageAgain:">Open it again</button>
+  </dialog>
 </column>
 
 <template id="card">
@@ -178,15 +229,63 @@
     </column>
     <box id="reused" class="mark saffron"><label class="mark-words on-saffron">Reused</label></box>
     <box id="weak" class="mark cinnabar"><label class="mark-words">Weak</label></box>
+    <box id="seen" class="mark aubergine"><label class="mark-words">Seen</label></box>
     <box id="old" class="mark plain"><label class="mark-words dark">Old</label></box>
   </row>
 </template>
 
 <template id="alone-foot">
+  <row class="foot-row"><label class="quiet grow" wraps="yes">Nothing leaves this computer until you choose one.</label></row>
+</template>
+
+<!-- The cards for the vaults and the people in them. -->
+<template id="person">
+  <row class="line person">
+    <column class="names">
+      <label id="name" class="name"/>
+      <label id="under" class="under"/>
+    </column>
+    <label id="done" class="quiet" hidden="yes">Changed just now</label>
+    <button id="first" class="small" hidden="yes"/>
+    <button id="second" class="small" hidden="yes"/>
+  </row>
+</template>
+
+<template id="notice">
+  <row class="notice">
+    <text class="notice-words">Your company used recovery to let someone into this vault. If you don’t know why, ask your administrator.</text>
+    <button class="small" action="knowWhy:">I know why</button>
+  </row>
+</template>
+
+<template id="vaults-foot">
   <row class="foot-row">
-    <button class="big-button" action="connectAgain:">Connect again…</button>
+    <button id="codeButton" class="big-button" action="showMyCode:">Your code</button>
     <spacer/>
-    <button class="big-button" kind="primary" action="useInvitation:">Use an invitation…</button>
+    <button id="connectButton" class="big-button" kind="primary" action="showServer:">Connect to a server</button>
+    <button id="newVaultButton" class="big-button" kind="primary" action="makeVault:">New shared vault…</button>
+  </row>
+</template>
+
+<template id="people-foot">
+  <row class="foot-row">
+    <button id="renameButton" class="big-button" action="renameVault:">Rename…</button>
+    <spacer/>
+    <button id="addSomeoneButton" class="big-button" kind="primary" action="letSomeoneIn:">Add someone…</button>
+  </row>
+</template>
+
+<template id="seen-foot">
+  <row class="foot-row">
+    <label class="quiet grow" wraps="yes">This list stays under Health until it’s done.</label>
+    <button class="big-button" action="leaveSeen:">Later</button>
+  </row>
+</template>
+
+<template id="draft-vault">
+  <row class="line edit">
+    <label class="k">Vault</label>
+    <popup id="draftVault" class="grow" style="height: 32px" action="pickDraftVault:" a11y-label="Vault"/>
   </row>
 </template>
 
@@ -269,6 +368,8 @@
   .body { flex: 1; min-height: 0; align-items: stretch; }
   #searchField { min-width: 200px; width: 230px; height: 36px; }
   .side { flex: 0 0 37%; min-width: 0; background-color: var(--tr-cro-sidebar, var(--tr-sidebar)); border-right: 1px solid var(--tr-cro-rule, var(--tr-border)); }
+  .side-top { flex: none; padding: 10px 14px 4px 14px; }
+  .chooser { height: 30px; flex: 1; }
   .list { flex: 1; padding: 6px 0; }
   .entry { min-height: 46px; margin-right: 10px; padding: 3px 12px 3px 14px; gap: 12px; align-items: center; border-top-right-radius: 3px; border-bottom-right-radius: 32px; }
   .chosen { -tr-theme-style: CromaticaPlaneShaped-petrol; background-color: var(--tr-cro-petrol-face, #195d6c); }
@@ -304,10 +405,14 @@
   .area { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--tr-cro-rule-strong, var(--tr-border)); border-radius: 3px; background-color: var(--tr-cro-editor, Canvas); }
   .text { flex: 1; min-width: 80px; font-size: 16px; }
   .wide { width: 128px; }
-  .risk { min-height: 54px; }
+  .risk, .person { min-height: 54px; }
+  .notice { margin: 0 -20px; padding: 10px 20px; gap: 12px; align-items: center; background-color: var(--tr-cro-saffron-tint, var(--tr-surface)); border-bottom: 1px solid var(--tr-cro-rule, var(--tr-border)); }
+  .notice-words { flex: 1; min-width: 0; font-size: 16px; color: var(--tr-cro-ink, CanvasText); }
+  .form { font-size: 15px; margin-top: 10px; margin-bottom: 4px; }
+  .aubergine { background-color: var(--tr-cro-aubergine-face, #4b2f47); }
   .mark { flex: none; height: 24px; padding: 0 10px; align-items: center; justify-content: center; border-radius: 3px; }
   .mark-words { font-size: 15px; color: #fffdf6; }
-  .on-saffron { color: #14262b; }
+  .on-saffron { color: var(--tr-cro-on-saffron, #14262b); }
   .dark { color: var(--tr-cro-ink, CanvasText); }
   .saffron { background-color: var(--tr-cro-saffron-face, #b87400); }
   .cinnabar { background-color: var(--tr-cro-cinnabar-face, #a62518); }

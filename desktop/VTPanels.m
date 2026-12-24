@@ -38,6 +38,12 @@
     [self buildServer];
   else if ([_panel isEqual: @"locking"])
     [self buildLocking];
+  else if ([_panel isEqual: @"vaults"])
+    [self buildVaults];
+  else if ([_panel isEqual: @"people"])
+    [self buildPeople];
+  else if ([_panel isEqual: @"seen"])
+    [self buildSeen];
   else
     [self buildHealth];
 }
@@ -58,9 +64,21 @@
 
   if (address == nil)
     {
-      [lines addSubview: [self sentence: @"Your passwords are on this computer only. A server"
-        @" keeps them the same on all your computers. It can’t read them."]];
-      [lines addSubview: [self sentence: @"Ask whoever runs one for an invitation."]];
+      NSView *l;
+
+      [VTFind(card, @"where") setStringValue: @"Not connected"];
+      [lines addSubview: [self sentence: @"With a server, your passwords are on all your computers,"
+        @" and you can share some of them. It can’t read any."]];
+      l = [self person: @"I have an invitation" under: @"A link from whoever runs the server"];
+      [self on: l button: @"first" title: @"Use it…" action: @selector(useInvitation:) tag: 0];
+      [lines addSubview: l];
+      l = [self person: @"I have a work account" under: @"Your company’s own sign-in, in your browser"];
+      [[self on: l button: @"first" title: @"Sign in…" action: @selector(connectWork:) tag: 0]
+        setEnabled: ![_vault isSigningIn]];
+      [lines addSubview: l];
+      l = [self person: @"I had this vault on a server before" under: @"With your recovery code"];
+      [self on: l button: @"first" title: @"Connect again…" action: @selector(connectAgain:) tag: 0];
+      [lines addSubview: l];
     }
   else
     {
@@ -96,8 +114,7 @@
   [VTFind(card, @"foot") addSubview: foot];
 }
 
-/* A question with a field, and the keyboard in the field. */
-- (void) ask: (TRDialog *)d first: (NSTextField *)field then: (void (^)(void))act
+- (void) ask: (TRDialog *)d first: (NSView *)field then: (void (^)(void))act
 {
   [self ask: d then: act];
   [[field window] makeFirstResponder: field];
@@ -168,21 +185,67 @@ take(NSTextField *f)
   [self ask: self.putBack then: ^{ [self->_vault confirmRestoredServer]; }];
 }
 
-- (IBAction) signInAtWork: (id)sender
-{
-  __block BOOL opened = YES;
+- (IBAction) signInAtWork: (id)sender { [self signInTo: nil fingerprint: @""]; }
 
-  [_vault signInTo: nil fingerprint: @"" open: ^(NSString *url) {
-    [self->_vault say: @"Sign in on the page that opened in your browser."];
-    [self openPage: [NSURL URLWithString: url] failed: ^{
+/* Connect this vault to a server with a work account. */
+- (IBAction) connectWork: (id)sender
+{
+  [self.workAddressField setStringValue: @""];
+  [self ask: self.workAddress first: self.workAddressField then: ^{
+    NSString *address = [self.workAddressField stringValue];
+
+    [self->_vault meetServer: address done: ^(NSString *print, NSError *error) {
+      if (![self check: print != nil error: error])
+        return;
+      if ([print length] == 0)
+        {
+          [self signInTo: address fingerprint: print];
+          return;
+        }
+      [self.fingerprint setText: [NSString stringWithFormat: @"Its certificate is its own, so"
+        @" compare it. Your administrator can read you this:\n\n%@", VTGrouped(print)]];
+      [self ask: self.fingerprint then: ^{ [self signInTo: address fingerprint: print]; }];
+    }];
+  }];
+}
+
+- (IBAction) openPageAgain: (id)sender
+{
+  [[TRDialog dialogForButton: sender] keepOpen];
+  VTOpenPage(_page != nil ? [NSURL URLWithString: _page] : nil, ^{
+    [self->_vault say: @"No browser could be opened to sign in with."];
+  });
+}
+
+- (void) signInTo: (NSString *)address fingerprint: (NSString *)print
+{
+  __block BOOL opened = YES, stopped = NO;
+
+  [_vault signInTo: address fingerprint: print open: ^(NSString *url) {
+    self->_page = url;
+    [self.browserDialog beginForWindow: self->_window completion: ^(NSButton *pressed) {
+      /* It also ends when the sign-in does, with no button. */
+      stopped = pressed != nil;
+      if (stopped)
+        [self->_vault stopSignIn];
+    }];
+    VTOpenPage([NSURL URLWithString: url], ^{
       opened = NO;
       [self->_vault stopSignIn];
-    }];
+    });
   } done: ^(NSError *error) {
-    if (!opened)
+    self->_page = nil;
+    if ([self.browserDialog isShown])
+      [self.browserDialog end];
+    if (![self->_vault isUnlocked] || [self->_window screenOwner] != self)
+      return;
+    if (stopped)
+      [self->_vault say: @"The sign-in was stopped. Nothing was changed."];
+    else if (!opened)
       [self->_vault say: @"No browser could be opened to sign in with."];
     else if ([self check: error == nil error: error])
-      [self->_vault say: @"Signed in."];
+      [self->_vault say: address == nil ? @"Signed in." : @"Connected. Your passwords are being"
+        @" sent, encrypted."];
     [self rebuildLater];
   }];
 }
@@ -271,9 +334,11 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
 
 - (void) typedInPanel: (NSTextField *)field text: (NSString *)text
 {
-  NSString *s = [VKVault strengthText: text];
-
-  [self.changedAdvice setStringValue: s];
+  if (field == self.changedField)
+    [self.changedAdvice setStringValue: [VKVault strengthText: text]];
+  else
+    [[self.addSomeone.buttons lastObject] setTitle: [text length] == 0 || [text length] > 24 ? @"Add"
+      : [@"Add " stringByAppendingString: text]];
 }
 
 - (IBAction) changePassphrase: (id)sender
@@ -328,10 +393,13 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
     }
   [lines addSubview: [self sentence: [_risks count] == 1 ? @"One password could be better."
     : [NSString stringWithFormat: @"%lu passwords could be better.", (unsigned long)[_risks count]]]];
+  if ([[_risks filteredArrayUsingPredicate: [NSPredicate predicateWithFormat: @"seen == YES"]] count] > 0)
+    [lines addSubview: [self sentence: @"“Seen” means that someone who’s no longer in its vault"
+      @" could still know it."]];
   /* The ones that are only old can wait. */
   for (int late = 0; late < 2; late++)
     for (VKRisk *r in _risks)
-      if ((r.reused || r.weak) != (late == 1))
+      if ((r.reused || r.weak || r.seen) != (late == 1))
         [lines addSubview: [self lineFor: r]];
 }
 
@@ -342,10 +410,11 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
   __weak VTMain *me = self;
 
   [VTFind(l, @"name") setStringValue: r.row.title];
-  [VTFind(l, @"under") setStringValue: r.row.subtitle];
+  [VTFind(l, @"under") setStringValue: [_vault subtitleOf: r.row]];
   VTHide(l, @"under", [r.row.subtitle length] == 0);
   VTHide(l, @"reused", !r.reused);
   VTHide(l, @"weak", !r.weak);
+  VTHide(l, @"seen", !r.seen);
   VTHide(l, @"old", !r.old);
   [l tr_setAccessibilityLabel: r.row.title];
   [(TRBoxView *)l tr_setClickTarget: nil handler: ^{ [me selectKey: key]; }];

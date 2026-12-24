@@ -69,7 +69,7 @@ impl Vault {
 fn have_keepassxc() -> bool {
     let have = Command::new("keepassxc-cli").arg("-v").output().is_ok();
     assert!(
-        have || std::env::var_os("CI").is_none(),
+        have || std::env::var_os("CI").is_none() || !cfg!(target_os = "linux"),
         "CI must have KeePassXC"
     );
     have

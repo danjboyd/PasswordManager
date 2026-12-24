@@ -39,6 +39,7 @@ static NSString *const draftKey = @"draft";
   [_searchField setDelegate: self];
   _shownRows = nil;
   [self fitWidth];
+  [self refreshChooser];
   [self refreshList];
   if (_selected == nil && [_vault draft] == nil)
     _selected = [self firstKey];
@@ -64,7 +65,10 @@ static NSString *const draftKey = @"draft";
   _generated = nil;
   _selected = nil;
   _reportLines = nil;
-  _panel = nil;
+  _panel = _panelVault = _seenBy = _page = nil;
+  _shownVaults = _shownPeople = _draftVaults = _seen = nil;
+  _replaced = nil;
+  _fromSeen = NO;
   _risks = nil;
   [_revealed removeAllObjects];
   [_asked removeAllObjects];
@@ -83,6 +87,9 @@ static NSString *const draftKey = @"draft";
 
 - (void) clearPanelFields
 {
+  for (NSTextField *f in @[_vaultNameField, _myCodeText, _theirCodeField, _theirNameField,
+                           _renameField, _personNameField, _workAddressField])
+    [f setStringValue: @""];
   [_invitationField setStringValue: @""];
   [_recoveryField setStringValue: @""];
   [_letInField setStringValue: @""];
@@ -160,6 +167,11 @@ validFrom(NSView *v, BOOL back)
     }
   if ((c == '\t' || c == NSBackTabCharacter) && mods == 0 && !area)
     return [self tab: c == NSBackTabCharacter || ([e modifierFlags] & NSShiftKeyMask) != 0 from: r];
+  if ([r isKindOfClass: [VTChooser class]] && mods == 0 && c != '\t' && c != NSBackTabCharacter)
+    {
+      [r keyDown: e];
+      return YES;
+    }
   if (c == '\r' || c == 3 || c == '\n')
     {
       if (area && !(mods & NSControlKeyMask))
@@ -319,6 +331,7 @@ validFrom(NSView *v, BOOL back)
         words = [NSString stringWithFormat: @"Nothing matches “%@”.", [_vault search]];
       else
         words = [_vault showsDeleted] ? @"Nothing was deleted in the last 30 days."
+          : [_vault shownVault] != nil ? @"Nothing in this vault yet."
           : @"Nothing here yet. Add a password, or bring them in from another program.";
     }
   [_nothing setStringValue: words];
@@ -402,7 +415,7 @@ planeOfKind(VKKind kind)
       return;
     }
   [VTFind(view, @"name") setStringValue: r.title];
-  under = r.needsChoice ? @"Changed in two places" : r.subtitle;
+  under = r.needsChoice ? @"Changed in two places" : [_vault subtitleOf: r];
   [VTFind(view, @"under") setStringValue: under];
   [(TRBoxView *)[VTFind(view, @"under") superview] setHidden: [under length] == 0
                                                   forSubview: VTFind(view, @"under")];
@@ -465,6 +478,7 @@ planeOfKind(VKKind kind)
   if (_editing != 0)
     [self commitEdit];
   _generated = nil;
+  _fromSeen = NO;
   _selected = [key copy];
   _reportLines = nil;
   _panel = nil;
@@ -489,12 +503,13 @@ planeOfKind(VKKind kind)
 
   if (![_vault isUnlocked] || [_window screenOwner] != self)
     return;
+  [self refreshChooser];
   [self refreshList];
   [self refreshStatus];
   if (![_vault isWorking])
     [self refreshCode];
   /* Another computer may have changed what's on the card, or deleted it. */
-  if ((_shownRows != before || [_panel isEqual: @"server"]) && ![_vault isWorking])
+  if ((_shownRows != before || [@[@"server", @"vaults", @"people"] containsObject: _panel ?: @""]) && ![_vault isWorking])
     {
       [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(catchUp) object: nil];
       [self performSelector: @selector(catchUp) withObject: nil afterDelay: 0];
@@ -516,15 +531,25 @@ planeOfKind(VKKind kind)
 - (void) refreshStatus
 {
   TRBoxView *bar = (TRBoxView *)[_undoButton superview];
-  NSString *title;
+  NSString *title, *button = @"", *notice = nil;
+  BOOL signIn = [_vault syncState] == VKSyncSignIn;
 
-  [_messageLabel setStringValue: [_vault message]];
-  [_reminderLabel setStringValue: [_vault reminder]];
+  if ([[_vault message] length] == 0)
+    notice = [self noticeWithButton: &button];
+  [_messageLabel setStringValue: notice ?: [_vault message]];
+  [bar setHidden: notice == nil forSubview: _noticeButton];
+  if (notice != nil && ![[_noticeButton title] isEqual: button])
+    {
+      [_noticeButton setTitle: button];
+      [bar invalidateSubview: _noticeButton];
+    }
+  [_reminderLabel setStringValue: notice != nil && signIn && ![_vault isWorking] ? @"" : [_vault reminder]];
   /* A label that grows isn't always measured again by itself. */
   [bar invalidateSubview: _messageLabel];
   [bar invalidateSubview: _reminderLabel];
   [bar setHidden: ![_vault messageHasUndo] forSubview: _undoButton];
-  [bar setHidden: ![_vault isUnlocked] || [[_vault syncProblem] length] == 0 forSubview: _whyButton];
+  [bar setHidden: ![_vault isUnlocked] || [[_vault syncProblem] length] == 0
+       || notice != nil forSubview: _whyButton];
   title = [[NSURL URLWithString: [_vault serverAddress] ?: @""] host];
   if ([_vault showsDeleted])
     title = @"Recently deleted";
@@ -694,11 +719,15 @@ sameStop(NSView *a, NSView *b)
   NSArray *main = VKMainFieldsOfKind(e.kind);
   NSMutableArray *missing = [NSMutableArray array];
   BOOL deleted = [_vault showsDeleted];
+  VKVaultInfo *in = [_vault vaultForKey: [_vault rowForKey: e.key].vaultKey ?: @""];
   __weak VTMain *me = self;
   NSView *f;
 
   if ([e hasField: VKFieldCategory])
     [VTFind(card, @"where") setStringValue: [e textForField: VKFieldCategory]];
+  if (in != nil && !in.isPrivate)
+    [VTFind(card, @"where") setStringValue: [NSString stringWithFormat: @"%@ · %lu %@", in.name,
+      (unsigned long)[in.people count], [in.people count] == 1 ? @"person" : @"people"]];
   if (!deleted)
     [self onClick: VTFind(card, @"plane") do: ^{ [me edit: VKFieldTitle]; } label: @"Change the name"];
   if (_editing == VKFieldTitle)
@@ -984,7 +1013,8 @@ textIn(id input)
   if (_editing != 0 || _generated != nil)
     return;
   [self buildCard];
-  if (![[_window firstResponder] isKindOfClass: [NSText class]])
+  /* What had the keyboard may have gone with the old card. */
+  if (![[_window firstResponder] isKindOfClass: [NSView class]])
     [_window makeFirstResponder: _searchField];
 }
 
@@ -993,6 +1023,8 @@ textIn(id input)
   _editing = 0;
   _generated = nil;
   _input = nil;
+  if ([self backToSeen: NO])
+    return;
   [self rebuildLater];
 }
 
@@ -1013,6 +1045,12 @@ textIn(id input)
   if (![self check: [_vault setText: text forField: VKFieldPassword ofKey: _selected error: &error]
              error: error])
     return;
+  if ([self backToSeen: YES])
+    {
+      _generated = nil;
+      _input = nil;
+      return;
+    }
   [self cancelEdit: nil];
 }
 
@@ -1027,7 +1065,7 @@ textIn(id input)
       [_vault setSearch: text];
       [self searchChanged];
     }
-  else if (f == _changedField)
+  else if (f == _changedField || f == _theirNameField)
     [self typedInPanel: f text: text];
   else if (_generated != nil && f == _input)
     {
@@ -1109,6 +1147,8 @@ textIn(id input)
   [kinds setSelectedSegment: d.kind - 1];
   [kinds setTarget: self];
   [lines addSubview: k];
+  if ((h = [self lineForDraftVault]) != nil)
+    [lines addSubview: h];
   [lines addSubview: [self inputFor: VKFieldTitle text: [d textForField: VKFieldTitle]]];
   for (NSNumber *n in VKFieldsOfKind(d.kind))
     {
@@ -1174,8 +1214,10 @@ textIn(id input)
   if ([_vault showsDeleted])
     [self showPasswords: nil];
   if ([_vault draft] == nil)
-    [_asked removeAllObjects];
-  (void)[_vault startDraft];
+    {
+      [_asked removeAllObjects];
+      [_vault startDraft].vaultKey = [_vault shownVault];
+    }
   [self refreshList];
   _cardInFront = YES;
   [self fitWidth];
@@ -1337,19 +1379,7 @@ textIn(id input)
 {
   NSURL *u = [self siteOf: [_vault entryForKey: _selected]];
 
-  [self openPage: u failed: ^{ [self->_vault say: @"The site couldn’t be opened."]; }];
-}
-
-/* In the browser this person has chosen. GNUstep only knows how to ask its own
- * kind of programs, and shows an alert when there are none. */
-- (void) openPage: (NSURL *)page failed: (void (^)(void))failed
-{
-  NSTask *t = page != nil ? VTTask(@"xdg-open", @[[page absoluteString]]) : nil;
-
-  if (t == nil)
-    failed();
-  else
-    VTRun(t, nil, ^(BOOL ok) { if (!ok) failed(); });
+  VTOpenPage(u, ^{ [self->_vault say: @"The site couldn’t be opened."]; });
 }
 
 /* After the selected entry leaves the list, select the one that took its
@@ -1454,6 +1484,8 @@ textIn(id input)
 }
 
 - (IBAction) showServer: (id)sender { [self showPanel: @"server"]; }
+- (IBAction) showVaults: (id)sender { [self showPanel: @"vaults"]; }
+- (IBAction) moveEntry: (id)sender { [self next: @selector(moveEntryNow)]; }
 - (IBAction) showLocking: (id)sender { [self showPanel: @"locking"]; }
 - (IBAction) showHealth: (id)sender { [self showPanel: @"health"]; }
 - (IBAction) showPasswords: (id)sender { [self showDeletedNow: NO]; }
@@ -1654,6 +1686,8 @@ textIn(id input)
     return NO;
   if (a == @selector(undo:))
     return [_vault canUndo];
+  if (a == @selector(moveEntry:))
+    return entry && ![_vault showsDeleted] && [[_vault vaults] count] > 1;
   if (a == @selector(deleteEntry:))
     return entry && ![_vault showsDeleted];
   if (a == @selector(copyMain:))

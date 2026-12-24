@@ -6,7 +6,7 @@ use std::time::Duration;
 use vault_store::Error;
 use vault_store::session::shared::{VaultInfo as Info, person_code};
 use vault_sync::Https;
-use vault_sync::signin::SignIn;
+use vault_sync::signin::{SignIn, SignedIn};
 use vault_verify::Role;
 
 /// How long someone has to sign in in their browser.
@@ -360,7 +360,10 @@ pub unsafe extern "C" fn vault_sign_in_start(
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let had = object(server)?.session.open()?.link()?;
+            let had = match server.as_ref() {
+                Some(s) => s.session.open()?.link()?,
+                None => None,
+            };
             let (at, pin, again) = match (had, address.is_null()) {
                 (Some(l), true) => (l.address, l.pin, true),
                 (None, false) => {
@@ -401,6 +404,33 @@ pub unsafe extern "C" fn vault_sign_in_stop(sign_in: *const VaultSignIn) {
     }
 }
 
+impl VaultSignIn {
+    /// Wait for the browser, until it's stopped, too late, or `closed`.
+    fn wait(&self, closed: impl Fn() -> bool) -> Result<SignedIn, Error> {
+        let flow = held(&self.flow).take();
+        let flow = flow.ok_or_else(|| Error::Refused("sign-in-stopped".into()))?;
+        let start = Instant::now();
+        let got = flow.wait(&mut || !self.stopped() && !closed() && start.elapsed() < BROWSER)?;
+        // Whoever stopped it a moment ago was told that nothing happens.
+        if self.stopped() {
+            return Err(Error::Refused("sign-in-stopped".into()));
+        }
+        Ok(got)
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    /// The same, for a computer that has no vault yet.
+    pub(crate) fn alone(&self) -> Result<SignedIn, VaultStatus> {
+        self.wait(|| false).map_err(|e| match e {
+            Error::Refused(c) if c == "sign-in-stopped" => VaultStatus::NotFound,
+            e => e.into(),
+        })
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_sign_in_finish(
     server: *const VaultServer,
@@ -409,18 +439,15 @@ pub unsafe extern "C" fn vault_sign_in_finish(
     call(|| {
         // SAFETY: vault.h's contract.
         let (server, s) = unsafe { (object(server)?, object(sign_in)?) };
-        let flow = held(&s.flow).take().ok_or(VaultStatus::BadArgument)?;
-        let start = Instant::now();
+        if held(&s.flow).is_none() {
+            return Err(VaultStatus::BadArgument);
+        }
         // Nobody holds the session meanwhile, but locking it ends the wait.
-        let got = server.told(flow.wait(&mut || {
-            !s.stop.load(Ordering::SeqCst)
-                && !server.session.closing.load(Ordering::SeqCst)
-                && start.elapsed() < BROWSER
-        }))?;
+        let got = server.told(s.wait(|| server.session.closing.load(Ordering::SeqCst)))?;
         let mut line = server.patient(Https::new(&s.at, &s.pin)?);
         let mut session = server.session.open()?;
         // Whoever stopped it a moment ago was told that nothing happens.
-        if s.stop.load(Ordering::SeqCst) {
+        if s.stopped() {
             return server.told(Err(Error::Refused("sign-in-stopped".into())));
         }
         server.told(if s.again {
@@ -435,4 +462,22 @@ pub unsafe extern "C" fn vault_sign_in_finish(
 pub unsafe extern "C" fn vault_sign_in_free(sign_in: *mut VaultSignIn) {
     // SAFETY: vault.h's contract.
     unsafe { free(sign_in) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_changed_by(
+    session: *const VaultSession,
+    id: *const VaultId,
+    out: *mut *mut VaultText,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let id = EntryId(object(id)?.bytes);
+            let name = object(session)?.0.open()?.changed_by(id);
+            Ok(VaultText(Blob::from(
+                name.ok_or(VaultStatus::NotFound)?.as_bytes(),
+            )))
+        })
+    })
 }

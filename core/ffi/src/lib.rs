@@ -50,6 +50,7 @@ pub enum VaultStatus {
     Locked = 22,
     NewDevices = 23,
     Unvouched = 24,
+    SignIn = 25,
 }
 
 type Outcome<T = ()> = Result<T, VaultStatus>;

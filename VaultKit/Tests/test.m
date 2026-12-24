@@ -301,6 +301,16 @@ withPeople(NSString *dir, NSString *tool)
   SAME(ann.message, @"Moved Bank to Crew.");
   CHECK(until(^{ return [passwordOf(tom, @"Bank") isEqual: @"b1"]; }));
 
+  /* Who changed it, by the name they have here. */
+  CHECK([tom setText: @"b1x" forField: VKFieldPassword ofKey: [tom.rows[0] key] error: NULL]);
+  SAME([tom entryForKey: [tom.rows[0] key]].changedText, @"Changed today");
+  CHECK(until(^{ return [passwordOf(ann, @"Bank") isEqual: @"b1x"]; }));
+  SAME([ann entryForKey: bank].changedText, @"Changed today by Tom");
+  SAME([ann subtitleOf: [ann rowForKey: bank]], @"Crew");
+  ann.shownVault = team;
+  SAME([ann subtitleOf: [ann rowForKey: bank]], @"");
+  ann.shownVault = nil;
+
   /* Tom goes. What he saw stays listed until it's changed. */
   CHECK(await(^(VKDone k) {
     [ann removePerson: tomCode fromVault: team
@@ -317,7 +327,7 @@ withPeople(NSString *dir, NSString *tool)
     CHECK(r.seen == [r.row.title isEqual: @"Build"]);
   CHECK([ann forgetSeen: [(VKRisk *)rows[1] row].key error: NULL]);
   CHECK(until(^{ return [tom vaultForKey: team].hasLeft; }));
-  SAME(passwordOf(tom, @"Bank"), @"b1");
+  SAME(passwordOf(tom, @"Bank"), @"b1x");
 
   /* A sign-in that nobody finishes, stopped by hand and by locking. */
   [tom lock];
@@ -364,12 +374,13 @@ withPeople(NSString *dir, NSString *tool)
     SAME(print, @"");
     e = await(^(VKDone k) {
       [back recoverFromServer: at fingerprint: print recoveryCode: @"AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA"
-                   passphrase: @"q" done: k]; });
+                   passphrase: @"q" open: ^(NSString *u) { (void)u; } done: k]; });
     SAME([e localizedDescription],
          @"The server doesn’t know that recovery code. Check it, and the address.");
     CHECK(![back exists]);
     CHECK(await(^(VKDone k) {
-      [back recoverFromServer: at fingerprint: print recoveryCode: paper passphrase: @"q" done: k];
+      [back recoverFromServer: at fingerprint: print recoveryCode: paper passphrase: @"q"
+                         open: ^(NSString *u) { (void)u; } done: k];
     }) == nil);
     SAME(passwordOf(back, @"Boat"), @"b9");
     CHECK([[back devices] count] == 3);

@@ -192,10 +192,11 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) restoreCopy: (NSString *)copyPath recoveryCode: (NSString *)code
           passphrase: (NSString *)passphrase done: (VKDone)done;
 /* From the server with the recovery code alone, when every computer is lost.
- * `fingerprint` comes from -meetServer:done:, and a person has compared it. */
+ * `fingerprint` comes from -meetServer:done:, and a person has compared it.
+ * `open` is only called if a work account must sign in first. See -stopSignIn. */
 - (void) recoverFromServer: (NSString *)address fingerprint: (NSString *)fingerprint
               recoveryCode: (NSString *)code passphrase: (NSString *)passphrase
-                      done: (VKDone)done;
+                      open: (void (^)(NSString *url))open done: (VKDone)done;
 /* Make this computer's vault from another computer's, through their server.
  * `showCode` gets the code to type there. Then it waits, for 10 minutes at most. */
 - (void) pairWithServer: (NSString *)address passphrase: (NSString *)passphrase
@@ -216,6 +217,8 @@ typedef void (^VKDone)(NSError *_Nullable error);
 @property (readonly) BOOL hasCategories;     /* the list groups by them */
 - (nullable VKRow *) rowForKey: (NSString *)key;
 - (nullable VKEntry *) entryForKey: (NSString *)key;
+/* What goes under a row's title: with the vault, unless only that is shown. */
+- (NSString *) subtitleOf: (VKRow *)row;
 /* Other entries with this password, by title. For "Also used for Mail". */
 - (NSArray<NSString *> *) titlesUsingPassword: (NSString *)password
                                        except: (nullable NSString *)key;

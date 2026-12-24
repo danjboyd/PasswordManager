@@ -1,6 +1,8 @@
 //! Two computers and the real server, with its own PostgreSQL. It needs the
 //! server built, so it runs only where `VAULT_SERVER_TEST` names
 //! `server/test-server.sh`. All data is invented.
+// The server itself runs on Linux.
+#![cfg(unix)]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -1424,4 +1426,27 @@ fn one_password_reaches_a_page_and_then_its_gone() {
     );
     let end = (0..40).find_map(|_| Browser::open(&mut page, &at).err());
     refused(Err::<(), _>(end.unwrap()), "busy");
+}
+
+/// A server with a stand-in company sign-in, to try an app against by hand:
+/// `VAULT_BY_HAND=FOLDER cargo test -p vault-sync --test real_server by_hand -- --ignored`.
+/// It writes its address and its folder there, and goes when that file does.
+#[test]
+#[ignore = "waits for a person"]
+fn by_hand() {
+    let provider = Provider::start();
+    let to = std::path::PathBuf::from(std::env::var_os("VAULT_BY_HAND").unwrap());
+    let cert = to.join("ca.pem");
+    std::fs::write(&cert, &provider.pem).unwrap();
+    let s = Server::trusting(Some(&cert)).unwrap();
+    s.must(&["sign-in", &provider.issuer, CLIENT]);
+    let facts = to.join("server");
+    std::fs::write(
+        &facts,
+        format!("{}\n{}\n", s.proxy.address, s.dir.display()),
+    )
+    .unwrap();
+    while facts.exists() {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
 }

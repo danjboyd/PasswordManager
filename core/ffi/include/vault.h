@@ -55,6 +55,7 @@ typedef enum VaultStatus {
                               changed too, so the two can't be joined */
   VAULT_NEW_DEVICES = 23,  /* the list grew just before a removal, so nothing
                               was removed; look at it again */
+  VAULT_SIGN_IN = 25,      /* a work account must sign in first */
   VAULT_UNVOUCHED = 24     /* the recovery code never signed what the server
                               says is this person's */
 } VaultStatus;
@@ -333,10 +334,15 @@ void vault_pairing_free(VaultPairing *pairing);
 /* Or start from the server with the recovery code alone, when every computer
  * is lost. The lost ones can still open everything until they're removed.
  * `fingerprint` is as in vault_server_reconnect. VAULT_WRONG_KEY if it isn't a
- * code that server knows, VAULT_REFUSED if a work account must sign in first. */
+ * code that server knows. VAULT_SIGN_IN if a work account must sign in first:
+ * then start that with vault_sign_in_start, open its page and call this again
+ * with it, which waits for the browser. VAULT_NOT_FOUND if nobody signed in.
+ * `work` is NULL otherwise. */
+typedef struct VaultSignIn VaultSignIn;
 VaultStatus vault_recover_from_server(const char *address,
                                       const char *fingerprint,
                                       VaultBytes recovery_code,
+                                      const VaultSignIn *work,
                                       const char *device_name, const char *path,
                                       VaultBytes passphrase,
                                       VaultSession **out);
@@ -378,6 +384,10 @@ void vault_vaults_free(VaultVaults *vaults);
 /* This person's code, for others to let them in with. */
 VaultStatus vault_person_code(const VaultSession *session, VaultText **out);
 /* Call someone who's in a vault something else. */
+/* Who last changed an entry, if that was somebody else: what this person calls
+ * them, or nothing. VAULT_NOT_FOUND if it was this person. Free the text. */
+VaultStatus vault_changed_by(const VaultSession *session, const VaultID *id,
+                             VaultText **out);
 VaultStatus vault_name_person(VaultSession *session, VaultBytes code,
                               VaultBytes name);
 /* VAULT_EXISTS if there's one with that name, VAULT_BAD_ARGUMENT if it isn't a
@@ -410,8 +420,8 @@ VaultStatus vault_server_rename_vault(const VaultServer *server,
 
 /* Sign in to a work account in a browser. With an address, that connects this
  * vault to a server (see vault_meet for the fingerprint). Without one, it's for
- * a server this vault has, once it answers VAULT_REFUSED with "sign-in". */
-typedef struct VaultSignIn VaultSignIn;
+ * a server this vault has, once it answers VAULT_REFUSED with "sign-in".
+ * `server` is NULL for vault_recover_from_server. */
 VaultStatus vault_sign_in_start(const VaultServer *server, const char *address,
                                 const char *fingerprint, VaultSignIn **out);
 /* The page to open in a browser on this computer. */

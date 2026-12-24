@@ -11,7 +11,7 @@ TARGET ?= ../target/debug
 TRELLIS ?= $(HOME)/git/gnustep-trellis
 
 APP_NAME = Vault
-Vault_OBJC_FILES = main.m VTWindow.m VTFirst.m VTMain.m VTPanels.m VTWatch.m ../VaultKit/VKVault.m ../VaultKit/VKSync.m
+Vault_OBJC_FILES = main.m VTWindow.m VTFirst.m VTMain.m VTPanels.m VTPeople.m VTWatch.m ../VaultKit/VKVault.m ../VaultKit/VKSync.m
 Vault_INCLUDE_DIRS = -I../VaultKit -I../core/ffi/include \
   -I$(TRELLIS)/Source/View -I$(TRELLIS)/Source/Engine
 Vault_OBJCFLAGS = -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Werror -g

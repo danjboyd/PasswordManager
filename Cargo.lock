@@ -2190,6 +2190,7 @@ dependencies = [
  "vault-store",
  "vault-sync",
  "vault-verify",
+ "winapi-util",
  "zeroize",
 ]
 
@@ -2209,6 +2210,8 @@ name = "vault-clip"
 version = "0.0.1"
 dependencies = [
  "arboard",
+ "clipboard-win",
+ "objc2-app-kit",
  "rustix",
  "zeroize",
 ]
@@ -2487,6 +2490,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
 dependencies = [
  "rustls-pki-types",
+]
+
+[[package]]
+name = "winapi-util"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -1,8 +1,7 @@
 //! Questions on the terminal. Secrets are read here and nowhere else, never
 //! from the command's arguments.
 
-use rustix::termios::{LocalModes, OptionalActions, isatty, tcgetattr, tcsetattr};
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use vault_crypto::LockedBuf;
 use vault_model::{Blob, Value};
 use vault_store::seal::locked_blob;
@@ -10,29 +9,9 @@ use vault_store::seal::locked_blob;
 /// The longest answer. Notes have their own way in.
 const MOST: usize = 4096;
 
-/// Turns the terminal's echo back on, whatever happens.
-struct Quiet(rustix::termios::Termios);
-
-impl Quiet {
-    fn new() -> Option<Self> {
-        let old = tcgetattr(io::stdin()).ok()?;
-        let mut t = old.clone();
-        t.local_modes.remove(LocalModes::ECHO);
-        t.local_modes.insert(LocalModes::ECHONL);
-        tcsetattr(io::stdin(), OptionalActions::Flush, &t).ok()?;
-        Some(Self(old))
-    }
-}
-
-impl Drop for Quiet {
-    fn drop(&mut self) {
-        let _ = tcsetattr(io::stdin(), OptionalActions::Now, &self.0);
-    }
-}
-
 /// Whether someone is at the keyboard.
 pub fn is_terminal() -> bool {
-    isatty(io::stdin())
+    io::stdin().is_terminal()
 }
 
 /// Read up to the end of a line, or of the input. Reads byte by byte, because
@@ -43,8 +22,7 @@ fn read(whole: bool) -> io::Result<Blob> {
     let mut buf: LockedBuf = vault_crypto::locked(most).map_err(locked)?;
     let mut at = 0usize;
     let mut byte = [0u8; 1];
-    // A `File` isn't buffered; `Stdin` is.
-    let mut input = std::fs::File::from(rustix::io::dup(io::stdin())?);
+    let mut input = system::input()?;
     loop {
         if input.read(&mut byte)? == 0 {
             if at == 0 && !whole {
@@ -76,7 +54,7 @@ fn read(whole: bool) -> io::Result<Blob> {
 
 /// Ask for a secret without showing it.
 pub fn secret(prompt: &str) -> io::Result<Blob> {
-    let quiet = is_terminal().then(Quiet::new).flatten();
+    let quiet = is_terminal().then(system::Quiet::new).flatten();
     if quiet.is_some() {
         eprint!("{prompt}: ");
         io::stderr().flush()?;
@@ -120,4 +98,74 @@ pub fn yes(question: &str) -> io::Result<bool> {
     io::stderr().flush()?;
     let a = read(false)?;
     Ok(matches!(a.as_slice(), b"y" | b"Y" | b"yes"))
+}
+
+#[cfg(unix)]
+mod system {
+    use rustix::termios::{LocalModes, OptionalActions, Termios, tcgetattr, tcsetattr};
+    use std::io;
+
+    /// Turns the terminal's echo back on, whatever happens.
+    pub struct Quiet(Termios);
+
+    impl Quiet {
+        pub fn new() -> Option<Self> {
+            let old = tcgetattr(io::stdin()).ok()?;
+            let mut t = old.clone();
+            t.local_modes.remove(LocalModes::ECHO);
+            t.local_modes.insert(LocalModes::ECHONL);
+            tcsetattr(io::stdin(), OptionalActions::Flush, &t).ok()?;
+            Some(Self(old))
+        }
+    }
+
+    impl Drop for Quiet {
+        fn drop(&mut self) {
+            let _ = tcsetattr(io::stdin(), OptionalActions::Now, &self.0);
+        }
+    }
+
+    /// A `File` isn't buffered; `Stdin` is.
+    pub fn input() -> io::Result<impl io::Read> {
+        Ok(std::fs::File::from(rustix::io::dup(io::stdin())?))
+    }
+}
+
+#[cfg(windows)]
+mod system {
+    use std::io::{self, IsTerminal, Read};
+    use std::os::windows::io::AsHandle;
+    use winapi_util::HandleRef;
+    use winapi_util::console::{mode, set_mode};
+
+    const ECHO: u32 = 4;
+
+    /// Turns the console's echo back on, whatever happens.
+    pub struct Quiet(u32);
+
+    impl Quiet {
+        pub fn new() -> Option<Self> {
+            let old = mode(HandleRef::stdin()).ok()?;
+            set_mode(HandleRef::stdin(), old & !ECHO).ok()?;
+            Some(Self(old))
+        }
+    }
+
+    impl Drop for Quiet {
+        fn drop(&mut self) {
+            let _ = set_mode(HandleRef::stdin(), self.0);
+            eprintln!();
+        }
+    }
+
+    /// Only the standard library reads all letters from a console, and it
+    /// keeps a copy of the last line. A pipe is read without one.
+    pub fn input() -> io::Result<Box<dyn Read>> {
+        let stdin = io::stdin();
+        if stdin.is_terminal() {
+            return Ok(Box::new(stdin));
+        }
+        let own = stdin.as_handle().try_clone_to_owned()?;
+        Ok(Box::new(std::fs::File::from(own)))
+    }
 }

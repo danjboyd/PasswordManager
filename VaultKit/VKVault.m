@@ -147,6 +147,7 @@ words(VaultStatus s)
       case VAULT_UNVOUCHED: return @"This recovery code can’t show that what the server has is"
         @" yours, so nothing was fetched. If you have a saved copy, use that. If not, ask the"
         @" server’s administrator: something may be wrong with it.";
+      case VAULT_SIGN_IN: return @"Sign in to your work account first.";
       case VAULT_LOCKED: return @"The vault was locked before that was done.";
       case VAULT_BUG: return @"Something went wrong inside Vault. Lock it and unlock it again.";
     }
@@ -282,6 +283,10 @@ tidySite(NSString *s)
 @implementation VKReport
 @end
 
+@interface VKEntry ()
+@property (copy) NSString *changedBy;
+@end
+
 @implementation VKEntry
 {
   @package
@@ -364,7 +369,8 @@ tidySite(NSString *s)
     t = vault_entry_changed(_entry);
   if (t == 0)
     return @"";
-  return [@"Changed " stringByAppendingString: VKAgo((NSTimeInterval)t, [NSDate date])];
+  return [NSString stringWithFormat: @"Changed %@%@", VKAgo((NSTimeInterval)t, [NSDate date]),
+    _changedBy == nil ? @"" : [@" by " stringByAppendingString: _changedBy]];
 }
 
 - (NSArray *) earlier
@@ -766,27 +772,48 @@ static const NSUInteger undoMost = 50;
 }
 
 - (void) recoverFromServer: (NSString *)address fingerprint: (NSString *)print
-              recoveryCode: (NSString *)code passphrase: (NSString *)p done: (VKDone)done
+              recoveryCode: (NSString *)code passphrase: (NSString *)p
+                      open: (void (^)(NSString *))open done: (VKDone)done
 {
   NSString *path = _path, *name = [self deviceName], *at = [address copy], *pin = [print copy];
+  VaultSignIn *work = _signIn;
 
   [self makeFolder];
   [self openWith: ^(VaultSession **out) {
     return withBytes(code, ^(VaultBytes c) {
       return withBytes(p, ^(VaultBytes b) {
-        return vault_recover_from_server([at UTF8String], [pin UTF8String], c, [name UTF8String],
+        return vault_recover_from_server([at UTF8String], [pin UTF8String], c, work, [name UTF8String],
                                          [path fileSystemRepresentation], b, out);
       });
     });
   } done: ^(NSError *error) {
     NSInteger s = [error code];
+    BOOL stopped = work != NULL && s == VAULT_NOT_FOUND;
 
-    if (s == VAULT_WRONG_KEY)
+    self->_signIn = NULL;
+    vault_sign_in_free(work);
+    if (s == VAULT_SIGN_IN && work == NULL)
+      {
+        VaultSignIn *flow = NULL;
+
+        s = vault_sign_in_start(NULL, [at UTF8String], [pin UTF8String], &flow);
+        if (s == VAULT_OK)
+          {
+            self->_signIn = flow;
+            open(string(vault_sign_in_url(flow)));
+            [self recoverFromServer: at fingerprint: pin recoveryCode: code passphrase: p
+                               open: open done: done];
+            return;
+          }
+      }
+    if (stopped)
+      error = saying(VAULT_REFUSED, @"Nobody signed in in time. Nothing was changed.");
+    else if (s == VAULT_WRONG_KEY)
       error = saying(VAULT_WRONG_KEY, @"The server doesn’t know that recovery code. Check it, and"
         @" the address.");
     else if (s == VAULT_REFUSED)
-      error = saying(VAULT_REFUSED, @"The server said no. If it’s your employer’s, it may want you"
-        @" to sign in at work first. The command does that: vault recover");
+      error = saying(VAULT_REFUSED, work == NULL ? @"The server said no. Ask its administrator."
+        : @"That sign-in doesn’t go with this vault. Use the work account you had before.");
     else if (s == VAULT_BAD_ARGUMENT)
       error = [self notAnAddress];
     else if (s == VAULT_OFFLINE)
@@ -1020,7 +1047,22 @@ static const NSUInteger undoMost = 50;
 
   if (_session == NULL || vault_entry(_session, &i, &e) != VAULT_OK)
     return nil;
-  return [[VKEntry alloc] initWithEntry: e key: key];
+  VKEntry *entry = [[VKEntry alloc] initWithEntry: e key: key];
+  VaultText *by = NULL;
+
+  /* Only in shared vaults, which there may be none of. */
+  if ([_vaults count] > 1 && vault_changed_by(_session, &i, &by) == VAULT_OK)
+    entry.changedBy = vault_text_bytes(by).length > 0 ? string(vault_text_bytes(by)) : @"someone";
+  vault_text_free(by);
+  return entry;
+}
+
+- (NSString *) subtitleOf: (VKRow *)r
+{
+  if (_shownVault != nil || [r.vaultName length] == 0)
+    return r.subtitle;
+  return [r.subtitle length] == 0 ? r.vaultName
+    : [NSString stringWithFormat: @"%@ · %@", r.subtitle, r.vaultName];
 }
 
 - (NSArray *) titlesUsingPassword: (NSString *)password except: (NSString *)key

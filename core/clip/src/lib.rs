@@ -2,7 +2,13 @@
 //! seconds, or as soon as something else is copied. When it leaves, its memory
 //! goes with it, and it still clears the clipboard if the app has crashed.
 
-use arboard::{Clipboard, SetExtLinux};
+use arboard::Clipboard;
+#[cfg(target_os = "macos")]
+use arboard::SetExtApple as _;
+#[cfg(target_os = "linux")]
+use arboard::SetExtLinux as _;
+#[cfg(windows)]
+use arboard::SetExtWindows as _;
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -49,31 +55,57 @@ pub fn copy(vault: &Path, secret: &[u8]) -> io::Result<()> {
 /// If there's no clipboard. Doesn't return otherwise.
 pub fn hold() -> Result<(), Box<dyn std::error::Error>> {
     // Closing the terminal shouldn't take the clipboard with it.
+    #[cfg(target_os = "linux")]
     let _ = rustix::process::setsid();
     let mut secret = Zeroizing::new(String::new());
     io::stdin().read_to_string(&mut secret)?;
     let mut clipboard = Clipboard::new()?;
-    // Marks it for clipboard managers with `x-kde-passwordManagerHint`.
-    clipboard
-        .set()
-        .exclude_from_history()
-        .text(secret.as_str())?;
+    // Marks it for clipboard managers, each system in its own way.
+    let set = clipboard.set().exclude_from_history();
+    #[cfg(windows)]
+    let set = set.exclude_from_cloud().exclude_from_monitoring();
+    set.text(secret.as_str())?;
+    #[cfg(not(target_os = "linux"))]
+    let ours = changes();
     println!("ready");
     io::stdout().flush()?;
     let until = Instant::now()
         .checked_add(Duration::from_secs(SECONDS))
         .ok_or("time ran out")?;
     // Returns early when something else is copied.
+    #[cfg(target_os = "linux")]
     clipboard
         .set()
         .exclude_from_history()
         .wait_until(until)
         .text(secret.as_str())?;
+    // Elsewhere the system keeps it, so it's cleared if it's still there.
+    #[cfg(not(target_os = "linux"))]
+    {
+        while changes() == ours && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        if changes() == ours {
+            clipboard.clear()?;
+        }
+    }
     drop(secret);
     // Leaving without dropping the clipboard matters: dropping it hands the
     // secret to the clipboard manager to keep.
     #[allow(clippy::exit)]
     std::process::exit(0)
+}
+
+/// How often the clipboard has changed. Looking at what it holds instead would
+/// read what other programs copied.
+#[cfg(target_os = "macos")]
+fn changes() -> isize {
+    objc2_app_kit::NSPasteboard::generalPasteboard().changeCount()
+}
+
+#[cfg(windows)]
+fn changes() -> Option<core::num::NonZeroU32> {
+    clipboard_win::raw::seq_num()
 }
 
 /// Keep other programs of this user from reading this program's memory, and

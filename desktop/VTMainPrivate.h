@@ -26,7 +26,15 @@ NS_ASSUME_NONNULL_BEGIN
   BOOL _showsEarlier;
   BOOL _narrow, _cardInFront; /* when narrow, list and card take turns */
   BOOL _building;
-  NSString *_panel;           /* "server", "locking", "health", or nil */
+  /* "server", "locking", "health", "vaults", "people", "seen", or nil */
+  NSString *_panel;
+  NSString *_panelVault;      /* whose people "people" shows */
+  NSArray *_shownVaults, *_shownPeople, *_draftVaults;   /* what the buttons' tags count */
+  NSArray *_seen;             /* keys of what someone who left could see */
+  NSString *_seenBy;
+  NSMutableSet *_replaced;    /* those that were changed since */
+  BOOL _fromSeen;             /* go back there after this one */
+  NSString *_page;            /* the sign-in page that's open in the browser */
   NSArray *_risks;            /* what Health found, or nil while it looks */
 }
 @property (nonatomic, strong) TRWindowHeader *header;
@@ -41,6 +49,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSTextField *currentField, *changedField, *changedAgainField, *changedAdvice;
 @property (nonatomic, strong) NSTextField *filePasswordField, *exportPasswordField, *exportAgainField;
 @property (nonatomic, strong) NSTextField *codeText;
+@property (nonatomic, strong) TRBoxView *chooserRow;
+@property (nonatomic, strong) NSPopUpButton *vaultChooser, *moveChooser;
+@property (nonatomic, strong) NSButton *noticeButton;
+@property (nonatomic, strong) TRDialog *makeVaultDialog, *myCode, *addSomeone, *renameDialog, *namePersonDialog;
+@property (nonatomic, strong) TRDialog *removeDialog, *moveDialog, *workAddress, *browserDialog;
+@property (nonatomic, strong) NSTextField *vaultNameField, *myCodeText, *theirCodeField, *theirNameField;
+@property (nonatomic, strong) NSTextField *renameField, *personNameField, *workAddressField;
+@property (nonatomic, strong) NSSegmentedControl *theirRole;
 - (IBAction) showList: (nullable id)sender;
 - (IBAction) cancelEdit: (nullable id)sender;
 - (IBAction) replacePassword: (nullable id)sender;
@@ -64,7 +80,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSView *) make: (NSString *)template;
 - (NSView *) cardTitled: (NSString *)title kind: (VKKind)kind;
 - (void) buildCard;
-- (void) openPage: (nullable NSURL *)page failed: (void (^)(void))failed;
 - (void) rebuildLater;
 - (void) commitEdit;
 - (void) refreshList;
@@ -72,6 +87,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) selectKey: (nullable NSString *)key;
 - (void) fitWidth;
 - (void) clearPanelFields;
+- (void) refreshStatus;
+- (void) showPanel: (NSString *)name;
+- (void) edit: (VKField)field;
+- (void) next: (SEL)what;
+- (nullable NSString *) firstKey;
+- (NSInteger) indexOfKey: (nullable NSString *)key;
+- (NSButton *) cancelOf: (TRDialog *)d;
 - (BOOL) check: (BOOL)ok error: (nullable NSError *)error;
 - (void) ask: (TRDialog *)d then: (void (^)(void))act;
 @end
@@ -89,6 +111,40 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) removeComputer: (nullable id)sender;
 - (IBAction) pickLockAfter: (nullable id)sender;
 - (IBAction) changePassphrase: (nullable id)sender;
+- (IBAction) connectWork: (nullable id)sender;
+- (IBAction) openPageAgain: (nullable id)sender;
+- (NSView *) sentence: (NSString *)words;
+/* A question with a field, and the keyboard in the field. */
+- (void) ask: (TRDialog *)d first: (NSView *)field then: (void (^)(void))act;
+@end
+
+/* Vaults, who's in them, and what to do after someone left. */
+@interface VTMain (People)
+- (void) refreshChooser;
+- (void) buildVaults;
+- (void) buildPeople;
+- (void) buildSeen;
+- (void) moveEntryNow;
+- (BOOL) backToSeen: (BOOL)changed;
+- (NSView *) person: (NSString *)name under: (NSString *)under;
+- (NSButton *) on: (NSView *)line button: (NSString *)which title: (NSString *)title
+           action: (SEL)action tag: (NSInteger)tag;
+- (nullable NSView *) lineForDraftVault;
+- (nullable NSString *) noticeWithButton: (NSString *_Nullable *_Nonnull)title;
+- (IBAction) pickVault: (nullable id)sender;
+- (IBAction) pickDraftVault: (nullable id)sender;
+- (IBAction) showPeople: (nullable id)sender;
+- (IBAction) makeVault: (nullable id)sender;
+- (IBAction) showMyCode: (nullable id)sender;
+- (IBAction) copyMyCode: (nullable id)sender;
+- (IBAction) knowWhy: (nullable id)sender;
+- (IBAction) namePerson: (nullable id)sender;
+- (IBAction) letSomeoneIn: (nullable id)sender;
+- (IBAction) renameVault: (nullable id)sender;
+- (IBAction) removePerson: (nullable id)sender;
+- (IBAction) replaceSeen: (nullable id)sender;
+- (IBAction) leaveSeen: (nullable id)sender;
+- (IBAction) answerNotice: (nullable id)sender;
 @end
 
 /* Hide or show the view with this ID, inside its box. */

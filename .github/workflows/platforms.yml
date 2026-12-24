@@ -24,6 +24,8 @@ jobs:
       - run: rustup show
       - if: runner.os == 'Windows'
         uses: ilammy/setup-nasm@v1
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q keepassxc
       - run: cargo test --workspace --locked --no-fail-fast
   vaultkit-mac:
     runs-on: macos-15

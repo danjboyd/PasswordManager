@@ -23,6 +23,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable TRMarkupDocument *) showScreen: (NSString *)name owner: (id<VTScreen>)owner;
 @end
 
+/* A pop-up that changes with the arrows, as its menu can't take the keyboard. */
+@interface VTChooser : NSPopUpButton
+/* Make one that Trellis loaded into this. */
++ (void) adopt: (NSPopUpButton *)button;
+@end
+
 /* The view with this ID inside a copy of a template. */
 id _Nullable VTFind(NSView *root, NSString *name);
 /* Put the button, field or action bar inside a template copy to work. */
@@ -36,6 +42,8 @@ NSString *_Nullable VTChooseNewFile(NSString *name, NSString *type);
 NSTask *_Nullable VTTask(NSString *name, NSArray<NSString *> *arguments);
 /* Run it, with this to read. Says whether it went well. */
 void VTRun(NSTask *task, NSString *_Nullable input, void (^done)(BOOL ok));
+/* In the browser this person has chosen. */
+void VTOpenPage(NSURL *_Nullable page, void (^failed)(void));
 /* Whether this computer can print at all. */
 BOOL VTCanPrint(void);
 void VTPrintCode(NSString *code, void (^done)(BOOL ok));

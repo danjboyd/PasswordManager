@@ -5,7 +5,7 @@
 @property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton, *printButton;
 @property (nonatomic, strong) NSTextField *codeField, *serverField, *passphraseField, *againField;
 @property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading;
-@property (nonatomic, strong) TRDialog *fingerprint;
+@property (nonatomic, strong) TRDialog *fingerprint, *browserDialog;
 @property (nonatomic, strong) TRBoxView *codeBox, *serverBox, *paper;
 - (IBAction) start: (id)sender;
 - (IBAction) bringIn: (id)sender;
@@ -31,6 +31,7 @@
   BOOL _recovers;         /* gets them from the server, with the recovery code */
   BOOL _waits;            /* for the code to be typed there */
   BOOL _stops;            /* because they pressed Stop */
+  NSString *_page;        /* where to sign in at work, while that's awaited */
 }
 
 - (instancetype) initWithWindow: (VTWindow *)w vault: (VKVault *)v
@@ -265,7 +266,18 @@
   void (^go)(NSString *) = ^(NSString *print) {
     [self busy: YES saying: @"Fetching your passwords…"];
     [self->_vault recoverFromServer: address fingerprint: print recoveryCode: code
-                         passphrase: passphrase done: ^(NSError *error) {
+                         passphrase: passphrase open: ^(NSString *url) {
+      self->_page = url;
+      [self busy: YES saying: @"Waiting for you to sign in…"];
+      [self->_browserDialog beginForWindow: self->_window completion: ^(NSButton *pressed) {
+        if (pressed != nil)
+          [self->_vault stopSignIn];
+      }];
+      [self openPageAgain: nil];
+    } done: ^(NSError *error) {
+      self->_page = nil;
+      if ([self->_browserDialog isShown])
+        [self->_browserDialog end];
       if (error != nil)
         {
           [self say: [error localizedDescription] at: self->_codeField];
@@ -296,6 +308,16 @@
         }];
       }
   }];
+}
+
+/* The company's sign-in page, when the server wants that first. */
+- (IBAction) openPageAgain: (id)sender
+{
+  if (sender != nil)
+    [[TRDialog dialogForButton: sender] keepOpen];
+  VTOpenPage(_page != nil ? [NSURL URLWithString: _page] : nil, ^{
+    [self->_vault stopSignIn];
+  });
 }
 
 - (void) busy: (BOOL)busy saying: (NSString *)words

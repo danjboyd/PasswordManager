@@ -1,5 +1,6 @@
 //! The part that talks to a server, from any thread.
 
+use super::people::VaultSignIn;
 use super::*;
 use std::sync::{Arc, Mutex, mpsc};
 use vault_model::DeviceId;
@@ -599,6 +600,7 @@ pub unsafe extern "C" fn vault_recover_from_server(
     address: *const c_char,
     fingerprint: *const c_char,
     recovery_code: VaultBytes,
+    work: *const VaultSignIn,
     device_name: *const c_char,
     path: *const c_char,
     passphrase: VaultBytes,
@@ -614,6 +616,7 @@ pub unsafe extern "C" fn vault_recover_from_server(
             if pass.is_empty() {
                 return Err(VaultStatus::BadArgument);
             }
+            let work = work.as_ref().map(VaultSignIn::alone).transpose()?;
             let mut line = Https::new(&at, &pin)?;
             let mut s = Session::from_server(
                 path,
@@ -621,13 +624,14 @@ pub unsafe extern "C" fn vault_recover_from_server(
                 &at,
                 &pin,
                 code.as_slice(),
-                None,
+                work.as_ref().map(|w| (w.code.as_str(), w.secret.as_str())),
                 name(string(device_name)?),
                 pass,
                 || Cost::calibrate().map_err(Into::into),
             )
             .map_err(|e| match e {
                 Error::Refused(c) if c == "auth" => VaultStatus::WrongKey,
+                Error::Refused(c) if c == "sign-in" => VaultStatus::SignIn,
                 e => e.into(),
             })?;
             first_sync(&mut s, line);

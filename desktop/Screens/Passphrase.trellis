@@ -33,6 +33,10 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">It matches</button>
   </dialog>
+  <dialog id="browserDialog" title="Finish in your browser" text="Your company’s sign-in page is open there. Vault goes on by itself when you’re done. Your company never learns your passphrase, and signing in doesn’t open your vault.">
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="openPageAgain:">Open it again</button>
+  </dialog>
 </column>
 <style>
   .screen { flex: 1; background-color: var(--tr-cro-inspector, Window); }
