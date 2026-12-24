@@ -29,7 +29,7 @@ impl Soft {
             TcpListener::bind(("127.0.0.1", a.checked_add(1)?)).ok()?;
             Some(a)
         })?;
-        let run = Self::run(state, port)?;
+        let run = Self::run(state, port, "clear")?;
         Some(Self {
             run,
             port,
@@ -37,9 +37,10 @@ impl Soft {
         })
     }
 
-    fn run(state: &Path, port: u16) -> Option<Child> {
+    fn run(state: &Path, port: u16, how: &str) -> Option<Child> {
         let run = Command::new("swtpm")
-            .args(["socket", "--tpm2", "--flags", "not-need-init,startup-clear"])
+            .args(["socket", "--tpm2", "--flags"])
+            .arg(format!("not-need-init,startup-{how}"))
             .arg("--tpmstate")
             .arg(format!("dir={}", state.display()))
             .arg("--server")
@@ -56,8 +57,27 @@ impl Soft {
     fn restart(&mut self, state: &Path) {
         self.run.kill().unwrap();
         self.run.wait().unwrap();
-        self.run = Self::run(state, self.port).unwrap();
+        self.run = Self::run(state, self.port, "clear").unwrap();
         self.boots += 1;
+    }
+
+    /// Get ready to sleep, as Linux has it do, and lose power. Then wake, or
+    /// start afresh with someone else's system, which can claim any boot ID.
+    fn sleep(&mut self, state: &Path, wakes: bool) {
+        let at = format!("swtpm:host=127.0.0.1,port={}", self.port);
+        let mut c = (0..50)
+            .find_map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                tss_esapi::Context::new(at.parse().unwrap()).ok()
+            })
+            .unwrap();
+        c.shutdown(tss_esapi::constants::StartupType::State)
+            .unwrap();
+        drop(c);
+        self.run.kill().unwrap();
+        self.run.wait().unwrap();
+        let how = if wakes { "state" } else { "clear" };
+        self.run = Self::run(state, self.port, how).unwrap();
     }
 
     fn open(&self) -> Tpm {
@@ -246,4 +266,47 @@ fn another_chip_cannot_open_it() {
     s.set_pin(PIN, &mut one.open()).unwrap();
     drop(s);
     assert!(matches!(wrong(&file, PIN, &mut two.open()), Error::PinOver));
+}
+
+/// A laptop that sleeps keeps its PIN when it wakes. If a thief cuts the power
+/// instead and starts another system, the chip has forgotten it.
+#[test]
+fn sleep_keeps_the_pin_and_a_power_cut_in_sleep_ends_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(mut tpm) = soft(dir.path()) else {
+        return;
+    };
+    let file = dir.path().join("Vault.db");
+    let mut chip = tpm.open();
+    let mut s = Session::create(&file, PASS, "Desk", Cost::MINIMUM).unwrap();
+    s.set_pin(PIN, &mut chip).unwrap();
+    drop((s, chip));
+    tpm.sleep(dir.path(), true);
+    let mut chip = tpm.open();
+    let s = Locked::open(&file).unwrap().unlock_with_pin(PIN, &mut chip);
+    drop((s.map_err(|(_, e)| e).unwrap(), chip));
+    tpm.sleep(dir.path(), false);
+    let mut chip = tpm.open();
+    assert!(Locked::open(&file).unwrap().takes_pin(&chip).unwrap());
+    assert!(matches!(wrong(&file, PIN, &mut chip), Error::PinOver));
+}
+
+/// The recovery code makes this a new device, and the old PIN isn't its.
+#[test]
+fn recovery_leaves_no_pin() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(tpm) = soft(dir.path()) else {
+        return;
+    };
+    let file = dir.path().join("Vault.db");
+    let mut chip = tpm.open();
+    let mut s = Session::create(&file, PASS, "Desk", Cost::MINIMUM).unwrap();
+    s.set_pin(PIN, &mut chip).unwrap();
+    let code = s.add_recovery_code(None).unwrap();
+    drop(s);
+    let code = vault_store::session::read_recovery_code(&code).unwrap();
+    let locked = Locked::open(&file).unwrap();
+    let s = locked.recover(code.as_slice(), b"new", "Desk", Cost::MINIMUM);
+    assert!(!s.map_err(|(_, e)| e).unwrap().has_pin().unwrap());
+    assert!(!Locked::open(&file).unwrap().has_slot().unwrap());
 }

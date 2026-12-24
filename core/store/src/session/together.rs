@@ -202,6 +202,22 @@ impl Session {
         tx.commit()
     }
 
+    /// Whether an entry is here, and not deleted forever.
+    fn has_live(&self, id: EntryId) -> bool {
+        let e = self.entries.get(&id).and_then(|e| e.merged.as_ref());
+        e.is_some_and(|s| s.purged.is_none())
+    }
+
+    /// The same, in a vault that's this person's alone.
+    fn has_own(&self, id: EntryId) -> bool {
+        self.has_live(id)
+            && self
+                .entries
+                .get(&id)
+                .and_then(|e| self.vaults.get(&e.vault))
+                .is_some_and(|v| super::is_alone(&v.log, self.user))
+    }
+
     /// Whether nobody would miss this file: it was started and never used.
     fn is_unused(&self) -> bool {
         self.entries.is_empty() && self.link().is_ok_and(|l| l.is_none())
@@ -232,8 +248,8 @@ impl Together {
             main,
         };
         let known = read_list(&all.main.db, all.main.user, &all.main.user_key)?;
-        let before = known.len();
-        for known in known {
+        let mut changed = false;
+        for mut known in known {
             let file = all.file(known.place)?;
             let session = Locked::open(&file)
                 .and_then(|l| l.unlock(known.key.expose()).map_err(|(_, e)| e))
@@ -247,11 +263,15 @@ impl Together {
                 // Something stopped it from ever being connected.
                 drop(session);
                 let _ = std::fs::remove_file(file);
+                changed = true;
             } else {
+                // Stopped after it was connected and before it was written down.
+                changed |= session.is_ok() && !known.made;
+                known.made |= session.is_ok();
                 all.others.push(Other { known, session });
             }
         }
-        if all.others.len() != before {
+        if changed {
             all.save()?;
         }
         Ok(all)
@@ -336,12 +356,25 @@ impl Together {
             .ok_or(Error::NotFound)
     }
 
-    /// Which file has an entry. The main one counts first, as in the list.
+    /// Which file has an entry. Only someone who means harm gives an entry of
+    /// theirs the ID of one on another server. So this person's own vaults
+    /// count first, in every file. Between two shared vaults nobody can say
+    /// which is meant, and what's typed for one could reach the other's people.
     ///
     /// # Errors
-    /// [`Error::NotFound`].
+    /// [`Error::NotFound`], or [`Error::Refused`] with `twice` for an entry
+    /// that's in shared vaults on two servers.
     pub fn place_of(&self, id: EntryId) -> Result<Place> {
-        self.first(|s| s.entries.contains_key(&id))
+        if let Ok(own) = self.first(|s| s.has_own(id)) {
+            return Ok(own);
+        }
+        let mut all = self.all().filter(|(_, s)| s.has_live(id));
+        match (all.next(), all.next()) {
+            (Some((p, _)), None) => Ok(p),
+            (Some(_), Some(_)) => Err(Error::Refused("twice".into())),
+            // Deleted forever, everywhere.
+            (None, _) => self.first(|s| s.entries.contains_key(&id)),
+        }
     }
 
     /// Which file has a vault.
@@ -395,12 +428,10 @@ impl Together {
             return self.main.listed(deleted);
         }
         let mut out: Vec<Listed<'_>> = Vec::new();
-        let mut before: Vec<&Session> = Vec::new();
-        for (_, s) in self.all() {
+        for (place, s) in self.all() {
             let rows = s.listed(deleted).into_iter();
-            // One that's in two files belongs to the first.
-            out.extend(rows.filter(|l| before.iter().all(|b| !b.entries.contains_key(&l.id))));
-            before.push(s);
+            // One in two shared vaults is there twice, so that neither hides.
+            out.extend(rows.filter(|l| self.place_of(l.id).map_or(true, |p| p == place)));
         }
         super::by_title(&mut out);
         out

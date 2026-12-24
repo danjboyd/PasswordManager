@@ -244,7 +244,8 @@ fn unlock(a: &Args) -> Result<Together, Failure> {
         .map_err(|(_, e)| e)?;
     let mut all = Together::new(&path, session)?;
     for (_, s) in all.all_mut() {
-        s.tidy()?;
+        // It's done again next time. Nothing in here may keep the vault closed.
+        let _ = s.tidy();
     }
     for s in all.servers() {
         if let Some(why) = s.problem {

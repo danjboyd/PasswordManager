@@ -40,6 +40,7 @@
   NSArray *_items;               /* VKRow, or NSString for a category */
   NSString *_selected;
   NSSplitViewController *_split;
+  NSLayoutConstraint *_listUnderMenu, *_listAtTop;
   NSViewController *_body;
   VMFirst *_first;
   NSTextField *_message, *_reminder;
@@ -88,7 +89,8 @@
   NSScrollView *scroll = [NSScrollView new];
   NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier: @"entry"];
   VMList *list = [VMList new];
-  NSStackView *left, *bar, *all;
+  NSStackView *bar;
+  NSView *left = [NSView new], *all = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 900, 600)];
   NSView *gap = [NSView new];
   __weak VMMain *me = self;
 
@@ -109,10 +111,23 @@
   [_vaults setTarget: self];
   [_vaults setAction: @selector(pickVault:)];
   [_vaults setAccessibilityLabel: @"Vault"];
-  left = [NSStackView stackViewWithViews: @[_vaults, scroll]];
-  [left setOrientation: NSUserInterfaceLayoutOrientationVertical];
-  [left setEdgeInsets: NSEdgeInsetsMake(8, 10, 0, 10)];
-  [[[scroll widthAnchor] constraintEqualToAnchor: [left widthAnchor]] setActive: YES];
+  for (NSView *v in @[_vaults, scroll])
+    {
+      [v setTranslatesAutoresizingMaskIntoConstraints: NO];
+      [left addSubview: v];
+    }
+  /* With one vault there's no menu, and the list takes its place. */
+  _listUnderMenu = [[scroll topAnchor] constraintEqualToAnchor: [_vaults bottomAnchor] constant: 6];
+  _listAtTop = [[scroll topAnchor] constraintEqualToAnchor: [[left safeAreaLayoutGuide] topAnchor]];
+  [NSLayoutConstraint activateConstraints: @[
+    [[_vaults topAnchor] constraintEqualToAnchor: [[left safeAreaLayoutGuide] topAnchor] constant: 4],
+    [[_vaults leadingAnchor] constraintEqualToAnchor: [left leadingAnchor] constant: 12],
+    [[_vaults trailingAnchor] constraintEqualToAnchor: [left trailingAnchor] constant: -12],
+    [[scroll leadingAnchor] constraintEqualToAnchor: [left leadingAnchor]],
+    [[scroll trailingAnchor] constraintEqualToAnchor: [left trailingAnchor]],
+    [[scroll bottomAnchor] constraintEqualToAnchor: [left bottomAnchor]],
+    _listAtTop,
+  ]];
   [side setView: left];
 
   _card = [[VMCard alloc] initWithVault: _vault];
@@ -140,12 +155,21 @@
   [gap setContentHuggingPriority: 1 forOrientation: NSLayoutConstraintOrientationHorizontal];
   bar = [NSStackView stackViewWithViews: @[_message, _undo, gap, _reminder]];
   [bar setEdgeInsets: NSEdgeInsetsMake(0, 14, 0, 14)];
-  [[[bar heightAnchor] constraintEqualToConstant: 28] setActive: YES];
-  all = [NSStackView stackViewWithViews: @[[_split view], bar]];
-  [all setOrientation: NSUserInterfaceLayoutOrientationVertical];
-  [all setSpacing: 0];
-  [[[bar widthAnchor] constraintEqualToAnchor: [all widthAnchor]] setActive: YES];
-  [[[[_split view] widthAnchor] constraintEqualToAnchor: [all widthAnchor]] setActive: YES];
+  for (NSView *v in @[[_split view], bar])
+    {
+      [v setTranslatesAutoresizingMaskIntoConstraints: NO];
+      [all addSubview: v];
+      [NSLayoutConstraint activateConstraints: @[
+        [[v leadingAnchor] constraintEqualToAnchor: [all leadingAnchor]],
+        [[v trailingAnchor] constraintEqualToAnchor: [all trailingAnchor]],
+      ]];
+    }
+  [NSLayoutConstraint activateConstraints: @[
+    [[[_split view] topAnchor] constraintEqualToAnchor: [all topAnchor]],
+    [[[_split view] bottomAnchor] constraintEqualToAnchor: [bar topAnchor]],
+    [[bar bottomAnchor] constraintEqualToAnchor: [all bottomAnchor]],
+    [[bar heightAnchor] constraintEqualToConstant: 28],
+  ]];
   _body = [NSViewController new];
   [_body addChildViewController: _split];
   [_body setView: all];
@@ -306,6 +330,8 @@
 
   [names addObjectsFromArray: [all valueForKey: @"name"]];
   [_vaults setHidden: [all count] < 2];
+  [[_vaults isHidden] ? _listUnderMenu : _listAtTop setActive: NO];
+  [[_vaults isHidden] ? _listAtTop : _listUnderMenu setActive: YES];
   if ([[_vaults itemTitles] isEqual: names])
     return;
   [_vaults removeAllItems];

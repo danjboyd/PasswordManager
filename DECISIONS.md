@@ -387,9 +387,11 @@ in `core/store/tests/removed.rs` repeat the worst of the attacks.
 
 ## A PIN through the security chip (Dec 24, 2026)
 
-- **The key goes with the restart.** It's sealed in the TPM's null hierarchy, so the spec's "after a restart, the passphrase" is kept by the chip itself, not by our code. A stolen computer that is off can't be opened with the PIN at all.
-- **At least 6 characters.** We refuse a TPM that allows a new guess more often than every 32 seconds, so a million PINs take a year. The usual pace is one in 10 minutes. We don't change the TPM's lockout settings: other programs depend on them.
+- **The key goes with the restart.** It's in the TPM's null hierarchy, and we keep only a saved context that the TPM refuses after any start, so the spec's "after a restart, the passphrase" is kept by the chip itself. A stolen computer that's off can't be opened with the PIN at all. Nor can one that was asleep when the thief cut the power: the null hierarchy alone would have allowed that. Waking from sleep keeps the PIN.
+- **The PIN is against people, not programs.** Any program that may use the TPM can tell it to forget the wrong tries, unless an administrator gave the TPM a lockout password, and few do. So a program that runs as you, even while the vault is locked, could guess a short PIN. It could as well wait for you to unlock. We don't refuse such TPMs, because almost no computer would be left.
+- **At least 6 characters.** At the TPM's own pace of about one guess in 10 minutes, a million PINs take years. We refuse a TPM that allows one more often than every 32 seconds, and don't change its settings: other programs depend on them.
 - **5 wrong ones, then the passphrase,** even if the chip would allow more. Someone who puts an old copy of the file back after each try only meets the chip's own limit. Both are tested.
+- **An old copy of the file opens as it did.** Removing the PIN or changing the passphrase doesn't change copies someone already has, such as a backup. Until the next restart, the old PIN still opens an old copy on this computer, and an old passphrase opens it anywhere and for good. The device's keys in it are still the same, so a new key for today's file wouldn't help. If you think someone has both, remove the computer from another one, and join again.
 - **Setting a PIN asks for the passphrase.** Otherwise someone at an unlocked computer could let themselves in later.
 - **A user may not be allowed to use the TPM.** On Debian and Ubuntu it belongs to the group `tss` with the package `tpm-udev` (our package recommends it), and to root alone without it. Vault can't change that without administrator rights, so the setting appears only where it works. An administrator can allow it with `sudo usermod -aG tss NAME`, then signing in again.
 - **OpenVault's `platform-tpm` wasn't enough:** it seals without a PIN and in the owner hierarchy. `core/pin` uses the same library, `tss-esapi`, and is 250 lines. It could move to OpenVault later.
@@ -403,3 +405,20 @@ in `core/store/tests/removed.rs` repeat the worst of the attacks.
 - `vault-app` conflicts with a package named `vault`, because both have `/usr/bin/vault`.
 - Tried on clean Debian 13 and Ubuntu 24.04 machines (`desktop/package/machine-test.sh`): install, start, make a vault, draw, remove.
 - The icon is a stand-in.
+
+## What a review of the new code found (Dec 24, 2026)
+
+A second agent attacked the code for several servers and the PIN, and proved what it found with tests. It isn't an outside review.
+
+- **Fixed: someone in a shared vault could keep the whole app closed.** They could send a deleted entry with noise for contents. After 30 days, clearing it out failed, and so did unlocking. Clearing out no longer opens the contents, and can't stop an unlock.
+- **Fixed: an entry in a shared vault could hide a private one on another server,** if someone gave it the same ID. The next password typed would have gone to them. A person's own vaults now come first in every file. If shared vaults on two servers have the same ID, both entries are shown and neither can be opened or changed.
+- **Fixed: a power cut during sleep left the PIN working,** and a recovered computer went on offering an old one. See above.
+- **Corrected here:** what the PIN doesn't protect against.
+
+## Many entries, large text and right to left (Dec 24, 2026)
+
+- 5,000 entries come in from a file in 2 to 3 seconds. This failed before: every imported secret took its own locked page, and Linux lets a program lock 2,048. Drafts made from a file are now wiped but not locked, as the file itself can't be.
+- With 5,000 entries, the Linux app shows the result of each letter typed in Search in about 40 ms, and uses 130 MB.
+- The Linux app follows the desktop's scale and text size, which desktops give together as `Xft.dpi`. Everything grows, not only the text. It reads this when it starts.
+- Laid out right to left, nothing is cut off. The text itself stays at the left of its place, and Cromatica's slanted shapes don't turn round. There's no translation yet, so nobody sees this.
+- On Windows, a program can lock little memory and keep only 512 blocks out of crash reports. OpenVault's pull request 8 fixes a failure when threads compete. Until it's in, our Windows tests run one at a time.

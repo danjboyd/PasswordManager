@@ -520,7 +520,8 @@ pub unsafe extern "C" fn vault_unlock(
 fn together(path: &Path, s: Session) -> Outcome<VaultSession> {
     let mut s = Together::new(path, s)?;
     for (_, one) in s.all_mut() {
-        one.tidy()?;
+        // It's done again next time. Nothing in here may keep the vault closed.
+        let _ = one.tidy();
     }
     Ok(VaultSession::of(s))
 }

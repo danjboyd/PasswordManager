@@ -370,6 +370,15 @@ fn reseal_copy(tx: &Tx<'_>, local: &Key32, user: UserId, user_key: &KemSecret) -
     tx.set_meta("copy", &copy.to_value().encode())
 }
 
+fn put_setting(tx: &Tx<'_>, local: &Key32, key: &str, value: &[u8]) -> Result<()> {
+    if value.is_empty() {
+        return tx.set_setting(key, None);
+    }
+    let aad = [SETTING_LABEL, key.as_bytes()].concat();
+    let sealed = vault_crypto::seal(local.expose(), &aad, value)?;
+    tx.set_setting(key, Some(&sealed))
+}
+
 fn store_device(tx: &Tx<'_>, user: UserId, local: &Key32, device: &DeviceKeys) -> Result<()> {
     let seeds = device.to_seeds()?;
     let sealed = vault_crypto::seal(
@@ -495,6 +504,7 @@ fn enlist(
     let (signed, log) = keyring::add_device(log, &recovery, &user_key, described)?;
     let local = Key32::generate()?;
     tx.clear_settings()?;
+    tx.set_meta(pin::SLOT, &[])?;
     store_user_item(tx, &log, &signed)?;
     store_device(tx, log.id, &local, &device)?;
     store_passphrase(tx, log.id, &user_key, &local, passphrase, cost)?;
@@ -897,7 +907,15 @@ impl Session {
     /// # Errors
     /// As [`Session::edit`].
     pub fn purge(&mut self, id: EntryId) -> Result<()> {
-        let e = self.editor(id)?.purge();
+        // The contents stay closed: they go anyway, and in a shared vault they
+        // may be noise that someone sent.
+        let state = self.entries.get(&id).ok_or(Error::NotFound)?;
+        let summaries: Vec<&Summary> = state.heads.iter().map(|h| &h.summary).collect();
+        let entry = Entry {
+            summary: state.merged.clone().ok_or(Error::NotFound)?,
+            secrets: vault_model::Secrets::default(),
+        };
+        let e = entry.change(self.change()?, &summaries)?.purge();
         self.replace(id, &e).map(drop)
     }
 
@@ -1040,7 +1058,8 @@ impl Session {
     }
 
     /// Delete forever what has been in Recently deleted for 30 days, and drop
-    /// what revisions held that were replaced 90 days ago.
+    /// what revisions held that were replaced 90 days ago. What can't be deleted
+    /// waits for another time, such as an entry in a vault that's only read.
     ///
     /// # Errors
     /// As [`Session::edit`].
@@ -1056,13 +1075,11 @@ impl Session {
             })
             .map(|l| l.id)
             .collect();
-        for id in &old {
-            self.purge(*id)?;
-        }
+        let gone = old.iter().filter(|id| self.purge(**id).is_ok()).count();
         let tx = self.db.begin()?;
         tx.drop_contents(None, now().saturating_sub(KEEP_REPLACED))?;
         tx.commit()?;
-        Ok(old.len())
+        Ok(gone)
     }
 
     // ---- This device ---------------------------------------------------
@@ -1115,14 +1132,8 @@ impl Session {
     /// [`Error::ReadOnly`], or if it can't be written.
     pub fn set_setting(&mut self, key: &str, value: &[u8]) -> Result<()> {
         let local = self.local.as_ref().ok_or(Error::ReadOnly)?;
-        let aad = [SETTING_LABEL, key.as_bytes()].concat();
-        let sealed = if value.is_empty() {
-            None
-        } else {
-            Some(vault_crypto::seal(local.expose(), &aad, value)?)
-        };
         let tx = self.db.begin()?;
-        tx.set_setting(key, sealed.as_deref())?;
+        put_setting(&tx, local, key, value)?;
         tx.commit()
     }
 

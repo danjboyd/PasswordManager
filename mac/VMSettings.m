@@ -102,6 +102,7 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
   [_servers setOrientation: NSUserInterfaceLayoutOrientationVertical];
   [_servers setAlignment: NSLayoutAttributeLeading];
   [_servers setSpacing: 6];
+  [[[_servers widthAnchor] constraintEqualToConstant: 472] setActive: YES];
   _words = [self words: @""];
   return [NSStackView stackViewWithViews: @[_servers, _words]];
 }

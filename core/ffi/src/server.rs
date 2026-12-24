@@ -788,7 +788,8 @@ pub unsafe extern "C" fn vault_server_health(
                 let entry = session.open()?.entry(id);
                 match entry {
                     Ok(e) => health.look(id, &e),
-                    Err(Error::NotFound) => {}
+                    // Gone meanwhile, or noise that someone sent. `check` names it.
+                    Err(Error::NotFound | Error::Damaged(_) | Error::Crypto(_)) => {}
                     Err(e) => return Err(e.into()),
                 }
             }

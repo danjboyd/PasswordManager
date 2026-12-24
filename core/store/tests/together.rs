@@ -9,10 +9,10 @@ mod support;
 use std::path::Path;
 use support::lab::{COST, Lab, PASS, add, password, set};
 use vault_model::entry::Kind;
-use vault_model::{EntryId, VaultId, field};
+use vault_model::{EntryId, Value, VaultId, field};
 use vault_store::copy::CopyKey;
 use vault_store::session::read_recovery_code;
-use vault_store::{Error, Locked, Place, Session, Together};
+use vault_store::{Draft, Error, Locked, Place, Session, Together};
 use vault_verify::Role;
 
 const WORK: &str = "https://work";
@@ -378,4 +378,135 @@ fn leaving_a_server_says_what_would_be_lost() {
     assert_eq!(t.elsewhere().len(), 1);
     assert!(matches!(t.forget(place), Err(Error::NotFound)));
     assert!(matches!(t.forget(Place::MAIN), Err(Error::NotFound)));
+}
+
+/// A shared vault on `home` with Bo in it, and a second server called Work
+/// that has one entry of Ann's own.
+fn with_work(home: &Lab, work: &Lab) -> (Together, Session, VaultId, Place, EntryId) {
+    let mut ann = home.first();
+    let mut bo = home.person("bo", "Bo's computer");
+    let fam = ann.new_vault("Family").unwrap();
+    ann.share(&mut home.line(), fam, &bo.person_code(), Role::Member, "Bo")
+        .unwrap();
+    home.sync(&mut bo);
+    let mut t = Together::new(&home.path("a"), ann).unwrap();
+    let place = t.start("Work", "A").unwrap();
+    let code = work.server.borrow_mut().invite();
+    let s = t.at_mut(place).unwrap();
+    s.join(&mut work.line(), "https://work", &[7; 32], &code)
+        .unwrap();
+    let id = add(s, "Bank", "mine");
+    work.sync(s);
+    (t, bo, fam, place, id)
+}
+
+/// Put an entry with an ID of one's choice in a vault, as nobody honest would.
+fn plant(s: &mut Session, vault: VaultId, id: EntryId) {
+    let draft = Draft {
+        id,
+        changed: 1,
+        fields: vec![
+            (field::TITLE, 1, Value::text("Bank")),
+            (field::PASSWORD, 1, Value::text("planted")),
+        ],
+        earlier: Vec::new(),
+    };
+    assert_eq!(s.import(vault, vec![draft]).unwrap(), [id]);
+}
+
+#[test]
+fn nobody_can_put_an_entry_over_one_on_another_server() {
+    let (home, work) = (Lab::new(), Lab::new());
+    let (mut t, mut bo, fam, place, id) = with_work(&home, &work);
+    plant(&mut bo, fam, id);
+    home.sync(&mut bo);
+    home.sync(t.main_mut());
+    // Ann still sees hers and changes hers.
+    assert_eq!(t.place_of(id).unwrap(), place);
+    assert_eq!(t.list().iter().filter(|l| l.id == id).count(), 1);
+    set(t.with_mut(id).unwrap(), id, "changed");
+    home.sync(t.main_mut());
+    home.sync(&mut bo);
+    assert_eq!(password(&bo, id), "planted");
+    assert_eq!(password(t.at(place).unwrap(), id), "changed");
+    bo.purge(id).unwrap();
+    home.sync(&mut bo);
+    home.sync(t.main_mut());
+    assert_eq!(password(t.with(id).unwrap(), id), "changed");
+}
+
+#[test]
+fn the_same_entry_in_two_shared_vaults_is_nobodys() {
+    let (home, work) = (Lab::new(), Lab::new());
+    let (mut t, mut bo, fam, place, _) = with_work(&home, &work);
+    let mut cy = work.person("cy", "Cy's computer");
+    let s = t.at_mut(place).unwrap();
+    let team = s.new_vault("Team").unwrap();
+    s.share(
+        &mut work.line(),
+        team,
+        &cy.person_code(),
+        Role::Member,
+        "Cy",
+    )
+    .unwrap();
+    let id = EntryId([9; 16]);
+    plant(s, team, id);
+    work.sync(s);
+    work.sync(&mut cy);
+    plant(&mut bo, fam, id);
+    home.sync(&mut bo);
+    home.sync(t.main_mut());
+    // Both are shown, and neither can be changed by mistake for the other.
+    assert_eq!(t.list().iter().filter(|l| l.id == id).count(), 2);
+    assert!(matches!(t.with_mut(id), Err(Error::Refused(_))));
+    assert!(matches!(t.entry(id), Err(Error::Refused(_))));
+    bo.purge(id).unwrap();
+    home.sync(&mut bo);
+    home.sync(t.main_mut());
+    assert_eq!(t.place_of(id).unwrap(), place);
+}
+
+/// The program was stopped after a new server was joined, before it wrote that
+/// down. If the file is lost later, that must be said.
+#[test]
+fn a_server_that_was_joined_counts_as_one() {
+    let (home, work) = (Lab::new(), Lab::new());
+    let mut t = Together::new(&home.path("a"), home.first()).unwrap();
+    let slot = t.reserve("Work").unwrap();
+    let mut s = Session::create(&slot.path, slot.key.expose(), "A", COST).unwrap();
+    let code = work.server.borrow_mut().invite();
+    s.join(&mut work.line(), "https://work", &[7; 32], &code)
+        .unwrap();
+    drop((s, t));
+    let t = open(&home.path("a"), PASS);
+    assert!(matches!(t.slot(slot.place), Err(Error::Exists)));
+    drop(t);
+    std::fs::remove_file(&slot.path).unwrap();
+    let t = open(&home.path("a"), PASS);
+    assert_eq!(t.servers().len(), 2);
+    assert!(t.servers()[1].problem.is_some());
+}
+
+/// Someone in a shared vault sent a deleted entry with noise for contents. It
+/// can be deleted forever like any other, which opening the vault does in time.
+#[test]
+fn noise_in_a_deleted_entry_stops_nothing() {
+    let lab = Lab::new();
+    let mut s = lab.first();
+    let id = add(&mut s, "Old", "gone");
+    s.delete(id).unwrap();
+    drop(s);
+    let db = rusqlite::Connection::open(lab.path("a")).unwrap();
+    let n = db.execute(
+        "UPDATE items SET secrets = zeroblob(300) WHERE entry = ?1",
+        [&id.0[..]],
+    );
+    assert_eq!(n.unwrap(), 2);
+    drop(db);
+    let mut t = open(&lab.path("a"), PASS);
+    assert!(t.entry(id).is_err());
+    assert_eq!(t.deleted().len(), 1);
+    t.main_mut().purge(id).unwrap();
+    assert!(t.deleted().is_empty());
 }

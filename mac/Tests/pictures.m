@@ -143,6 +143,12 @@ run(VMApp *app)
   NSString *const secret = @"invented passphrase";
 
   until(^{ return [w isVisible]; });
+  /* A test isn't a program that someone just opened, so it must insist. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+  [NSApp activateIgnoringOtherApps: YES];
+#pragma clang diagnostic pop
+  [w makeKeyAndOrderFront: nil];
   check([[w contentViewController] isKindOfClass: [VMFirst class]], @"a new vault starts with the first screen");
   picture(w, @"1-welcome");
   press(w, @"Start");
@@ -175,6 +181,15 @@ run(VMApp *app)
   rest(0.3);
   [m selectKey: mail];
   check([m.list numberOfRows] == 8, @"five entries and three headings are listed");
+  {
+    NSRect all = [[w contentView] bounds], list = [[m.list enclosingScrollView] frame];
+    NSRect card = [[m.card view] frame];
+
+    printf("      window %s, list %s, card %s\n", [NSStringFromRect(all) UTF8String],
+           [NSStringFromRect(list) UTF8String], [NSStringFromRect(card) UTF8String]);
+    check(NSHeight(list) > NSHeight(all) - 120 && NSWidth(list) >= 230, @"the list fills its side");
+    check(NSHeight(card) > NSHeight(all) - 60 && NSWidth(card) >= 420, @"the card has the rest");
+  }
   picture(w, @"4-login");
 
   press(w, @"Show");

@@ -333,12 +333,12 @@ A device may also unlock with a PIN that its security chip checks. None of this 
 1. a 16-byte salt;
 2. what the system gives as the ID of this start of the computer;
 3. how many wrong PINs were typed since the last right one;
-4. the chip's own form of the sealed key, which only it can read;
+4. what the chip needs to give the key back, which only it can read;
 5. the local key, sealed with XChaCha20-Poly1305 under a random 32-byte key, with `"vault/pin/v1"` and the user ID as associated data.
 
 The random key is in no file. The chip has it, sealed under an authorization value: the PIN stretched with Argon2id (the salt in 1, and the least cost of section 1).
 
-On Linux the chip is a TPM 2.0. The key is sealed under an ECC P-256 primary key of the null hierarchy, whose seed the TPM replaces at every restart, so afterwards nobody can unseal it. The sealed object has `noDA` clear, so wrong PINs count towards the TPM's lockout. Commands that carry the key or use the PIN run in an HMAC session salted to the primary key, with AES-128-CFB parameter encryption. A TPM whose lockout is off, or gives a new try in less than 32 seconds, isn't used.
+On Linux the chip is a TPM 2.0. The key is sealed under an ECC P-256 primary key of the null hierarchy, in an object with `stClear` set. Part 4 is that object's saved context (`TPM2_ContextSave`): the sequence number (8 bytes), the saved handle and the hierarchy (4 bytes each), all big-endian, then the context blob. The TPM refuses it after every start except waking from sleep, even if the power was cut during sleep. The object itself is never written down, because it could be loaded again after such a cut. It has `noDA` clear, so wrong PINs count towards the TPM's lockout. Commands that carry the key or use the PIN run in an HMAC session salted to the primary key, with AES-128-CFB parameter encryption. A TPM whose lockout is off, or gives a new try in less than 32 seconds, isn't used.
 
 The setting `pin`, sealed under the local key like every setting, has the salt and the stretched PIN. After a restart, unlocking with the passphrase uses it to have the chip keep a new random key.
 

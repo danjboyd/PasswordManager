@@ -1,9 +1,11 @@
 //! A TPM 2.0 through the kernel's own resource manager.
 //!
-//! The key is sealed under a primary key of the *null hierarchy*. The TPM
-//! makes a new seed for that at every restart, so what was sealed before is
-//! lost for good, whoever has the disk. The sealed object counts wrong tries
-//! (`noDA` is clear), and the TPM's own lockout then stops everyone.
+//! The key is sealed under a primary key of the *null hierarchy*, whose seed
+//! changes at a full restart. That isn't enough: a TPM that was told to prepare
+//! for sleep keeps the seed when the power is cut instead. So the sealed object
+//! is `stClear`, and all we keep of it is a saved context, which the TPM refuses
+//! after every start that isn't waking from sleep. It counts wrong tries
+//! (`noDA` is clear), and the TPM's own lockout then stops guessing.
 //!
 //! Every command that carries a secret runs in a session salted to that
 //! primary key, with its parameters encrypted, so listening on the wires
@@ -19,12 +21,12 @@ use tss_esapi::interface_types::ecc::EccCurve;
 use tss_esapi::interface_types::resource_handles::Hierarchy;
 use tss_esapi::interface_types::session_handles::AuthSession;
 use tss_esapi::structures::{
-    Auth, Digest, EccPoint, KeyedHashScheme, Private, Public, PublicBuilder,
-    PublicEccParametersBuilder, PublicKeyedHashParameters, SensitiveData, SymmetricDefinition,
-    SymmetricDefinitionObject,
+    Auth, Digest, EccPoint, KeyedHashScheme, Public, PublicBuilder, PublicEccParametersBuilder,
+    PublicKeyedHashParameters, SensitiveData, SymmetricDefinition, SymmetricDefinitionObject,
 };
 use tss_esapi::tcti_ldr::TctiNameConf;
-use tss_esapi::traits::{Marshall as _, UnMarshall as _};
+use tss_esapi::tss2_esys::TPMS_CONTEXT;
+use tss_esapi::utils::TpmsContext;
 use tss_esapi::{Context, Error};
 use vault_crypto::LockedBuf;
 use vault_store::session::pin::{Chip, ChipError};
@@ -85,6 +87,7 @@ fn primary() -> tss_esapi::Result<Public> {
 fn sealed() -> tss_esapi::Result<Public> {
     let attributes = ObjectAttributesBuilder::new()
         .with_fixed_tpm(true)
+        .with_st_clear(true)
         .with_fixed_parent(true)
         .with_user_with_auth(true)
         .build()?;
@@ -95,6 +98,23 @@ fn sealed() -> tss_esapi::Result<Public> {
         .with_keyed_hash_parameters(PublicKeyedHashParameters::new(KeyedHashScheme::Null))
         .with_keyed_hash_unique_identifier(Digest::default())
         .build()
+}
+
+/// Read what [`Chip::keep`] gave.
+fn saved(kept: &[u8]) -> Option<TPMS_CONTEXT> {
+    let (sequence, rest) = kept.split_first_chunk()?;
+    let (handle, rest) = rest.split_first_chunk()?;
+    let (hierarchy, blob) = rest.split_first_chunk()?;
+    let mut c = TPMS_CONTEXT {
+        sequence: u64::from_be_bytes(*sequence),
+        savedHandle: u32::from_be_bytes(*handle),
+        hierarchy: u32::from_be_bytes(*hierarchy),
+        ..Default::default()
+    };
+    c.contextBlob.size = blob.len().try_into().ok()?;
+    let room = c.contextBlob.buffer.get_mut(..blob.len())?;
+    room.copy_from_slice(blob);
+    Some(c)
 }
 
 impl Tpm {
@@ -193,24 +213,32 @@ impl Chip for Tpm {
         let auth = Auth::try_from(auth.to_vec()).map_err(why)?;
         let data = SensitiveData::try_from(secret.to_vec()).map_err(why)?;
         let template = sealed().map_err(why)?;
-        let made =
-            self.with(|c, key| c.create(key, template, Some(auth), Some(data), None, None))?;
-        let public = made.out_public.marshall().map_err(why)?;
-        let length = u16::try_from(public.len()).map_err(|_| ChipError::Gone)?;
-        Ok([&length.to_be_bytes(), &public[..], made.out_private.value()].concat())
+        // Only the context leaves here. With the wrapped object itself, someone
+        // could load it again after a start.
+        let saved = self.with(|c, key| {
+            let made = c.create(key, template, Some(auth), Some(data), None, None)?;
+            let object = ObjectHandle::from(c.load(key, made.out_private, made.out_public)?);
+            let saved = c.execute_without_session(|c| c.context_save(object));
+            let _ = c.flush_context(object);
+            saved
+        })?;
+        let c = TPMS_CONTEXT::try_from(saved).map_err(why)?;
+        let blob = c.contextBlob.buffer.get(..c.contextBlob.size.into());
+        Ok([
+            &c.sequence.to_be_bytes()[..],
+            &c.savedHandle.to_be_bytes()[..],
+            &c.hierarchy.to_be_bytes()[..],
+            blob.ok_or(ChipError::Gone)?,
+        ]
+        .concat())
     }
 
     fn give(&mut self, auth: &[u8], kept: &[u8]) -> Result<LockedBuf, ChipError> {
-        let split = || {
-            let (length, rest) = kept.split_first_chunk::<2>()?;
-            rest.split_at_checked(usize::from(u16::from_be_bytes(*length)))
-        };
-        let (public, private) = split().ok_or(ChipError::Gone)?;
-        let public = Public::unmarshall(public).map_err(why)?;
-        let private = Private::try_from(private.to_vec()).map_err(why)?;
+        let saved = saved(kept).ok_or(ChipError::Gone)?;
+        let saved = TpmsContext::try_from(saved).map_err(why)?;
         let auth = Auth::try_from(auth.to_vec()).map_err(why)?;
-        let data = self.with(|c, key| {
-            let object = ObjectHandle::from(c.load(key, private, public)?);
+        let data = self.with(|c, _| {
+            let object = c.execute_without_session(|c| c.context_load(saved))?;
             let got = c.tr_set_auth(object, auth).and_then(|()| c.unseal(object));
             let _ = c.flush_context(object);
             got

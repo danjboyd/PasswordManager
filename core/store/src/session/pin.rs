@@ -3,11 +3,15 @@
 //!
 //! The chip holds a random key and gives it only for the right PIN. After
 //! wrong ones it stops answering, so a short PIN is enough. It forgets the key
-//! whenever the computer restarts, and then only the passphrase opens the
-//! vault. The PIN is never the only way in, and nothing that opens the vault
-//! is in the file.
+//! whenever the computer starts, and then only the passphrase opens the vault.
+//! The PIN is never the only way in, and nothing that opens the vault is in the
+//! file.
+//!
+//! The chip can be told to start counting again by any program that may use it,
+//! unless an administrator gave it a password against that. So the PIN is for
+//! people at this computer, and not against programs that already run here.
 
-use super::{LOCAL_KEY_LABEL, Locked, Session, context};
+use super::{LOCAL_KEY_LABEL, Locked, Session, context, put_setting};
 use crate::db::Reads as _;
 use crate::{Error, Result};
 use vault_crypto::passphrase::{Cost, SALT_LEN, stretch};
@@ -15,7 +19,7 @@ use vault_crypto::{Key32, LockedBuf, rng};
 use vault_model::{Blob, Value};
 use vault_verify::Fault;
 
-const SLOT: &str = "pin";
+pub(super) const SLOT: &str = "pin";
 /// The stretched PIN, among the sealed settings, to set it again after a restart.
 const KEPT: &str = "pin";
 const PIN_LABEL: &[u8] = b"vault/pin/v1";
@@ -193,13 +197,7 @@ impl Session {
         }
         let salt = rng::array();
         let auth = stretch(pin, &salt, Cost::MINIMUM)?;
-        self.hand_over(&salt, &auth, chip)?;
-        let mut kept = Vec::with_capacity(SALT_LEN + 32);
-        kept.extend_from_slice(&salt);
-        kept.extend_from_slice(auth.as_slice());
-        let done = self.set_setting(KEPT, &kept);
-        zeroize::Zeroize::zeroize(&mut kept);
-        done
+        self.hand_over(&salt, &auth, chip)
     }
 
     /// Go back to the passphrase alone.
@@ -207,9 +205,9 @@ impl Session {
     /// # Errors
     /// [`Error::ReadOnly`], or if it can't be written.
     pub fn drop_pin(&mut self) -> Result<()> {
-        // The file first: a setting left alone would only bring the PIN back.
-        self.set_setting(KEPT, &[])?;
+        let local = self.local.as_ref().ok_or(Error::ReadOnly)?;
         let tx = self.db.begin()?;
+        put_setting(&tx, local, KEPT, &[])?;
         tx.set_meta(SLOT, &[])?;
         tx.commit()
     }
@@ -256,8 +254,12 @@ impl Session {
                 local.expose(),
             )?,
         };
+        let mut again = zeroize::Zeroizing::new(Vec::with_capacity(SALT_LEN + 32));
+        again.extend_from_slice(salt);
+        again.extend_from_slice(auth.as_slice());
         let tx = self.db.begin()?;
         tx.set_meta(SLOT, &slot.write())?;
+        put_setting(&tx, local, KEPT, &again)?;
         tx.commit()
     }
 }
