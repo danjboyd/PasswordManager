@@ -1,0 +1,46 @@
+# Vault
+
+A password manager that keeps its vault on your own computer. "Vault" is a
+working name.
+
+**Don't keep real passwords in it yet.** It's early, and nobody outside the
+project has reviewed it. See the release rules in [docs/SPEC.md](docs/SPEC.md).
+
+| Part | Where |
+| --- | --- |
+| The core, in Rust: encryption, storage, merging, import and export | `core/` |
+| The `vault` command | `cli/` |
+| What every app shares, in Objective-C | `VaultKit/` |
+| The desktop app: GNUstep, Trellis and the Cromatica theme | `desktop/` |
+| The written format, test vectors and a separate reader in Python | `format/` |
+| What we decided, and where that differs from the spec | [DECISIONS.md](DECISIONS.md) |
+
+## Build the core and the command
+
+```sh
+cargo build -p vault
+cargo test --workspace
+target/debug/vault help
+```
+
+Some tests compare our files with KeePassXC's own command, so they need
+`keepassxc` installed.
+
+## Build the desktop app
+
+It needs clang, a GNUstep built for ARC, and a built
+[Trellis](https://github.com/danjboyd/gnustep-trellis) checkout at the commit in
+DECISIONS.md. Source `GNUstep.sh` first.
+
+```sh
+cargo build -p vault-ffi -p vault
+make -C VaultKit check
+make -C desktop TRELLIS=/path/to/gnustep-trellis
+```
+
+Run `desktop/Vault.app/Vault -GSTheme /path/to/Cromatica.theme`. To try it apart
+from your own vault, set `VAULT_FILE` to a new file name.
+
+## License
+
+LGPL-2.1-or-later. See [LICENSE](LICENSE).

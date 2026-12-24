@@ -87,6 +87,7 @@ static NSString *const draftKey = @"draft";
 {
   [_list setDataSource: self];
   [_list setAutohidesScrollers: YES];
+  [_list setHasHorizontalScroller: NO];
   [_searchField setDelegate: self];
   _shownRows = nil;
   [self fitWidth];
@@ -207,6 +208,8 @@ isTyping(id responder)
     {
       [_searchField setStringValue: @""];
       [_vault setSearch: @""];
+      [self refreshList];
+      [self selectionMoved];
       [self focusSearch: nil];
     }
   else if (_reportLines != nil)
@@ -276,9 +279,10 @@ isTyping(id responder)
     {
       if ([_vault hasCategories] && ![r isDraft])
         {
-          NSString *g = [r.category length] > 0 ? r.category : @"No category";
+          NSString *g = r.category;
 
-          if (![g isEqual: last])
+          /* Those without one come first, with no heading. */
+          if ([g length] > 0 && ![g isEqual: last])
             [a addObject: g];
           last = g;
         }
@@ -385,6 +389,15 @@ planeOfKind(VKKind kind)
   [VTFind(view, @"under") setStringValue: under];
   [(TRBoxView *)[VTFind(view, @"under") superview] setHidden: [under length] == 0
                                                   forSubview: VTFind(view, @"under")];
+  /* A reused row may have had one line where this one has two. */
+  if ([row isKindOfClass: [TRBoxView class]])
+    {
+      TRBoxView *names = (TRBoxView *)[VTFind(view, @"under") superview];
+
+      [names invalidateSubview: VTFind(view, @"name")];
+      [names invalidateSubview: VTFind(view, @"under")];
+      [row invalidateSubview: names];
+    }
   {
     TRIconImageView *glyph = VTFind(view, @"glyph");
 
@@ -628,6 +641,7 @@ hide(NSView *line, NSString *name, BOOL hidden)
       [VTFind(f, @"unchanged") setStringValue: e.changedText];
       hide(f, @"changed", !more);
       hide(f, @"unchanged", more);
+      hide(f, @"copyBar", ![e hasField: VKMainSecretOfKind(e.kind)]);
       if (e.kind != VKKindLogin && e.kind != VKKindWiFi)
         [copy setLabel: e.kind == VKKindCard ? @"Copy number" : @"Copy note" forSegment: 0];
     }
@@ -659,7 +673,7 @@ hide(NSView *line, NSString *name, BOOL hidden)
   VTAim(l, self, field);
   hide(l, @"show", !(has && hidden) || field == VKFieldOneTimeCode);
   hide(l, @"copy", !has || (hidden && field != VKFieldOneTimeCode && field != VKFieldCardCode && !replacing)
-       || field == VKFieldSite);
+       || field == VKFieldSite || field == VKFieldCategory);
   hide(l, @"open", !(has && field == VKFieldSite) || [self siteOf: e] == nil);
   if (!deleted && !replacing)
     [self onClick: VTFind(l, @"valueBox") do: ^{ [me edit: field]; }
@@ -969,7 +983,7 @@ textIn(id input)
 - (void) buildDraft
 {
   VKDraft *d = [_vault draft];
-  NSView *card = [self cardTitled: @"New password" kind: d.kind], *k = [self make: @"kinds"], *f, *h;
+  NSView *card = [self cardTitled: [_vault rowForKey: draftKey].title ?: @"New password" kind: d.kind], *k = [self make: @"kinds"], *f, *h;
   TRBoxView *lines = VTFind(card, @"lines");
   NSMutableArray *missing = [NSMutableArray array];
   NSArray *main = VKMainFieldsOfKind(d.kind);
@@ -1054,7 +1068,7 @@ textIn(id input)
 
 - (IBAction) pickKind: (id)sender
 {
-  [[_vault draft] setKind: [(NSSegmentedControl *)sender selectedSegment] + 1];
+  [_vault setDraftKind: [(NSSegmentedControl *)sender selectedSegment] + 1];
   [self refreshList];
   [self buildCard];
   [_window makeFirstResponder: [self draftInput: VKFieldTitle]];
@@ -1285,6 +1299,14 @@ textIn(id input)
     [_window makeFirstResponder: _searchField];
 }
 
+/* The app menu is still open while its command runs, and a panel can't take
+ * over until it has closed. So these wait for the next turn. */
+- (void) next: (SEL)what
+{
+  if ([_vault isUnlocked])
+    [self performSelector: what withObject: nil afterDelay: 0];
+}
+
 /* Show a question, and act if it isn't cancelled. */
 - (void) ask: (TRDialog *)d then: (void (^)(void))act
 {
@@ -1303,7 +1325,9 @@ textIn(id input)
   return nil;
 }
 
-- (IBAction) bringIn: (id)sender
+- (IBAction) bringIn: (id)sender { [self next: @selector(bringInNow)]; }
+
+- (void) bringInNow
 {
   NSString *path = VTChooseFile(@[@"kdbx", @"csv"]);
 
@@ -1328,6 +1352,24 @@ textIn(id input)
   [[_filePasswordField window] makeFirstResponder: _filePasswordField];
 }
 
+- (NSArray *) linesFor: (VKReport *)r from: (NSString *)path
+{
+  NSMutableArray *a = [NSMutableArray array];
+
+  [a addObject: r.added == 0 ? @"Nothing new was added."
+    : [NSString stringWithFormat: r.added == 1 ? @"%ld entry was added."
+    : @"%ld entries were added.", (long)r.added]];
+  if (r.already > 0)
+    [a addObject: [NSString stringWithFormat: r.already == 1 ? @"%ld was here already, so it was left alone."
+      : @"%ld were here already, so they were left alone.", (long)r.already]];
+  for (NSString *l in r.lines)
+    if ([l length] > 0)
+      [a addObject: l];
+  if ([[[path pathExtension] lowercaseString] isEqual: @"csv"])
+    [a addObject: @"The CSV file isn’t encrypted. Delete it once you’ve checked the entries."];
+  return a;
+}
+
 - (void) bringIn: (NSString *)path password: (NSString *)password
 {
   [_vault importFile: path password: password done: ^(VKReport *report, NSError *error) {
@@ -1335,7 +1377,7 @@ textIn(id input)
       return;
     self->_reportTitle = @"Brought in";
     self->_selected = nil;
-    self->_reportLines = report.lines;
+    self->_reportLines = [self linesFor: report from: path];
     [self refreshList];
     [self selectionMoved];
     self->_cardInFront = YES;
@@ -1344,7 +1386,9 @@ textIn(id input)
   }];
 }
 
-- (IBAction) exportKeePass: (id)sender
+- (IBAction) exportKeePass: (id)sender { [self next: @selector(exportKeePassNow)]; }
+
+- (void) exportKeePassNow
 {
   [_exportPasswordField setStringValue: @""];
   [_exportAgainField setStringValue: @""];
@@ -1368,7 +1412,9 @@ textIn(id input)
   [[_exportPasswordField window] makeFirstResponder: _exportPasswordField];
 }
 
-- (IBAction) exportCSV: (id)sender
+- (IBAction) exportCSV: (id)sender { [self next: @selector(exportCSVNow)]; }
+
+- (void) exportCSVNow
 {
   [self ask: _plainExport then: ^{
     NSString *path = VTChooseNewFile(@"Passwords.csv", @"csv");
@@ -1379,7 +1425,9 @@ textIn(id input)
   }];
 }
 
-- (IBAction) saveCopy: (id)sender
+- (IBAction) saveCopy: (id)sender { [self next: @selector(saveCopyNow)]; }
+
+- (void) saveCopyNow
 {
   NSString *path = VTChooseNewFile(@"Passwords.vaultcopy", @"vaultcopy");
   NSError *error = nil;
@@ -1388,7 +1436,9 @@ textIn(id input)
     (void)[self check: [_vault writeCopyTo: path error: &error] error: error];
 }
 
-- (IBAction) makeRecoveryCode: (id)sender
+- (IBAction) makeRecoveryCode: (id)sender { [self next: @selector(makeRecoveryCodeNow)]; }
+
+- (void) makeRecoveryCodeNow
 {
   NSError *error = nil;
   NSString *code = [_vault addRecoveryCode: &error];

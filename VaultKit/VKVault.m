@@ -878,6 +878,15 @@ static const NSUInteger undoMost = 50;
   return _draft;
 }
 
+- (void) setDraftKind: (VKKind)kind
+{
+  if (_draft == nil || _draft.kind == kind)
+    return;
+  _draft.kind = kind;
+  [self filter];
+  [self changed];
+}
+
 - (void) discardDraft
 {
   _draft = nil;

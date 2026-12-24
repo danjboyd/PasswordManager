@@ -27,7 +27,7 @@
             </column>
           </row>
         </template>
-        <template id="group"><label id="name" class="group"/></template>
+        <template id="group"><column class="group-row"><label id="name" class="group"/></column></template>
       </virtual>
       <text id="nothing" class="nothing" hidden="yes"/>
     </column>
@@ -171,7 +171,7 @@
 <style>
   .screen { flex: 1; background-color: var(--tr-cro-inspector, Window); }
   .body { flex: 1; min-height: 0; align-items: stretch; }
-  #searchField { width: 320px; height: 36px; }
+  #searchField { min-width: 200px; width: 230px; height: 36px; }
   .side { flex: 0 0 37%; min-width: 0; background-color: var(--tr-cro-sidebar, #dde4db); border-right: 1px solid var(--tr-cro-rule, #d8d2c4); }
   .list { flex: 1; padding: 6px 0; }
   .entry { min-height: 46px; margin-right: 10px; padding: 3px 12px 3px 14px; gap: 12px; align-items: center; border-top-right-radius: 3px; border-bottom-right-radius: 32px; }
@@ -183,7 +183,8 @@
   .name { font-size: 17px; color: var(--tr-cro-ink, CanvasText); }
   .under { font-size: 14px; color: var(--tr-cro-muted, GrayText); }
   .on { color: #fffdf6; }
-  .group { margin: 12px 18px 4px 18px; font-size: 15px; font-weight: 500; color: var(--tr-cro-muted, GrayText); }
+  .group-row { padding: 12px 18px 4px 18px; }
+  .group { font-size: 15px; font-weight: 500; color: var(--tr-cro-muted, GrayText); }
   .nothing { margin: 34px 20px; text-align: center; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
 
   .card-side { flex: 1; min-width: 0; }

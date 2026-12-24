@@ -83,6 +83,5 @@ VTChooseNewFile(NSString *name, NSString *type)
   NSSavePanel *p = [NSSavePanel savePanel];
 
   [p setAllowedFileTypes: @[type]];
-  [p setNameFieldStringValue: name];
-  return [p runModal] == NSOKButton ? [p filename] : nil;
+  return [p runModalForDirectory: nil file: name] == NSOKButton ? [p filename] : nil;
 }

@@ -141,6 +141,8 @@ typedef void (^VKDone)(NSError *_Nullable error);
 
 @property (readonly, nullable) VKDraft *draft;
 - (VKDraft *) startDraft;                    /* or the one there is */
+/* Change what the draft is. What was typed stays. */
+- (void) setDraftKind: (VKKind)kind;
 - (void) discardDraft;
 /* Returns the new entry's key. */
 - (nullable NSString *) saveDraft: (NSError **)error;

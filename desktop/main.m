@@ -39,7 +39,8 @@ group(NSMenu *menu, NSString *title)
 {
   NSMenu *menu = [[NSMenu alloc] initWithTitle: @"Vault"], *m;
 
-  m = group(menu, @"Show");
+  /* GNUstep turns a plain "Show" into "Hide", so this one has a hard space. */
+  m = group(menu, @"Show\u00a0");
   add(m, @"All passwords", @selector(showPasswords:), @"", 0, _main);
   add(m, @"Recently deleted", @selector(showDeleted:), @"", 0, _main);
   add(m, @"Search", @selector(focusSearch:), @"f", NSControlKeyMask, _main);
@@ -94,6 +95,9 @@ group(NSMenu *menu, NSString *title)
   [_first screenDidAppear];
   _timer = [NSTimer scheduledTimerWithTimeInterval: 1 target: self selector: @selector(tick:)
                                           userInfo: nil repeats: YES];
+  /* An open panel or menu mustn't keep the vault from locking. */
+  for (NSString *mode in @[NSModalPanelRunLoopMode, NSEventTrackingRunLoopMode])
+    [[NSRunLoop currentRunLoop] addTimer: _timer forMode: mode];
 }
 
 - (void) openedWith: (NSString *)file

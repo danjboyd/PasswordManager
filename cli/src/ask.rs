@@ -62,6 +62,10 @@ fn read(whole: bool) -> io::Result<Blob> {
         *slot = byte[0];
         at = at.saturating_add(1);
     }
+    // The newline that ends the last line isn't part of the text.
+    if whole && at > 0 && buf.as_slice().get(at - 1) == Some(&b'\n') {
+        at -= 1;
+    }
     zeroize::Zeroize::zeroize(&mut byte);
     let all = locked_blob(buf);
     let end = all.as_slice().get(..at).unwrap_or_default();

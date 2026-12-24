@@ -150,3 +150,16 @@ signs the log number and log hash from time to time, and signatures below that
 point may then be left out. The same vault would need about 21 MB. The cost is that
 a new device trusts that one signature for older history, where today it checks
 each author's own. Nothing is built, and nothing needs it before M3.
+
+## Desktop app (Dec 23, 2026)
+
+- **One-time codes** follow RFC 6238, which the spec needs but doesn't name. The
+  HMAC comes from aws-lc-rs, so there's no new library. SHA-1, SHA-256 and SHA-512
+  with 6 to 8 digits are known. Steam's and counter-based codes aren't, and the app
+  says so rather than show a wrong one. Copying copies the code, never its secret.
+- **Connect to a server** isn't on the first screen until there's a server to
+  connect to. **Use a saved copy** takes its place.
+- **File panels** are GNUstep's own, drawn by the theme. Everything else on screen
+  is a Trellis file in `desktop/Screens`.
+- **Only web addresses open.** A site that isn't http or https has no open button,
+  because an imported file could name anything.
