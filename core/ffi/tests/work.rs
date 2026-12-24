@@ -27,7 +27,7 @@ struct Bytes {
 unsafe extern "C" {
     fn vault_create(p: *const c_char, pass: Bytes, d: *const c_char, out: *mut *mut c_void) -> i32;
     fn vault_session_free(s: *mut c_void);
-    fn vault_server_new(s: *const c_void, out: *mut *mut c_void) -> i32;
+    fn vault_server_new(s: *const c_void, place: *const c_void, out: *mut *mut c_void) -> i32;
     fn vault_server_free(s: *mut c_void);
     fn vault_server_sync(s: *const c_void, restored: bool, out: *mut c_void) -> i32;
     fn vault_server_reason(s: *const c_void, out: *mut *mut c_void) -> i32;
@@ -113,7 +113,10 @@ fn a_work_account_connects_a_vault_and_keeps_it_connected() {
             vault_create(path.as_ptr(), pass, c"A".as_ptr(), &raw mut session),
             0
         );
-        assert_eq!(vault_server_new(session, &raw mut server), 0);
+        assert_eq!(
+            vault_server_new(session, std::ptr::null(), &raw mut server),
+            0
+        );
         let mut none = null_mut();
         // Without a server there's nothing to sign in to again.
         assert_eq!(

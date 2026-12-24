@@ -5,7 +5,7 @@ use crate::{Builder, Error, Read, Result, count, site};
 use std::collections::BTreeMap;
 use vault_crypto::sha512_256;
 use vault_model::{EntryId, Kind, Value, VaultId, field};
-use vault_store::{Session, now};
+use vault_store::{Entries, now};
 use zeroize::Zeroizing;
 
 /// Column names other password managers use, in lower case.
@@ -178,7 +178,7 @@ pub fn read(file: &[u8], vault: VaultId) -> Result<Read> {
 ///
 /// # Errors
 /// If an entry can't be opened.
-pub fn write(session: &Session) -> Result<Zeroizing<Vec<u8>>> {
+pub fn write(session: &impl Entries) -> Result<Zeroizing<Vec<u8>>> {
     let mut w = csv::Writer::from_writer(Vec::new());
     let bad = |_| Error::Unreadable("the file couldn't be made".into());
     w.write_record([
@@ -226,7 +226,7 @@ pub fn write(session: &Session) -> Result<Zeroizing<Vec<u8>>> {
                 Kind::Login => "Login",
                 Kind::Wifi => "Wi-Fi",
                 Kind::Card => "Card",
-                Kind::Note => "Note",
+                Kind::Note | Kind::Server => "Note",
             },
             s.text(field::NETWORK),
             secret(field::WIFI_SECURITY),

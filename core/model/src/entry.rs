@@ -73,15 +73,24 @@ pub enum Kind {
     Card = 3,
     /// A note.
     Note = 4,
+    /// A server this person uses, for their other computers. Lists of
+    /// entries leave it out.
+    Server = 5,
 }
 
 impl Kind {
     /// The kind with this number.
     #[must_use]
     pub fn from_number(n: u64) -> Option<Self> {
-        [Self::Login, Self::Wifi, Self::Card, Self::Note]
-            .into_iter()
-            .find(|k| *k as u64 == n)
+        [
+            Self::Login,
+            Self::Wifi,
+            Self::Card,
+            Self::Note,
+            Self::Server,
+        ]
+        .into_iter()
+        .find(|k| *k as u64 == n)
     }
 }
 

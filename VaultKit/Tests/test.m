@@ -105,12 +105,12 @@ withServer(NSString *dir, NSString *tool)
                done: ^(NSError *why) { CHECK(why == nil); paired = YES; }];
   CHECK(until(^{ return (BOOL)(code != nil); }));
   e = await(^(VKDone k) {
-    [a findComputerWithCode: @"AAAAA-BBBBB" done: ^(VKAsking *w, NSError *why) { CHECK(w == nil); k(why); }]; });
+    [a.mainServer findComputerWithCode: @"AAAAA-BBBBB" done: ^(VKAsking *w, NSError *why) { CHECK(w == nil); k(why); }]; });
   CHECK(e != nil);
   CHECK(await(^(VKDone k) {
-    [a findComputerWithCode: code done: ^(VKAsking *w, NSError *why) { asking = w; k(why); }]; }) == nil);
+    [a.mainServer findComputerWithCode: code done: ^(VKAsking *w, NSError *why) { asking = w; k(why); }]; }) == nil);
   SAME(asking.name, [[NSProcessInfo processInfo] hostName]);
-  CHECK(await(^(VKDone k) { [a letIn: asking done: k]; }) == nil);
+  CHECK(await(^(VKDone k) { [a.mainServer letIn: asking done: k]; }) == nil);
   CHECK(until(^{ return paired; }));
   CHECK([a.devices count] == 2 && [a.devices[0] isThis] && ![a.devices[1] isThis]);
   SAME(passwordOf(b, @"Mail"), @"First-1");
@@ -136,8 +136,8 @@ withServer(NSString *dir, NSString *tool)
   CHECK([start timeIntervalSinceNow] > -0.5);
   CHECK(await(^(VKDone k) { [a unlockWithPassphrase: @"one" done: k]; }) == nil);
   CHECK(run(@"start") == 0);
-  [a syncNow];
-  [b syncNow];
+  [a.mainServer syncNow];
+  [b.mainServer syncNow];
   CHECK(until(^{ return [passwordOf(b, @"Offline") isEqual: @"Fourth-4"]; }));
 
   /* A recovery code, and the vault brought back from a copy with it. */
@@ -151,10 +151,10 @@ withServer(NSString *dir, NSString *tool)
     [c meetServer: address done: ^(NSString *p, NSError *why) { print = p; k(why); }]; }) == nil);
   SAME(print, @"");
   e = await(^(VKDone k) {
-    [c reconnectTo: address fingerprint: print recoveryCode: code done: k]; });
+    [c.mainServer reconnectTo: address fingerprint: print recoveryCode: code done: k]; });
   CHECK(e != nil);
   CHECK(await(^(VKDone k) {
-    [c reconnectTo: address fingerprint: print recoveryCode: paper done: k]; }) == nil);
+    [c.mainServer reconnectTo: address fingerprint: print recoveryCode: paper done: k]; }) == nil);
   CHECK(until(^{ return (BOOL)([a.devices count] == 4); }));
 
   /* The server is put back to before a change. Nobody accepts it unasked. */
@@ -164,7 +164,7 @@ withServer(NSString *dir, NSString *tool)
   CHECK(run(@"restore") == 0);
   CHECK(until(^{ return (BOOL)(a.syncState == VKSyncRestored); }));
   CHECK([a.syncProblem hasPrefix: @"The server has 1 fewer changes than before."]);
-  [a confirmRestoredServer];
+  [a.mainServer confirmRestored];
   CHECK(until(^{ return (BOOL)(a.syncState == VKSyncDone); }));
   CHECK(until(^{ return (BOOL)(b.syncState == VKSyncDone); }));
   SAME(passwordOf(b, [a.rows[0] title]), @"Fifth-5");
@@ -173,7 +173,7 @@ withServer(NSString *dir, NSString *tool)
   for (VKDevice *d in a.devices)
     if (!d.isRecoveryCode && ![d.key isEqual: [a.devices[0] key]])
       {
-        e = await(^(VKDone k) { [a removeDevice: d.key done: k]; });
+        e = await(^(VKDone k) { [a.mainServer removeDevice: d.key done: k]; });
         CHECK(e == nil);
       }
   CHECK(until(^{ return (BOOL)(b.syncState == VKSyncStopped && c.syncState == VKSyncStopped); }));
@@ -201,6 +201,150 @@ said(NSString *command)
     stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
+static VKServer *
+serverNamed(VKVault *v, NSString *title)
+{
+  for (VKServer *s in v.servers)
+    if ([s.title isEqual: title])
+      return s;
+  return nil;
+}
+
+/* One person with two servers, on two computers. */
+static void
+withServers(NSString *dir, NSString *tool)
+{
+  NSDictionary *env = [[NSProcessInfo processInfo] environment];
+  NSString *home = [env[@"VAULT_TEST_ADMIN"] stringByAppendingString: @" invite"];
+  NSString *work = [env[@"VAULT_TEST_ADMIN2"] stringByAppendingString: @" invite"];
+  NSString *path = [dir stringByAppendingPathComponent: @"two.db"];
+  VKVault *a = [[VKVault alloc] initWithPath: path vaultTool: tool];
+  VKVault *b = [[VKVault alloc] initWithPath: [dir stringByAppendingPathComponent: @"two-b.db"]
+                                   vaultTool: tool];
+  __block NSString *homeCode = nil, *workCode = nil, *shown = nil;
+  __block VKAsking *asking = nil;
+  __block BOOL ended = NO;
+  NSString *used, *bank, *mail, *copy = [dir stringByAppendingPathComponent: @"two.vaultcopy"];
+  NSError *e = nil;
+  VKDraft *d;
+  VKServer *w;
+
+  CHECK(await(^(VKDone k) { [a createWithPassphrase: @"invented" done: k]; }) == nil);
+  bank = add(a, @{@(VKFieldTitle): @"Bank", @(VKFieldPassword): @"b1"});
+  CHECK([a.servers count] == 1 && a.mainServer.isMain);
+  SAME(a.mainServer.title, @"This computer");
+  CHECK(await(^(VKDone k) { [a joinWithInvitation: said(home) done: k]; }) == nil);
+  used = said(work);
+  e = await(^(VKDone k) { [a joinWithInvitation: used as: @" " done: k]; });
+  SAME([e localizedDescription], @"Give it a name of up to 80 letters, such as Work.");
+  CHECK(await(^(VKDone k) { [a joinWithInvitation: used as: @"Work" done: k]; }) == nil);
+  e = await(^(VKDone k) { [a joinWithInvitation: used as: @"Third" done: k]; });
+  CHECK(e != nil && [a.servers count] == 2);
+  e = await(^(VKDone k) { [a joinWithInvitation: used as: @"work" done: k]; });
+  SAME([e localizedDescription], @"You call another server that. Give it a different name.");
+  w = serverNamed(a, @"Work");
+  CHECK(w != nil && until(^{ return (BOOL)(w.state == VKSyncDone); }));
+  CHECK(![w.personCode isEqual: a.mainServer.personCode]);
+  CHECK(until(^{ return (BOOL)(a.syncState == VKSyncDone); }));
+
+  /* One list. The server is a word under those that aren't on the main one. */
+  d = [a startDraft];
+  [d setText: @"Mail" forField: VKFieldTitle];
+  [d setText: @"m1" forField: VKFieldPassword];
+  for (VKVaultInfo *v in a.vaults)
+    if ([v.serverKey isEqual: w.key])
+      d.vaultKey = v.key;
+  mail = [a saveDraft: NULL];
+  SAME(titles(a), @"Bank,Mail");
+  SAME([a subtitleOf: [a rowForKey: mail]], @"Work");
+  SAME([a subtitleOf: [a rowForKey: bank]], @"");
+  SAME([[a.vaults valueForKey: @"name"] componentsJoinedByString: @","], @"Private,Work");
+  CHECK([a makeVault: @"Team" on: w error: NULL] != nil);
+  SAME([[a.vaults valueForKey: @"name"] componentsJoinedByString: @","], @"Private,Work,Work · Team");
+
+  /* Moving there, and one Undo for both. */
+  CHECK((used = [a moveKey: bank toVault: [a.vaults[1] key] error: NULL]) != nil);
+  SAME(a.message, @"Moved Bank to Work.");
+  CHECK([a messageHasUndo] && ![used isEqual: bank]);
+  SAME([a subtitleOf: [a rowForKey: used]], @"Work");
+  SAME([a undo: NULL], bank);
+  SAME(titles(a), @"Bank,Mail");
+  SAME([a subtitleOf: [a rowForKey: bank]], @"");
+  SAME(passwordOf(a, @"Bank"), @"b1");
+
+  /* One passphrase, and a saved copy of each. */
+  CHECK([a writeCopyTo: copy error: NULL]);
+  CHECK([[NSFileManager defaultManager] fileExistsAtPath:
+    [dir stringByAppendingPathComponent: @"two Work.vaultcopy"]]);
+  CHECK(await(^(VKDone k) {
+    [a addRecoveryCode: ^(NSString *c, NSError *why) { homeCode = c; k(why); }]; }) == nil);
+  CHECK(await(^(VKDone k) {
+    [w addRecoveryCode: ^(NSString *c, NSError *why) { workCode = c; k(why); }]; }) == nil);
+  CHECK(until(^{ return (BOOL)(w.state == VKSyncDone && a.syncState == VKSyncDone); }));
+  [a lock];
+  CHECK([a.servers count] == 0);
+  CHECK(await(^(VKDone k) { [a unlockWithPassphrase: @"invented" done: k]; }) == nil);
+  SAME(titles(a), @"Bank,Mail");
+  w = serverNamed(a, @"Work");
+  CHECK(until(^{ return (BOOL)(w.state == VKSyncDone && a.syncState == VKSyncDone); }));
+  SAME(a.reminder, @"Synced");
+
+  /* Another computer hears of the second one, and pairs with it too. */
+  CHECK(await(^(VKDone k) {
+    [b recoverFromServer: env[@"VAULT_TEST_ADDRESS"] fingerprint: @"" recoveryCode: homeCode
+              passphrase: @"other" open: ^(NSString *u) { (void)u; } done: k]; }) == nil);
+  SAME(titles(b), @"Bank");
+  CHECK([b.servers count] == 2 && [b.servers[1] isElsewhere]);
+  SAME([b.servers[1] title], @"Work");
+  SAME([b.servers[1] address], env[@"VAULT_TEST_ADDRESS2"]);
+  [b pairWithServer: [b.servers[1] address] as: @"Work" showCode: ^(NSString *c) { shown = c; }
+               done: ^(NSError *why) { CHECK(why == nil); ended = YES; }];
+  CHECK(until(^{ return (BOOL)(shown != nil); }));
+  CHECK(await(^(VKDone k) {
+    [w findComputerWithCode: shown done: ^(VKAsking *c, NSError *why) { asking = c; k(why); }]; }) == nil);
+  CHECK(await(^(VKDone k) { [w letIn: asking done: k]; }) == nil);
+  CHECK(until(^{ return ended; }));
+  SAME(titles(b), @"Bank,Mail");
+  CHECK([b.servers count] == 2 && ![b.servers[1] isElsewhere]);
+  CHECK([[b.servers[1] devices] count] == 3);
+
+  /* What changes in one place arrives from both. */
+  CHECK([a setText: @"m2" forField: VKFieldPassword ofKey: mail error: NULL]);
+  CHECK(until(^{ return [passwordOf(b, @"Mail") isEqual: @"m2"]; }));
+
+  /* Leaving it, and coming back with the recovery code. */
+  CHECK([serverNamed(b, @"Work") loss] == VKLossNone);
+  CHECK([b removeServer: serverNamed(b, @"Work").key error: NULL]);
+  SAME(b.message, @"“Work” is off this computer.");
+  SAME(titles(b), @"Bank");
+  CHECK([b.servers[1] isElsewhere]);
+  e = await(^(VKDone k) {
+    [b recoverFromServer: env[@"VAULT_TEST_ADDRESS2"] fingerprint: @"" recoveryCode: homeCode
+                      as: @"Office" open: ^(NSString *u) { (void)u; } done: k]; });
+  CHECK([e code] != 0 && [b.servers count] == 2);
+  CHECK(await(^(VKDone k) {
+    [b recoverFromServer: env[@"VAULT_TEST_ADDRESS2"] fingerprint: @"" recoveryCode: workCode
+                      as: @"Office" open: ^(NSString *u) { (void)u; } done: k]; }) == nil);
+  SAME(titles(b), @"Bank,Mail");
+  CHECK([b callServer: serverNamed(b, @"Office").key name: @"Work" error: NULL]);
+  CHECK(![b callServer: b.mainServer.key name: @"work" error: &e]);
+  CHECK([b callServer: b.mainServer.key name: @"Home" error: NULL]);
+  SAME([b.servers[0] title], @"Home");
+
+  /* Locking while one is being added leaves nothing half done. */
+  ended = NO;
+  shown = nil;
+  [b pairWithServer: env[@"VAULT_TEST_ADDRESS2"] as: @"Third" showCode: ^(NSString *c) { shown = c; }
+               done: ^(NSError *why) { CHECK(why != nil); ended = YES; }];
+  CHECK(until(^{ return (BOOL)(shown != nil); }));
+  [b lock];
+  CHECK(until(^{ return ended; }));
+  CHECK(await(^(VKDone k) { [b unlockWithPassphrase: @"other" done: k]; }) == nil);
+  CHECK([b.servers count] == 2);
+  [a lock];
+  [b lock];
+}
+
 /* Two people, a vault they share, and one of them removed. */
 static void
 withPeople(NSString *dir, NSString *tool)
@@ -226,12 +370,12 @@ withPeople(NSString *dir, NSString *tool)
   bank = add(ann, @{@(VKFieldTitle): @"Bank", @(VKFieldPassword): @"b1"});
 
   /* A vault to share. Two can't have one name. */
-  team = [ann makeVault: @" Team " error: &e];
+  team = [ann makeVault: @" Team " on: ann.mainServer error: &e];
   CHECK(team != nil && [ann.vaults count] == 2);
   SAME([ann vaultForKey: team].name, @"Team");
-  CHECK([ann makeVault: @"TEAM" error: &e] == nil);
+  CHECK([ann makeVault: @"TEAM" on: ann.mainServer error: &e] == nil);
   SAME([e localizedDescription], @"There’s already a vault with that name.");
-  CHECK([ann makeVault: @" " error: &e] == nil);
+  CHECK([ann makeVault: @" " on: ann.mainServer error: &e] == nil);
   SAME([e localizedDescription], @"Give it a name of up to 80 letters.");
   tomCode = tom.personCode;
   CHECK([tomCode length] == 24 && ![tomCode isEqual: ann.personCode]);
@@ -336,7 +480,7 @@ withPeople(NSString *dir, NSString *tool)
   for (int locks = 0; locks < 2; locks++)
     {
       ended = NO;
-      [tom signInTo: env[@"VAULT_TEST_ADDRESS"] fingerprint: @""
+      [tom.mainServer signInTo: env[@"VAULT_TEST_ADDRESS"] fingerprint: @""
                open: ^(NSString *url) { page = url; }
                done: ^(NSError *why) {
         ended = YES;
@@ -366,7 +510,7 @@ withPeople(NSString *dir, NSString *tool)
     add(tom, @{@(VKFieldTitle): @"Boat", @(VKFieldPassword): @"b9"});
     CHECK(await(^(VKDone k) {
       [tom addRecoveryCode: ^(NSString *c, NSError *why) { paper = c; k(why); }]; }) == nil);
-    [tom syncNow];
+    [tom.mainServer syncNow];
     CHECK(until(^{ return (BOOL)(tom.syncState == VKSyncDone); }));
     [tom lock];
     CHECK(await(^(VKDone k) {
@@ -582,7 +726,8 @@ main(int argc, char **argv)
       if (getenv("VAULT_TEST_ADDRESS") != NULL)
         {
           withServer(dir, tool);
-          withPeople(dir, tool);
+          withServers(dir, tool);
+      withPeople(dir, tool);
         }
       [[NSFileManager defaultManager] removeItemAtPath: dir error: NULL];
       fprintf(stderr, failures ? "VaultKit: %d checks failed\n" : "VaultKit: all checks passed\n",

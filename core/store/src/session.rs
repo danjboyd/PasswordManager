@@ -4,6 +4,7 @@ pub mod relay;
 pub mod send;
 pub mod shared;
 pub mod sync;
+pub mod together;
 
 use crate::copy::{Copy, CopyKey, CopyVault, PassphraseBox, seal_user_key};
 use crate::db::{Db, Reads, Tx};
@@ -14,7 +15,7 @@ use std::path::Path;
 use vault_crypto::keys::{DeviceKeys, KemSecret};
 use vault_crypto::passphrase::{Cost, RECOVERY_LEN, from_code, stretch, to_code};
 use vault_crypto::{Key32, rng};
-use vault_model::entry::{Change, Dot, Editor, imported};
+use vault_model::entry::{Change, Dot, Editor, Kind, imported};
 use vault_model::merge::{Merged, merge, merge_summaries};
 use vault_model::{
     Blob, DeviceId, Entry, EntryId, RevisionId, Summary, UserId, Value, VaultId, field,
@@ -77,6 +78,15 @@ pub struct Listed<'a> {
     pub vault: VaultId,
     /// What the list shows and searches.
     pub summary: &'a Summary,
+}
+
+fn by_title(rows: &mut [Listed<'_>]) {
+    rows.sort_by_cached_key(|l| {
+        (
+            Blob::from(l.summary.text(field::TITLE).to_lowercase().into_bytes()),
+            l.id,
+        )
+    });
 }
 
 /// An entry to import.
@@ -690,6 +700,10 @@ impl Session {
             .iter()
             .filter_map(|(id, e)| {
                 let summary = e.merged.as_ref()?;
+                // A list of servers isn't for this list.
+                if summary.kind() == Kind::Server {
+                    return None;
+                }
                 (summary.is_deleted() == deleted).then_some(Listed {
                     id: *id,
                     vault: e.vault,
@@ -697,12 +711,7 @@ impl Session {
                 })
             })
             .collect();
-        out.sort_by_cached_key(|l| {
-            (
-                Blob::from(l.summary.text(field::TITLE).to_lowercase().into_bytes()),
-                l.id,
-            )
-        });
+        by_title(&mut out);
         out
     }
 
@@ -1252,7 +1261,7 @@ impl Session {
         for (vault, item) in &statements {
             tx.add_item(*vault, item, None)?;
         }
-        reseal_copy(&tx, local, self.user, &user_key)?;
+        together::follow_user_key(&tx, local, self.user, &self.user_key, &user_key)?;
         tx.commit()?;
         self.people = people;
         self.user_key = user_key;

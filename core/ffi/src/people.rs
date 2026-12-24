@@ -18,6 +18,7 @@ pub struct VaultVaults(Vec<Row>);
 
 #[derive(Debug)]
 struct Row {
+    place: Place,
     info: Info,
     entries: usize,
     /// The code of each member.
@@ -29,6 +30,7 @@ struct Row {
 #[derive(Debug, Clone, Copy)]
 pub struct VaultInfo {
     id: VaultId,
+    place: VaultId,
     is_private: bool,
     is_owner: bool,
     has_left: bool,
@@ -67,7 +69,11 @@ pub unsafe extern "C" fn vault_vaults(
         give(out, || {
             let s = object(session)?.0.open()?;
             let list = s.list();
-            let all = s.vaults().into_iter().map(|info| Row {
+            let all = s
+                .all()
+                .flat_map(|(p, s)| s.vaults().into_iter().map(move |v| (p, v)));
+            let all = all.map(|(place, info)| Row {
+                place,
                 entries: list.iter().filter(|l| l.vault == info.id).count(),
                 codes: info.members.iter().map(|m| person_code(m.id)).collect(),
                 info,
@@ -97,6 +103,7 @@ pub unsafe extern "C" fn vault_vaults_row(
             out,
             VaultInfo {
                 id: VaultId { bytes: v.id.0 },
+                place: VaultId { bytes: row.place.0 },
                 is_private: v.private,
                 is_owner: v.members.iter().any(|m| m.me && m.role == Role::Owner),
                 has_left: v.left,
@@ -148,12 +155,13 @@ pub unsafe extern "C" fn vault_vaults_free(vaults: *mut VaultVaults) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_person_code(
     session: *const VaultSession,
+    place: *const VaultId,
     out: *mut *mut VaultText,
 ) -> VaultStatus {
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let code = object(session)?.0.open()?.person_code();
+            let code = object(session)?.0.open()?.at(which(place))?.person_code();
             Ok(VaultText(Blob::from(code.as_bytes())))
         })
     })
@@ -181,14 +189,16 @@ fn fresh<'a>(s: &Session, name: &'a str, but: Option<VaultId>) -> Outcome<&'a st
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_new_vault(
     session: *mut VaultSession,
+    place: *const VaultId,
     name: VaultBytes,
     out: *mut VaultId,
 ) -> VaultStatus {
     call(|| {
         // SAFETY: vault.h's contract.
-        let (s, name) = unsafe { (object(session)?, name.text()?) };
+        let (s, at, name) = unsafe { (object(session)?, which(place), name.text()?) };
         let mut s = s.0.open()?;
-        let name = fresh(&s, name, None)?;
+        let s = s.at_mut(at)?;
+        let name = fresh(s, name, None)?;
         let id = s.new_vault(name)?;
         // SAFETY: vault.h's contract.
         unsafe { put(out, VaultId { bytes: id.0 }) };
@@ -207,7 +217,7 @@ pub unsafe extern "C" fn vault_add_to(
         // SAFETY: vault.h's contract.
         let (s, vault, edit) = unsafe { (object(session)?, object(vault)?, object(edit)?) };
         let to = vault_model::VaultId(vault.bytes);
-        let undo = s.0.open()?.add(to, |e| edit.apply(e))?;
+        let undo = s.0.open()?.with_vault(to)?.add(to, |e| edit.apply(e))?;
         // SAFETY: vault.h's contract.
         unsafe { put(out, undo.into()) };
         Ok(())
@@ -219,7 +229,7 @@ pub unsafe extern "C" fn vault_move(
     session: *mut VaultSession,
     id: *const VaultId,
     vault: *const VaultId,
-    out: *mut VaultId,
+    out: *mut VaultMoved,
 ) -> VaultStatus {
     call(|| {
         // SAFETY: vault.h's contract.
@@ -227,8 +237,40 @@ pub unsafe extern "C" fn vault_move(
         let to = vault_model::VaultId(vault.bytes);
         let new = s.0.open()?.move_entry(EntryId(id.bytes), to)?;
         // SAFETY: vault.h's contract.
-        unsafe { put(out, VaultId { bytes: new.0 }) };
+        unsafe {
+            put(
+                out,
+                VaultMoved {
+                    added: new.added.into(),
+                    deleted: new.deleted.into(),
+                },
+            );
+        }
         Ok(())
+    })
+}
+
+/// As in `vault.h`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct VaultMoved {
+    added: VaultUndo,
+    deleted: VaultUndo,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_move_back(
+    session: *mut VaultSession,
+    moved: *const VaultMoved,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (s, m) = unsafe { (object(session)?, object(moved)?) };
+        let moved = vault_store::session::together::Moved {
+            added: m.added.undo(),
+            deleted: m.deleted.undo(),
+        };
+        Ok(s.0.open()?.move_back(&moved)?)
     })
 }
 
@@ -242,7 +284,9 @@ pub unsafe extern "C" fn vault_name_person(
         // SAFETY: vault.h's contract.
         let (s, code, name) = unsafe { (object(session)?, code.text()?, name.text()?) };
         let mut s = s.0.open()?;
-        let who = member(&s, None, code)?;
+        let mut all = s.all_mut();
+        let found = all.find_map(|(_, s)| Some((member(s, None, code).ok()?, s)));
+        let (who, s) = found.ok_or(VaultStatus::NotFound)?;
         Ok(s.set_name(who, name)?)
     })
 }
@@ -255,7 +299,8 @@ pub unsafe extern "C" fn vault_forget_seen(
     call(|| {
         // SAFETY: vault.h's contract.
         let (s, id) = unsafe { (object(session)?, object(id)?) };
-        Ok(s.0.open()?.forget_seen(EntryId(id.bytes))?)
+        let id = EntryId(id.bytes);
+        Ok(s.0.open()?.with_mut(id)?.forget_seen(id)?)
     })
 }
 
@@ -294,10 +339,7 @@ pub unsafe extern "C" fn vault_server_share(
         };
         let vault = vault_model::VaultId(vault.bytes);
         let mut line = server.patient(server.line()?);
-        let r = server
-            .session
-            .open()?
-            .share(&mut line, vault, code, role, name);
+        let r = server.with(|s| s.share(&mut line, vault, code, role, name))?;
         server.told(r).map(drop)
     })
 }
@@ -312,9 +354,10 @@ pub unsafe extern "C" fn vault_server_unshare(
         // SAFETY: vault.h's contract.
         let (server, vault, code) = unsafe { (object(server)?, *object(vault)?, code.text()?) };
         let mut line = server.patient(server.line()?);
-        let mut s = server.session.open()?;
-        let who = member(&s, Some(vault), code)?;
-        let r = s.unshare(&mut line, vault_model::VaultId(vault.bytes), who);
+        let r = server.with(|s| {
+            let who = member(s, Some(vault), code)?;
+            Outcome::Ok(s.unshare(&mut line, vault_model::VaultId(vault.bytes), who))
+        })??;
         server.told(r).map(drop)
     })
 }
@@ -329,9 +372,10 @@ pub unsafe extern "C" fn vault_server_rename_vault(
         // SAFETY: vault.h's contract.
         let (server, vault, name) = unsafe { (object(server)?, *object(vault)?, name.text()?) };
         let mut line = server.patient(server.line()?);
-        let mut s = server.session.open()?;
-        let name = fresh(&s, name, Some(vault))?;
-        let r = s.rename_vault(&mut line, vault_model::VaultId(vault.bytes), name);
+        let r = server.with(|s| {
+            let name = fresh(s, name, Some(vault))?;
+            Outcome::Ok(s.rename_vault(&mut line, vault_model::VaultId(vault.bytes), name))
+        })??;
         server.told(r)
     })
 }
@@ -361,7 +405,7 @@ pub unsafe extern "C" fn vault_sign_in_start(
     call(|| unsafe {
         give(out, || {
             let had = match server.as_ref() {
-                Some(s) => s.session.open()?.link()?,
+                Some(s) => s.with(|s| s.link())??,
                 None => None,
             };
             let (at, pin, again) = match (had, address.is_null()) {
@@ -445,16 +489,19 @@ pub unsafe extern "C" fn vault_sign_in_finish(
         // Nobody holds the session meanwhile, but locking it ends the wait.
         let got = server.told(s.wait(|| server.session.closing.load(Ordering::SeqCst)))?;
         let mut line = server.patient(Https::new(&s.at, &s.pin)?);
-        let mut session = server.session.open()?;
-        // Whoever stopped it a moment ago was told that nothing happens.
-        if s.stopped() {
-            return server.told(Err(Error::Refused("sign-in-stopped".into())));
-        }
-        server.told(if s.again {
-            session.signed_in_again(&mut line, &got.code, &got.secret)
-        } else {
-            session.join_signed_in(&mut line, &s.at, &s.pin, &got.code, &got.secret)
-        })
+        let r = server.with(|session| {
+            // Whoever stopped it a moment ago was told that nothing happens.
+            if s.stopped() {
+                Err(Error::Refused("sign-in-stopped".into()))
+            } else if s.again {
+                session.signed_in_again(&mut line, &got.code, &got.secret)
+            } else {
+                session.join_signed_in(&mut line, &s.at, &s.pin, &got.code, &got.secret)
+            }
+        })?;
+        server.told(r)?;
+        server.joined();
+        Ok(())
     })
 }
 
@@ -474,7 +521,7 @@ pub unsafe extern "C" fn vault_changed_by(
     call(|| unsafe {
         give(out, || {
             let id = EntryId(object(id)?.bytes);
-            let name = object(session)?.0.open()?.changed_by(id);
+            let name = object(session)?.0.open()?.with(id)?.changed_by(id);
             Ok(VaultText(Blob::from(
                 name.ok_or(VaultStatus::NotFound)?.as_bytes(),
             )))

@@ -38,7 +38,8 @@ reasonOf(VaultServer *server)
   void (^_report)(VKSynced *);     /* main thread only */
 }
 
-- (instancetype) initWithSession: (VaultSession *)session report: (void (^)(VKSynced *))report
+- (instancetype) initWithSession: (VaultSession *)session place: (VaultID)place
+                          report: (void (^)(VKSynced *))report
 {
   VaultServer *one = NULL, *two = NULL;
 
@@ -48,7 +49,8 @@ reasonOf(VaultServer *server)
   _jobs = [NSMutableArray array];
   _report = [report copy];
   _awake = YES;
-  if (vault_server_new(session, &one) != VAULT_OK || vault_server_new(session, &two) != VAULT_OK)
+  if (vault_server_new(session, &place, &one) != VAULT_OK 
+      || vault_server_new(session, &place, &two) != VAULT_OK)
     {
       vault_server_free(one);
       return nil;

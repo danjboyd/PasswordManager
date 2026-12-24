@@ -18,7 +18,7 @@ typedef VaultStatus (^VKJob)(VaultServer *server);
 
 @interface VKSync : NSObject
 /* `report` is called on the main thread after each try. */
-- (instancetype) initWithSession: (VaultSession *)session
+- (instancetype) initWithSession: (VaultSession *)session place: (VaultID)place
                           report: (void (^)(VKSynced *))report;
 /* Something changed here: sync soon. */
 - (void) wake;

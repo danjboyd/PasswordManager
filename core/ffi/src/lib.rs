@@ -3,6 +3,7 @@
 //! wrapped so a panic can't cross into C, and nothing else happens.
 
 mod people;
+mod place;
 mod server;
 
 use core::ffi::{CStr, c_char};
@@ -17,7 +18,7 @@ use vault_model::entry::Editor;
 use vault_model::{Blob, Entry, EntryId, Kind, Summary, Value, field};
 use vault_store::seal::{locked_blob, secret_text};
 use vault_store::session::read_recovery_code;
-use vault_store::{Locked, Session, Undo, generate, onetime};
+use vault_store::{Locked, Place, Session, Together, Undo, generate, onetime};
 use zeroize::Zeroizing;
 
 /// As in `vault.h`.
@@ -207,11 +208,29 @@ impl From<Undo> for VaultUndo {
     }
 }
 
+impl VaultUndo {
+    const fn undo(&self) -> Undo {
+        Undo {
+            entry: EntryId(self.entry.bytes),
+            revision: vault_model::RevisionId(self.revision.bytes),
+        }
+    }
+}
+
 /// # Safety
 /// `p` is NULL or points to a live `T` that nothing else is changing.
 unsafe fn object<'a, T>(p: *const T) -> Outcome<&'a T> {
     // SAFETY: `as_ref` checks for NULL; the caller vouches for the rest.
     unsafe { p.as_ref() }.ok_or(VaultStatus::BadArgument)
+}
+
+/// Which server's file: NULL means the main one.
+///
+/// # Safety
+/// `p` is NULL or points to a live [`VaultId`].
+unsafe fn which(p: *const VaultId) -> Place {
+    // SAFETY: the caller's contract.
+    unsafe { p.as_ref() }.map_or(Place::MAIN, |id| Place(id.bytes))
 }
 
 /// # Safety
@@ -310,7 +329,7 @@ pub unsafe extern "C" fn vault_generate(out: *mut *mut VaultText) -> VaultStatus
 /// An unlocked vault, which several threads may use, one at a time.
 #[derive(Debug)]
 struct Shared {
-    session: Mutex<Option<Session>>,
+    session: Mutex<Option<Together>>,
     closing: AtomicBool,
     /// A setting to keep just before it's wiped.
     last: Mutex<Option<(String, Zeroizing<Vec<u8>>)>>,
@@ -320,7 +339,7 @@ struct Shared {
 
 struct Open<'a> {
     shared: &'a Shared,
-    session: Option<MutexGuard<'a, Option<Session>>>,
+    session: Option<MutexGuard<'a, Option<Together>>>,
 }
 
 impl Drop for Open<'_> {
@@ -387,7 +406,7 @@ impl Shared {
         };
         if let (Some(s), Some((name, value))) = (s.as_mut(), held(&self.last).take()) {
             // Nobody is left to tell.
-            let _ = s.set_setting(&name, &value);
+            let _ = s.main_mut().set_setting(&name, &value);
         }
         *s = None;
     }
@@ -396,8 +415,8 @@ impl Shared {
 // `Shared::open` checked that it's there, and only `Shared` takes it away.
 #[allow(clippy::unreachable)]
 impl core::ops::Deref for Open<'_> {
-    type Target = Session;
-    fn deref(&self) -> &Session {
+    type Target = Together;
+    fn deref(&self) -> &Together {
         match self.session.as_deref() {
             Some(Some(s)) => s,
             _ => unreachable!(),
@@ -406,7 +425,7 @@ impl core::ops::Deref for Open<'_> {
 }
 #[allow(clippy::unreachable)]
 impl core::ops::DerefMut for Open<'_> {
-    fn deref_mut(&mut self) -> &mut Session {
+    fn deref_mut(&mut self) -> &mut Together {
         match self.session.as_deref_mut() {
             Some(Some(s)) => s,
             _ => unreachable!(),
@@ -419,7 +438,11 @@ impl core::ops::DerefMut for Open<'_> {
 pub struct VaultSession(Arc<Shared>);
 
 impl VaultSession {
-    fn new(s: Session) -> Self {
+    fn new(path: &Path, s: Session) -> Outcome<Self> {
+        Ok(Self::of(Together::new(path, s)?))
+    }
+
+    fn of(s: Together) -> Self {
         Self(Arc::new(Shared {
             session: Mutex::new(Some(s)),
             closing: AtomicBool::new(false),
@@ -459,7 +482,7 @@ pub unsafe extern "C" fn vault_create(
                 return Err(VaultStatus::BadArgument);
             }
             let s = Session::create(Path::new(path), pass, device, Cost::calibrate()?)?;
-            Ok(VaultSession::new(s))
+            VaultSession::new(Path::new(path), s)
         })
     })
 }
@@ -473,10 +496,14 @@ pub unsafe extern "C" fn vault_unlock(
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let locked = Locked::open(Path::new(string(path)?))?;
-            let mut s = locked.unlock(passphrase.get()?).map_err(|(_, e)| e)?;
-            s.tidy()?;
-            Ok(VaultSession::new(s))
+            let path = Path::new(string(path)?);
+            let locked = Locked::open(path)?;
+            let s = locked.unlock(passphrase.get()?).map_err(|(_, e)| e)?;
+            let mut s = Together::new(path, s)?;
+            for (_, one) in s.all_mut() {
+                one.tidy()?;
+            }
+            Ok(VaultSession::of(s))
         })
     })
 }
@@ -499,15 +526,16 @@ pub unsafe extern "C" fn vault_restore_copy(
             if pass.is_empty() {
                 return Err(VaultStatus::BadArgument);
             }
+            let path = Path::new(string(path)?);
             let s = Session::restore_copy(
-                Path::new(string(path)?),
+                path,
                 &file,
                 code.as_slice(),
                 pass,
                 name(string(device_name)?),
                 Cost::calibrate()?,
             )?;
-            Ok(VaultSession::new(s))
+            VaultSession::new(path, s)
         })
     })
 }
@@ -564,6 +592,7 @@ pub unsafe extern "C" fn vault_is_passphrase(
             object(session)?
                 .0
                 .open()?
+                .main()
                 .is_passphrase(passphrase.get()?)?,
         );
         Ok(())
@@ -571,12 +600,14 @@ pub unsafe extern "C" fn vault_is_passphrase(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vault_has_recovery_code(session: *const VaultSession) -> bool {
+pub unsafe extern "C" fn vault_has_recovery_code(
+    session: *const VaultSession,
+    place: *const VaultId,
+) -> bool {
     ask(false, || {
         // SAFETY: vault.h's contract.
-        unsafe { object(session) }
-            .ok()
-            .and_then(|s| Some(s.0.open().ok()?.has_recovery_code()))
+        let (s, at) = unsafe { (object(session).ok()?, which(place)) };
+        Some(s.0.open().ok()?.at(at).ok()?.has_recovery_code())
     })
 }
 
@@ -589,7 +620,7 @@ pub unsafe extern "C" fn vault_setting(
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let v = object(session)?.0.open()?.setting(string(name)?)?;
+            let v = object(session)?.0.open()?.main().setting(string(name)?)?;
             v.filter(|v| !v.is_empty())
                 .map(|v| VaultText(locked_blob(v)))
                 .ok_or(VaultStatus::NotFound)
@@ -608,6 +639,7 @@ pub unsafe extern "C" fn vault_set_setting(
         Ok(object(session)?
             .0
             .open()?
+            .main_mut()
             .set_setting(string(name)?, value.get()?)?)
     })
 }
@@ -646,7 +678,14 @@ pub unsafe extern "C" fn vault_list(
             let s = object(session)?.0.open()?;
             let rows = if deleted { s.deleted() } else { s.list() };
             rows.into_iter()
-                .map(|l| Ok((l.id, l.vault, l.summary.clone(), s.needs_choice(l.id)?)))
+                .map(|l| {
+                    Ok((
+                        l.id,
+                        l.vault,
+                        l.summary.clone(),
+                        s.with(l.id)?.needs_choice(l.id)?,
+                    ))
+                })
                 .collect::<Outcome<_>>()
                 .map(VaultList)
         })
@@ -964,6 +1003,7 @@ pub unsafe extern "C" fn vault_add(
         // SAFETY: vault.h's contract.
         let (s, edit) = unsafe { (object(session)?, object(edit)?) };
         let mut s = s.0.open()?;
+        let s = s.main_mut();
         let vault = s.default_vault()?;
         let undo = s.add(vault, |e| edit.apply(e))?;
         // SAFETY: vault.h's contract.
@@ -983,7 +1023,8 @@ pub unsafe extern "C" fn vault_change(
     call(|| {
         // SAFETY: vault.h's contract.
         let (s, id, edit) = unsafe { (object(session)?, object(id)?, object(edit)?) };
-        let done = s.0.open()?.edit(EntryId(id.bytes), |e| edit.apply(e))?;
+        let id = EntryId(id.bytes);
+        let done = s.0.open()?.with_mut(id)?.edit(id, |e| edit.apply(e))?;
         // SAFETY: vault.h's contract.
         unsafe {
             put(changed, done.is_some());
@@ -1008,7 +1049,8 @@ unsafe fn act(
     call(|| {
         // SAFETY: the caller's contract.
         let (s, id) = unsafe { (object(session)?, object(id)?) };
-        let undo = f(&mut *s.0.open()?, EntryId(id.bytes))?;
+        let id = EntryId(id.bytes);
+        let undo = f(s.0.open()?.with_mut(id)?, id)?;
         // SAFETY: the caller's contract.
         unsafe { put(out, undo.into()) };
         Ok(())
@@ -1042,10 +1084,8 @@ pub unsafe extern "C" fn vault_purge(
 ) -> VaultStatus {
     // SAFETY: vault.h's contract.
     call(|| unsafe {
-        Ok(object(session)?
-            .0
-            .open()?
-            .purge(EntryId(object(id)?.bytes))?)
+        let id = EntryId(object(id)?.bytes);
+        Ok(object(session)?.0.open()?.with_mut(id)?.purge(id)?)
     })
 }
 
@@ -1058,11 +1098,7 @@ pub unsafe extern "C" fn vault_undo(
     call(|| {
         // SAFETY: vault.h's contract.
         let (s, u) = unsafe { (object(session)?, *object(undo)?) };
-        let undo = Undo {
-            entry: EntryId(u.entry.bytes),
-            revision: vault_model::RevisionId(u.revision.bytes),
-        };
-        let again = s.0.open()?.undo(&undo)?;
+        let again = s.0.open()?.undo(&u.undo())?;
         // SAFETY: vault.h's contract.
         unsafe { put(out, again.into()) };
         Ok(())
@@ -1140,7 +1176,7 @@ pub unsafe extern "C" fn vault_import(
         give(out, || {
             // Reading a file can take minutes, so nothing else waits for that.
             let shared = &object(session)?.0;
-            let vault = shared.open()?.default_vault()?;
+            let vault = shared.open()?.main().default_vault()?;
             let file = Zeroizing::new(std::fs::read(string(path)?)?);
             let read = if keepass::is(&file) {
                 let key = if key_file.is_null() {
@@ -1152,7 +1188,7 @@ pub unsafe extern "C" fn vault_import(
             } else {
                 csv::read(&file, vault)?
             };
-            let done = read.import(&mut *shared.open()?)?;
+            let done = read.import(shared.open()?.main_mut())?;
             Ok(VaultReport {
                 added: done.added,
                 already: done.already,
@@ -1169,7 +1205,7 @@ pub unsafe extern "C" fn vault_import(
 unsafe fn write<B: AsRef<[u8]>>(
     session: *const VaultSession,
     path: *const c_char,
-    make: impl FnOnce(&Session) -> Outcome<B>,
+    make: impl FnOnce(&Together) -> Outcome<B>,
 ) -> VaultStatus {
     call(|| {
         // SAFETY: the caller's contract.
@@ -1184,10 +1220,14 @@ unsafe fn write<B: AsRef<[u8]>>(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_write_copy(
     session: *const VaultSession,
+    place: *const VaultId,
     path: *const c_char,
 ) -> VaultStatus {
     // SAFETY: vault.h's contract.
-    unsafe { write(session, path, |s| Ok(s.saved_copy()?)) }
+    unsafe {
+        let at = which(place);
+        write(session, path, |s| Ok(s.at(at)?.saved_copy()?))
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -1225,12 +1265,17 @@ pub unsafe extern "C" fn vault_check(
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let r = object(session)?.0.open()?.check()?;
-            Ok(VaultReport {
-                added: r.entries,
+            let mut all = VaultReport {
+                added: 0,
                 already: 0,
-                lines: r.problems,
-            })
+                lines: Vec::new(),
+            };
+            for (_, s) in object(session)?.0.open()?.all() {
+                let r = s.check()?;
+                all.added += r.entries;
+                all.lines.extend(r.problems);
+            }
+            Ok(all)
         })
     })
 }

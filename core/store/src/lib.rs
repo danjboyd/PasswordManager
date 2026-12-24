@@ -11,6 +11,7 @@ pub mod pairing;
 pub mod seal;
 pub mod session;
 
+pub use session::together::{Entries, Place, Together};
 pub use session::{Draft, Listed, Locked, Session, Undo};
 pub use vault_verify::Fault;
 

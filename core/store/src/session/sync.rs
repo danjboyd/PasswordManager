@@ -100,6 +100,13 @@ fn field32(m: &mut Fields, key: u64) -> Result<Option<Hash>> {
     }
 }
 
+pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
+    let pairs = text.as_bytes().chunks(2);
+    pairs
+        .map(|p| u8::from_str_radix(core::str::from_utf8(p).ok()?, 16).ok())
+        .collect()
+}
+
 pub(crate) fn hex(b: &[u8]) -> String {
     use core::fmt::Write;
     b.iter().fold(String::new(), |mut s, b| {
@@ -901,7 +908,7 @@ impl Session {
             None
         } else {
             let key = keyring::open_user_key(log, keys).map_err(blame)?;
-            reseal_copy(&tx, local, self.user, &key)?;
+            super::together::follow_user_key(&tx, local, self.user, &self.user_key, &key)?;
             Some(key)
         };
         let user_key = new_key.as_ref().unwrap_or(&self.user_key);

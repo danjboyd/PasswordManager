@@ -15,7 +15,7 @@ use vault_model::entry::Editor;
 use vault_model::{EntryId, Kind, Summary, Value, field};
 use vault_store::copy::CopyKey;
 use vault_store::session::read_recovery_code;
-use vault_store::{Locked, Session, generate, onetime};
+use vault_store::{Locked, Session, Together, generate, onetime};
 use zeroize::Zeroizing;
 
 type Failure = Box<dyn std::error::Error>;
@@ -57,6 +57,17 @@ To use the same vault on several computers, through a server of your own:
   vault send NAME CODE         Show a password on a computer that isn't yours. The
                                code is on that computer, on your server's own page
 
+To use several servers, such as one at home and one at work:
+  vault servers                List them, and those on your other computers
+  vault join --as NAME         Use another server too, by any name you like. So
+                               with sign-in, pair and recover. Your passphrase
+                               opens them all, and neither knows of the other
+  vault move ENTRY NAME        Move an entry to that server
+  vault leave NAME             Stop using one on this computer
+  vault rename-server NAME NEW
+  vault bring-servers on|off   Whether your other computers hear about them
+  Lists show what every server has. For the rest, --on NAME says which one.
+
 To share with other people on that server:
   vault me                     Show your code. Others need it to share with you
   vault vaults                 List your vaults and who is in them
@@ -65,7 +76,7 @@ To share with other people on that server:
                                Asks for their code. --owner lets them share too
   vault unshare VAULT PERSON   Shut someone out, and list what they could see
   vault rename-vault VAULT NAME
-  vault move ENTRY VAULT       Move an entry. My own vault is called private
+  vault move ENTRY VAULT       Move an entry. Your own vault is called private
 
 For companies, so that a vault outlives someone's passphrase:
   vault company-recovery start ADDRESS
@@ -142,6 +153,8 @@ struct Args {
     within: Option<String>,
     owner: bool,
     pieces: Option<u8>,
+    on: Option<String>,
+    called: Option<String>,
 }
 
 fn args() -> Result<Args, Failure> {
@@ -171,6 +184,8 @@ fn args() -> Result<Args, Failure> {
             Long("yes") => a.yes = true,
             Long("in") => a.within = Some(p.value()?.string()?),
             Long("owner") => a.owner = true,
+            Long("on") => a.on = Some(p.value()?.string()?),
+            Long("as") => a.called = Some(p.value()?.string()?),
             Long("pieces") => a.pieces = Some(p.value()?.parse()?),
             _ => return Err(arg.unexpected().into()),
         }
@@ -214,7 +229,7 @@ fn vault_file(a: &Args) -> Result<PathBuf, Failure> {
         .join("Vault.db"))
 }
 
-fn unlock(a: &Args) -> Result<Session, Failure> {
+fn unlock(a: &Args) -> Result<Together, Failure> {
     let path = vault_file(a)?;
     let locked = Locked::open(&path).map_err(|e| match e {
         vault_store::Error::NotFound => format!(
@@ -224,11 +239,19 @@ fn unlock(a: &Args) -> Result<Session, Failure> {
         .into(),
         e => Failure::from(e),
     })?;
-    let mut session = locked
+    let session = locked
         .unlock(ask::secret("Passphrase")?.as_slice())
         .map_err(|(_, e)| e)?;
-    session.tidy()?;
-    Ok(session)
+    let mut all = Together::new(&path, session)?;
+    for (_, s) in all.all_mut() {
+        s.tidy()?;
+    }
+    for s in all.servers() {
+        if let Some(why) = s.problem {
+            eprintln!("The vault for “{}” isn't open: {why}.", plain(&s.name));
+        }
+    }
+    Ok(all)
 }
 
 /// Find one entry by its title, or by part of its title, site or username.
@@ -304,14 +327,14 @@ fn plain(text: &str) -> String {
     text.replace(char::is_control, " ")
 }
 
-fn list(s: &Session, a: &Args, words: &[String]) -> Outcome {
+fn list(s: &Together, a: &Args, words: &[String]) -> Outcome {
     let rows = if a.deleted { s.deleted() } else { s.list() };
     let want: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
     let names = shared::labels(s);
     let mut out = io::stdout().lock();
     for l in rows {
         if want.iter().all(|w| matches(l.summary, w)) {
-            let choice = if s.needs_choice(l.id)? {
+            let choice = if s.with(l.id)?.needs_choice(l.id)? {
                 "  (choose a value)"
             } else {
                 ""
@@ -320,17 +343,15 @@ fn list(s: &Session, a: &Args, words: &[String]) -> Outcome {
             writeln!(out, "{}  {}{within}{choice}", short(l.id), line(l.summary))?;
         }
     }
-    if !s.unreadable().is_empty() {
-        eprintln!(
-            "{} entries need a newer version of Vault.",
-            s.unreadable().len()
-        );
+    let unreadable: usize = s.all().map(|(_, s)| s.unreadable().len()).sum();
+    if unreadable > 0 {
+        eprintln!("{unreadable} entries need a newer version of Vault.");
     }
     shared::warn(s);
     Ok(())
 }
 
-fn get(s: &Session, a: &Args, words: &[String]) -> Outcome {
+fn get(s: &Together, a: &Args, words: &[String]) -> Outcome {
     let id = pick(&s.list(), words)?;
     let entry = s.entry(id)?;
     let what = words.get(1).map_or(
@@ -442,7 +463,7 @@ fn apply(a: &Args, e: &mut Editor, secrets: Vec<(u64, Value)>) {
     }
 }
 
-fn add(s: &mut Session, mut a: Args) -> Outcome {
+fn add(s: &mut Together, mut a: Args) -> Outcome {
     let name = a.words.get(1).cloned().ok_or("what should it be called?")?;
     let kind = a.kind.unwrap_or(Kind::Login);
     a.kind = Some(kind);
@@ -456,12 +477,12 @@ fn add(s: &mut Session, mut a: Args) -> Outcome {
     }
     // A wrong name should be found before anything is typed.
     let vault = match &a.within {
-        Some(name) => shared::pick(s, name)?.id,
-        None => s.default_vault()?,
+        Some(name) => shared::pick(s, &a, name)?.1.id,
+        None => s.at(server::which(s, &a)?)?.default_vault()?,
     };
     let secrets = asked(&a)?;
     let made = a.generate;
-    let done = s.add(vault, |e| apply(&a, e, secrets))?;
+    let done = s.with_vault(vault)?.add(vault, |e| apply(&a, e, secrets))?;
     println!("Added {}.", short(done.entry));
     if made {
         println!(
@@ -472,19 +493,21 @@ fn add(s: &mut Session, mut a: Args) -> Outcome {
     Ok(())
 }
 
-fn edit(s: &mut Session, a: &Args) -> Outcome {
+fn edit(s: &mut Together, a: &Args) -> Outcome {
     let id = pick(&s.list(), a.words.get(1..).unwrap_or_default())?;
     let secrets = asked(a)?;
-    match s.edit(id, |e| apply(a, e, secrets))? {
+    match s.with_mut(id)?.edit(id, |e| apply(a, e, secrets))? {
         Some(_) => println!("Changed."),
         None => println!("Nothing changed. See vault --help for what edit can change."),
     }
     Ok(())
 }
 
-fn import(s: &mut Session, a: &Args) -> Outcome {
+fn import(s: &mut Together, a: &Args) -> Outcome {
     let path = Path::new(a.words.get(1).ok_or("which file?")?);
     let file = Zeroizing::new(std::fs::read(path)?);
+    let place = server::which(s, a)?;
+    let s = s.at_mut(place)?;
     let vault = s.default_vault()?;
     let read = if keepass::is(&file) {
         let password = ask::secret("KeePass password")?;
@@ -513,7 +536,7 @@ fn import(s: &mut Session, a: &Args) -> Outcome {
     Ok(())
 }
 
-fn export(s: &Session, words: &[String]) -> Outcome {
+fn export(s: &Together, a: &Args, words: &[String]) -> Outcome {
     let path = Path::new(words.first().ok_or("write to which file?")?);
     if path.exists() {
         return Err(format!("{} already exists", path.display()).into());
@@ -540,15 +563,27 @@ fn export(s: &Session, words: &[String]) -> Outcome {
             }
             save(path, &csv::write(s)?)?;
         }
-        "vaultcopy" => save(path, &s.saved_copy()?)?,
+        "vaultcopy" => {
+            save(path, &s.at(server::which(s, a)?)?.saved_copy()?)?;
+            if a.on.is_none() && s.servers().len() > 1 {
+                eprintln!("A saved copy is of one server. For another, add: --on NAME");
+            }
+        }
         _ => return Err("the file's name must end in .kdbx, .csv or .vaultcopy".into()),
     }
     println!("Wrote {}.", path.display());
     Ok(())
 }
 
-fn check(s: &Session) -> Outcome {
-    let r = s.check()?;
+fn check(all: &Together) -> Outcome {
+    let mut r = vault_store::session::Report::default();
+    for (_, s) in all.all() {
+        let one = s.check()?;
+        r.entries += one.entries;
+        r.revisions += one.revisions;
+        r.statements += one.statements;
+        r.problems.extend(one.problems);
+    }
     println!(
         "Checked {} entries, {} changes and {} statements.",
         r.entries, r.revisions, r.statements
@@ -573,11 +608,12 @@ fn open(a: &Args) -> Outcome {
         let typed = ask::secret("Passphrase")?;
         Session::open_copy(&file, &CopyKey::Passphrase(typed.as_slice()))?
     };
+    let s = Together::from(s);
     let rest = a.words.get(3..).unwrap_or_default();
     match a.words.get(2).map_or("list", String::as_str) {
         "list" => list(&s, a, rest),
         "get" => get(&s, a, rest),
-        "export" => export(&s, rest),
+        "export" => export(&s, a, rest),
         "check" => check(&s),
         other => Err(format!("a saved copy can only be read, so there is no {other}").into()),
     }
@@ -650,7 +686,7 @@ fn run() -> Outcome {
         }
         "list" | "ls" => list(&unlock(&a)?, &a, rest),
         "get" => get(&unlock(&a)?, &a, rest),
-        "export" => export(&unlock(&a)?, rest),
+        "export" => export(&unlock(&a)?, &a, rest),
         "check" => check(&unlock(&a)?),
         "add" => add(&mut unlock(&a)?, a),
         "edit" => edit(&mut unlock(&a)?, &a),
@@ -658,7 +694,7 @@ fn run() -> Outcome {
         "rm" => {
             let mut s = unlock(&a)?;
             let id = pick(&s.list(), rest)?;
-            s.delete(id)?;
+            s.with_mut(id)?.delete(id)?;
             println!(
                 "Deleted. Bring it back within 30 days with: vault undelete {}",
                 short(id)
@@ -668,13 +704,14 @@ fn run() -> Outcome {
         "undelete" => {
             let mut s = unlock(&a)?;
             let id = pick(&s.deleted(), rest)?;
-            s.restore(id)?;
+            s.with_mut(id)?.restore(id)?;
             println!("It's back.");
             Ok(())
         }
         "recovery-code" => {
             let mut s = unlock(&a)?;
-            let mut line = server::line(&s)?;
+            let s = server::on(&mut s, &a)?;
+            let mut line = server::line(s)?;
             println!("{}", *s.add_recovery_code(server::wire(&mut line))?);
             eprintln!("Write this down and keep it away from this computer. It isn't shown again.");
             eprintln!("Older saved copies don't know this code, so make a new one.");
@@ -687,24 +724,40 @@ fn run() -> Outcome {
             println!("Changed. Saved copies made before still open with the old one.");
             Ok(())
         }
-        "join" => server::join(&mut unlock(&a)?),
-        "sign-in" => server::sign_in(&mut unlock(&a)?, rest),
-        "reconnect" => server::reconnect(&mut unlock(&a)?, &a, rest),
-        "sync" => server::sync(&mut unlock(&a)?, a.restored),
+        "join" => server::join(&mut unlock(&a)?, &a),
+        "sign-in" => server::sign_in(&mut unlock(&a)?, &a, rest),
+        "reconnect" => {
+            let mut s = unlock(&a)?;
+            server::reconnect(server::on(&mut s, &a)?, &a, rest)
+        }
+        "sync" => server::sync_all(&mut unlock(&a)?, &a),
         "pair" => server::pair(&a, rest),
         "recover" => server::recover(&a, rest),
-        "allow" => server::allow(&mut unlock(&a)?, a.yes),
-        "devices" => server::devices(&unlock(&a)?),
+        "servers" => server::servers(&unlock(&a)?),
+        "rename-server" => server::rename(&mut unlock(&a)?, rest),
+        "leave" => server::leave(&mut unlock(&a)?, &a, rest),
+        "bring-servers" => server::bring(&mut unlock(&a)?, rest),
+        "allow" => {
+            let mut s = unlock(&a)?;
+            server::allow(server::on(&mut s, &a)?, a.yes)
+        }
+        "devices" => server::devices(&unlock(&a)?, &a),
         "send" => server::send(&mut unlock(&a)?, a.yes, rest),
-        "me" => shared::me(&unlock(&a)?),
+        "me" => {
+            let mut s = unlock(&a)?;
+            shared::me(server::on(&mut s, &a)?)
+        }
         "vaults" => shared::vaults(&unlock(&a)?),
-        "new-vault" => shared::new(&mut unlock(&a)?, rest),
+        "new-vault" => shared::new(&mut unlock(&a)?, &a, rest),
         "share" => shared::share(&mut unlock(&a)?, &a, rest),
-        "unshare" => shared::unshare(&mut unlock(&a)?, rest),
-        "rename-vault" => shared::rename(&mut unlock(&a)?, rest),
-        "move" => shared::move_entry(&mut unlock(&a)?, rest),
+        "unshare" => shared::unshare(&mut unlock(&a)?, &a, rest),
+        "rename-vault" => shared::rename(&mut unlock(&a)?, &a, rest),
+        "move" => shared::move_entry(&mut unlock(&a)?, &a, rest),
         "company-recovery" => shared::company(&a, rest),
-        "remove-device" => server::remove(&mut unlock(&a)?, rest),
+        "remove-device" => {
+            let mut s = unlock(&a)?;
+            server::remove(server::on(&mut s, &a)?, rest)
+        }
         other => Err(format!("there is no command called {other}. See vault --help").into()),
     }
 }

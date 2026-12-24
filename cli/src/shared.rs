@@ -1,12 +1,12 @@
 //! The commands for vaults that several people are in.
 
-use crate::server::{asked, meet, need};
+use crate::server::{self, asked, meet, need};
 use crate::{Args, Failure, Outcome, ask, plain, short};
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use vault_model::{VaultId, field};
 use vault_store::session::shared::{Member, VaultInfo, person_code};
-use vault_store::{Error, Session, company};
+use vault_store::{Error, Place, Session, Together, company};
 use vault_sync::{Https, Invitation};
 use vault_verify::Role;
 
@@ -36,17 +36,50 @@ fn called(m: &Member) -> String {
     }
 }
 
-/// Find a vault by its name, or by its `+` code.
-pub fn pick(s: &Session, name: &str) -> Result<VaultInfo, Failure> {
-    let all = s.vaults();
+/// Every vault, with its server's place and what to call it. With several
+/// servers, those that aren't on the main one have its name in front.
+fn everywhere(t: &Together) -> Vec<(Place, VaultInfo, String)> {
+    let mut out = Vec::new();
+    for server in t.servers() {
+        let Ok(s) = t.at(server.place) else { continue };
+        for v in s.vaults() {
+            let name = match (server.place, v.private) {
+                (Place::MAIN, _) => title(&v),
+                (_, true) => server::title(&server),
+                _ => format!("{}/{}", server::title(&server), title(&v)),
+            };
+            out.push((server.place, v, name));
+        }
+    }
+    out
+}
+
+/// Find a vault by its name, with or without its server's, or by its `+` code.
+/// A server's name alone means this person's own vault there.
+pub fn pick(t: &Together, a: &Args, name: &str) -> Result<(Place, VaultInfo), Failure> {
+    let only = a.on.as_ref().map(|_| server::which(t, a)).transpose()?;
     let want = name.to_lowercase();
-    let found: Vec<&VaultInfo> = all
+    let mut all = everywhere(t);
+    all.retain(|(p, ..)| only.is_none_or(|o| o == *p));
+    let whole = |n: &str| n.to_lowercase() == want;
+    let mut found: Vec<_> = all
         .iter()
-        .filter(|v| tag(v.id) == name || title(v).to_lowercase() == want)
+        .filter(|(_, v, n)| tag(v.id) == name || whole(n))
         .collect();
+    if found.is_empty() {
+        found = all.iter().filter(|(_, v, _)| whole(&title(v))).collect();
+    }
+    if found.is_empty() {
+        // The main server may have a name too.
+        let main = t.servers().into_iter().next();
+        if main.is_some_and(|m| whole(&server::title(&m))) {
+            let own = |(p, v, _): &&(Place, VaultInfo, String)| *p == Place::MAIN && v.private;
+            found = all.iter().filter(own).collect();
+        }
+    }
     match found[..] {
         [] => Err(format!("no vault is called “{name}”. See vault vaults").into()),
-        [one] => Ok(one.clone()),
+        [(p, v, _)] => Ok((*p, v.clone())),
         _ => Err(format!(
             "{} vaults are called “{name}”. Give the + code from vault vaults",
             found.len()
@@ -55,21 +88,24 @@ pub fn pick(s: &Session, name: &str) -> Result<VaultInfo, Failure> {
     }
 }
 
-/// What to put after entries that aren't in the private vault.
-pub fn labels(s: &Session) -> BTreeMap<VaultId, String> {
-    let all = s.vaults().into_iter().filter(|v| !v.private);
-    all.map(|v| (v.id, format!("  [{}]", title(&v)))).collect()
+/// What to put after entries that aren't in the main private vault.
+pub fn labels(t: &Together) -> BTreeMap<VaultId, String> {
+    let all = everywhere(t).into_iter();
+    all.filter(|(p, v, _)| *p != Place::MAIN || !v.private)
+        .map(|(_, v, name)| (v.id, format!("  [{name}]")))
+        .collect()
 }
 
 /// Say which vaults aren't up to date.
-pub fn warn(s: &Session) {
-    for v in s.vaults() {
+pub fn warn(t: &Together) {
+    for (_, v, name) in everywhere(t) {
         if let Some(why) = &v.stopped {
-            eprintln!("“{}” isn't syncing: {}.", title(&v), plain(why));
+            eprintln!("“{name}” isn't syncing: {}.", plain(why));
         }
     }
-    if !s.closed().is_empty() {
-        eprintln!("{} vaults don't open any more.", s.closed().len());
+    let closed: usize = t.all().map(|(_, s)| s.closed().len()).sum();
+    if closed > 0 {
+        eprintln!("{closed} vaults don't open any more.");
     }
 }
 
@@ -80,8 +116,8 @@ pub fn me(s: &Session) -> Outcome {
     Ok(())
 }
 
-pub fn vaults(s: &Session) -> Outcome {
-    for v in s.vaults() {
+pub fn vaults(s: &Together) -> Outcome {
+    for (_, v, name) in everywhere(s) {
         let count = s.list().iter().filter(|l| l.vault == v.id).count();
         let entries = if count == 1 { "entry" } else { "entries" };
         let left = if v.left {
@@ -89,7 +125,7 @@ pub fn vaults(s: &Session) -> Outcome {
         } else {
             ""
         };
-        println!("{}  {}  {count} {entries}{left}", tag(v.id), title(&v));
+        println!("{}  {name}  {count} {entries}{left}", tag(v.id));
         if v.members.len() < 2 {
             continue;
         }
@@ -116,9 +152,12 @@ fn word<'a>(words: &'a [String], at: usize, what: &str) -> Result<&'a str, Failu
     w.ok_or_else(|| what.into())
 }
 
-pub fn new(s: &mut Session, words: &[String]) -> Outcome {
+pub fn new(t: &mut Together, a: &Args, words: &[String]) -> Outcome {
     let name = word(words, 0, "what should it be called?")?;
-    if pick(s, name).is_ok() || name.eq_ignore_ascii_case(PRIVATE) {
+    let place = server::which(t, a)?;
+    let s = t.at_mut(place)?;
+    let same = |v: &VaultInfo| title(v).to_lowercase() == name.to_lowercase();
+    if s.vaults().iter().any(same) || name.eq_ignore_ascii_case(PRIVATE) {
         return Err(format!("there is already a vault called “{name}”").into());
     }
     s.new_vault(name)?;
@@ -142,8 +181,9 @@ fn why(e: Error) -> Failure {
     }
 }
 
-pub fn share(s: &mut Session, a: &Args, words: &[String]) -> Outcome {
-    let vault = pick(s, word(words, 0, "which vault? See vault vaults")?)?;
+pub fn share(t: &mut Together, a: &Args, words: &[String]) -> Outcome {
+    let (place, vault) = pick(t, a, word(words, 0, "which vault? See vault vaults")?)?;
+    let s = t.at_mut(place)?;
     let name = word(words, 1, "who? Give any name you like for them")?;
     if vault.private && !a.recovery {
         return Err(
@@ -179,8 +219,9 @@ pub fn share(s: &mut Session, a: &Args, words: &[String]) -> Outcome {
     Ok(())
 }
 
-pub fn unshare(s: &mut Session, words: &[String]) -> Outcome {
-    let vault = pick(s, word(words, 0, "which vault? See vault vaults")?)?;
+pub fn unshare(t: &mut Together, a: &Args, words: &[String]) -> Outcome {
+    let (place, vault) = pick(t, a, word(words, 0, "which vault? See vault vaults")?)?;
+    let s = t.at_mut(place)?;
     let name = word(words, 1, "who? Give their name or code from vault vaults")?;
     let found: Vec<&Member> = vault
         .members
@@ -207,8 +248,9 @@ pub fn unshare(s: &mut Session, words: &[String]) -> Outcome {
     Ok(())
 }
 
-pub fn rename(s: &mut Session, words: &[String]) -> Outcome {
-    let vault = pick(s, word(words, 0, "which vault? See vault vaults")?)?;
+pub fn rename(t: &mut Together, a: &Args, words: &[String]) -> Outcome {
+    let (place, vault) = pick(t, a, word(words, 0, "which vault? See vault vaults")?)?;
+    let s = t.at_mut(place)?;
     let name = word(words, 1, "what should it be called?")?;
     let mut w = need(s)?;
     s.rename_vault(&mut w, vault.id, name).map_err(why)?;
@@ -216,18 +258,24 @@ pub fn rename(s: &mut Session, words: &[String]) -> Outcome {
     Ok(())
 }
 
-pub fn move_entry(s: &mut Session, words: &[String]) -> Outcome {
-    let id = crate::pick(&s.list(), words)?;
-    let to = pick(s, word(words, 1, "to which vault? See vault vaults")?)?;
-    let from = s.list().iter().find(|l| l.id == id).map(|l| l.vault);
+pub fn move_entry(t: &mut Together, a: &Args, words: &[String]) -> Outcome {
+    let id = crate::pick(&t.list(), words)?;
+    let name = word(words, 1, "to which vault or server? See vault vaults")?;
+    let (_, to) = pick(t, a, name)?;
+    let from = t.list().iter().find(|l| l.id == id).map(|l| l.vault);
     if from == Some(to.id) {
         println!("It's there already.");
         return Ok(());
     }
-    let others = s.vaults().into_iter().find(|v| Some(v.id) == from);
-    let id = s.move_entry(id, to.id).map_err(why)?;
-    println!("Moved to “{}”. It's {} now.", title(&to), short(id));
-    if others.is_some_and(|v| v.members.len() > 1) {
+    let all = everywhere(t);
+    let shared = all
+        .iter()
+        .any(|(_, v, _)| Some(v.id) == from && v.members.len() > 1);
+    let id = t.move_entry(id, to.id).map_err(why)?.added.entry;
+    let name = all.iter().find(|(_, v, _)| v.id == to.id);
+    let name = name.map_or(PRIVATE, |(.., n)| n);
+    println!("Moved to “{name}”. It's {} now.", short(id));
+    if shared {
         println!("Those in the vault it came from have seen it, so change its password.");
     }
     Ok(())

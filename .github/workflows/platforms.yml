@@ -37,7 +37,7 @@ jobs:
       - run: cargo build --locked -p vault-ffi -p vault
       - run: |
           clang -fobjc-arc -Wall -Wextra -Werror -g -Icore/ffi/include -IVaultKit \
-            VaultKit/VKVault.m VaultKit/VKSync.m VaultKit/Tests/test.m \
+            VaultKit/VKVault.m VaultKit/VKServer.m VaultKit/VKWords.m VaultKit/VKSync.m VaultKit/Tests/test.m \
             target/debug/libvault_ffi.a -framework Foundation -framework Security -liconv -o vaultkit-test
       - run: ./vaultkit-test "$PWD/target/debug/vault"
   iphone:

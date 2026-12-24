@@ -52,7 +52,7 @@ extern NSString *const VKVaultDidChangeNotification;
 @property (readonly) NSString *subtitle;     /* the sign-in name, or nothing */
 @property (readonly) NSString *username, *category, *network, *site;
 @property (readonly) NSString *vaultKey;     /* which vault it's in */
-@property (readonly) NSString *vaultName;    /* empty for the private one */
+@property (readonly) NSString *vaultName;    /* empty for the main private one */
 @property (readonly) BOOL needsChoice;
 @property (readonly) BOOL isDraft;           /* the unsaved "New password" */
 @end
@@ -144,7 +144,11 @@ typedef NS_ENUM(NSInteger, VKRole) {
 
 @interface VKVaultInfo : NSObject
 @property (readonly) NSString *key;
-@property (readonly) NSString *name;         /* "Private" for that one */
+@property (readonly) NSString *serverKey;
+/* "Private" for that one. With several servers, the others' names start with
+ * their server's, as in "Work · Team", or are only that. */
+@property (readonly) NSString *name;
+@property (readonly) NSString *ownName;      /* without the server */
 @property (readonly) BOOL isPrivate;
 @property (readonly) BOOL isOwner;           /* may change who's in it */
 @property (readonly) BOOL hasLeft;           /* this person was removed */
@@ -169,9 +173,63 @@ typedef NS_ENUM(NSInteger, VKSyncState) {
   VKSyncSignIn         /* time to sign in to the work account again */
 };
 
-/* ---- The vault --------------------------------------------------------- */
+typedef NS_ENUM(NSInteger, VKLoss) {
+  VKLossNone, VKLossUnsent, VKLossAlone, VKLossClosed
+};
 
 typedef void (^VKDone)(NSError *_Nullable error);
+
+/* ---- A server ----------------------------------------------------------
+ * A vault can use several, such as one at home and one at work. The first is
+ * the main one, which may not be connected at all. What can take a while calls
+ * back on the main thread. Once a server is connected, syncing goes on by
+ * itself while the vault is open. */
+
+@interface VKServer : NSObject
+@property (readonly) NSString *key;
+@property (readonly) BOOL isMain;
+/* Only on this person's other computers so far. All it has is a name, an
+ * address and what's under "On every computer". */
+@property (readonly) BOOL isElsewhere;
+/* What to call it: its name, or its address, or "This computer". */
+@property (readonly) NSString *title;
+@property (readonly) BOOL hasName;
+@property (readonly, nullable) NSString *address;
+@property (readonly) VKSyncState state;
+/* The state in a few words, such as "Synced" or "Offline, 2 changes waiting". */
+@property (readonly) NSString *stateText;
+/* What stopped it and what to do, in sentences. Empty unless it's stopped. */
+@property (readonly) NSString *problem;
+- (void) syncNow;
+/* An owner said that the server was put back from a backup. */
+- (void) confirmRestored;
+- (void) joinWithInvitation: (NSString *)invitation done: (VKDone)done;
+/* For a vault that was brought back with its recovery code. The fingerprint is
+ * empty if there's nothing to compare. See -[VKVault meetServer:done:]. */
+- (void) reconnectTo: (NSString *)address fingerprint: (NSString *)fingerprint
+        recoveryCode: (NSString *)code done: (VKDone)done;
+/* `open` gets the page of a work account to open in a browser. The rest waits
+ * for that, for 5 minutes at most; see -[VKVault stopSignIn]. An address
+ * connects to that server. nil is for signing in again to the one it has. */
+- (void) signInTo: (nullable NSString *)address fingerprint: (NSString *)fingerprint
+             open: (void (^)(NSString *url))open done: (VKDone)done;
+/* This computer first, then by name, then recovery codes. */
+@property (readonly) NSArray<VKDevice *> *devices;
+- (void) removeDevice: (NSString *)key done: (VKDone)done;
+- (void) findComputerWithCode: (NSString *)code
+                         done: (void (^)(VKAsking *_Nullable, NSError *_Nullable))done;
+- (void) letIn: (VKAsking *)computer done: (VKDone)done;
+@property (readonly) BOOL hasRecoveryCode;
+/* If it's connected it has to be told, so this can take a moment. */
+- (void) addRecoveryCode: (void (^)(NSString *_Nullable code, NSError *_Nullable error))done;
+/* What others on it need to let this person in. They must get it from this
+ * person. */
+@property (readonly) NSString *personCode;
+/* What removing it from this computer would lose. */
+@property (readonly) VKLoss loss;
+@end
+
+/* ---- The vault --------------------------------------------------------- */
 
 @interface VKVault : NSObject
 
@@ -257,8 +315,9 @@ typedef void (^VKDone)(NSError *_Nullable error);
 
 @property (readonly) BOOL hasRecoveryCode;
 @property (readonly) BOOL hasSavedCopy;
-/* If there's a server it has to be told, so this can take a moment. */
+/* The main server's. The others' are apart: see VKServer. */
 - (void) addRecoveryCode: (void (^)(NSString *_Nullable code, NSError *_Nullable error))done;
+/* One file for each server: the others' names go after the file's own. */
 - (BOOL) writeCopyTo: (NSString *)path error: (NSError **)error;
 - (BOOL) exportKeePassTo: (NSString *)path password: (NSString *)password
                    error: (NSError **)error;
@@ -277,45 +336,54 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) checkHealth: (void (^)(NSArray<VKRisk *> *_Nullable, NSError *_Nullable))done;
 - (void) changePassphrase: (NSString *)current to: (NSString *)passphrase done: (VKDone)done;
 
-/* ---- A server ----
- * Once there is one, syncing goes on by itself while the vault is open. The
- * rest here can take a while, and calls back on the main thread. */
+/* ---- Servers ---- */
 
-@property (readonly, nullable) NSString *serverAddress;
-@property (readonly) VKSyncState syncState;
-/* The state in a few words, such as "Synced" or "Offline, 2 changes waiting". */
-@property (readonly) NSString *syncText;
-/* What stopped it and what to do, in sentences. Empty unless it's stopped. */
-@property (readonly) NSString *syncProblem;
-/* Something that was asked of the server isn't finished. */
+/* The main one first, then the others by name, then those elsewhere. */
+@property (readonly) NSArray<VKServer *> *servers;
+@property (readonly) VKServer *mainServer;
+- (nullable VKServer *) serverForKey: (NSString *)key;
+/* Those that need a person, or can't be reached, for one line that says so. */
+@property (readonly, nullable) VKServer *troubledServer;
+/* Something that was asked of a server isn't finished. */
 @property (readonly) BOOL isWorking;
-- (void) syncNow;
-/* An owner said that the server was put back from a backup. */
-- (void) confirmRestoredServer;
-- (void) joinWithInvitation: (NSString *)invitation done: (VKDone)done;
-/* For a vault that was brought back with its recovery code. The fingerprint is
- * empty if there's nothing to compare. */
+/* The fingerprint is empty if there's nothing to compare. */
 - (void) meetServer: (NSString *)address
                done: (void (^)(NSString *_Nullable fingerprint, NSError *_Nullable error))done;
-- (void) reconnectTo: (NSString *)address fingerprint: (NSString *)fingerprint
-        recoveryCode: (NSString *)code done: (VKDone)done;
-/* This computer first, then by name, then recovery codes. */
+/* Use one more, by any name. If it doesn't work out, nothing is left of it.
+ * The first two are for a new account there. The others bring the vault that
+ * this person has there already. */
+- (void) joinWithInvitation: (NSString *)invitation as: (NSString *)name done: (VKDone)done;
+- (void) signInTo: (NSString *)address fingerprint: (NSString *)fingerprint as: (NSString *)name
+             open: (void (^)(NSString *url))open done: (VKDone)done;
+- (void) pairWithServer: (NSString *)address as: (NSString *)name
+               showCode: (void (^)(NSString *code))showCode done: (VKDone)done;
+- (void) recoverFromServer: (NSString *)address fingerprint: (NSString *)fingerprint
+              recoveryCode: (NSString *)code as: (NSString *)name
+                      open: (void (^)(NSString *url))open done: (VKDone)done;
+- (BOOL) callServer: (NSString *)key name: (NSString *)name error: (NSError **)error;
+/* Take one off this computer, whatever that loses, or one that's elsewhere off
+ * the list on every computer. */
+- (BOOL) removeServer: (NSString *)key error: (NSError **)error;
+/* Whether this person's other computers hear about servers. */
+@property (readonly) BOOL bringsServers;
+- (BOOL) bringServers: (BOOL)bring error: (NSError **)error;
+
+/* The main server's, for short. */
+@property (readonly, nullable) NSString *serverAddress;
+@property (readonly) VKSyncState syncState;
+@property (readonly) NSString *syncText, *syncProblem, *personCode;
 @property (readonly) NSArray<VKDevice *> *devices;
-- (void) removeDevice: (NSString *)key done: (VKDone)done;
-- (void) findComputerWithCode: (NSString *)code
-                         done: (void (^)(VKAsking *_Nullable, NSError *_Nullable))done;
-- (void) letIn: (VKAsking *)computer done: (VKDone)done;
+- (void) joinWithInvitation: (NSString *)invitation done: (VKDone)done;
 
 /* ---- Vaults and people ----
  * The private vault comes first, then the others by name. */
 
 @property (readonly) NSArray<VKVaultInfo *> *vaults;
 - (nullable VKVaultInfo *) vaultForKey: (NSString *)key;
-/* What others need to let this person in. They must get it from this person. */
-@property (readonly) NSString *personCode;
 /* Returns the new vault's key. */
-- (nullable NSString *) makeVault: (NSString *)name error: (NSError **)error;
-/* Returns the entry's new key. There's no undo, because others have seen it. */
+- (nullable NSString *) makeVault: (NSString *)name on: (VKServer *)server
+                            error: (NSError **)error;
+/* Returns the entry's new key. The vault may be on another server. */
 - (nullable NSString *) moveKey: (NSString *)key toVault: (NSString *)vault
                           error: (NSError **)error;
 - (BOOL) callPerson: (NSString *)code name: (NSString *)name error: (NSError **)error;
@@ -332,13 +400,9 @@ typedef void (^VKDone)(NSError *_Nullable error);
 /* Stop listing one, though its password is the same. */
 - (BOOL) forgetSeen: (NSString *)key error: (NSError **)error;
 
-/* ---- Work accounts ----
- * `open` gets the page to open in a browser. The rest waits for that, for 5
- * minutes at most. An address connects this vault to that server. nil is for
- * signing in again to the one it has. */
-- (void) signInTo: (nullable NSString *)address fingerprint: (NSString *)fingerprint
-             open: (void (^)(NSString *url))open done: (VKDone)done;
-/* Stop waiting. `done` is called with an error. */
+/* ---- Work accounts ---- */
+
+/* Stop waiting for the browser. `done` is called with an error. */
 - (void) stopSignIn;
 @property (readonly) BOOL isSigningIn;
 

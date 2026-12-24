@@ -117,6 +117,13 @@ fn post(wire: &mut dyn Wire, token: &[u8; 32], vault: VaultId, item: &Item) -> R
     }
 }
 
+/// An entry on its way to another vault.
+pub(super) struct Taken {
+    fields: Vec<(u64, u64, Value)>,
+    /// Whether others could have read it.
+    was_seen: bool,
+}
+
 impl Session {
     /// This person's ID.
     #[must_use]
@@ -308,7 +315,7 @@ impl Session {
         self.keep_seen(&seen)
     }
 
-    fn remember_seen(&mut self, ids: &[EntryId]) -> Result<()> {
+    pub(super) fn remember_seen(&mut self, ids: &[EntryId]) -> Result<()> {
         let mut seen = self.read_seen();
         for id in ids {
             // What doesn't open here can't be changed here either.
@@ -374,10 +381,18 @@ impl Session {
     /// # Errors
     /// As [`Session::add`].
     pub fn move_entry(&mut self, id: EntryId, to: VaultId) -> Result<EntryId> {
-        let from = self.entries.get(&id).ok_or(Error::NotFound)?.vault;
-        if from == to {
+        if self.entries.get(&id).ok_or(Error::NotFound)?.vault == to {
             return Ok(id);
         }
+        let taken = self.take(id)?;
+        let new = self.put(to, taken)?;
+        self.delete(id)?;
+        Ok(new.entry)
+    }
+
+    /// What goes along when an entry moves. It isn't deleted yet.
+    pub(super) fn take(&self, id: EntryId) -> Result<Taken> {
+        let from = self.entries.get(&id).ok_or(Error::NotFound)?.vault;
         if self.needs_choice(id)? {
             return Err(Error::Refused("choice".into()));
         }
@@ -389,27 +404,36 @@ impl Session {
         // know, so all are carried over but those the editor sets itself.
         let own = [field::CHANGED, field::DELETED, field::PASSWORD_CHANGED];
         let all = entry.summary.fields.iter().chain(&entry.secrets.fields);
-        let fields: Vec<(u64, u64, Value)> = all
-            .filter(|(f, _)| !own.contains(f))
-            .filter_map(|(f, sets)| sets.first().map(|s| (*f, s.time, s.value.clone())))
-            .collect();
-        let was_seen = self.read_seen().contains_key(&id)
-            || self.vaults.get(&from).is_some_and(|v| {
-                let mut all = v.log.members.iter();
-                all.any(|(u, r)| *u != self.user && *r != Role::Recovery)
-            });
+        Ok(Taken {
+            fields: all
+                .filter(|(f, _)| !own.contains(f))
+                .filter_map(|(f, sets)| sets.first().map(|s| (*f, s.time, s.value.clone())))
+                .collect(),
+            was_seen: self.is_shared(from) || self.read_seen().contains_key(&id),
+        })
+    }
+
+    /// Add an entry that was taken from another vault.
+    pub(super) fn put(&mut self, to: VaultId, taken: Taken) -> Result<Undo> {
         let new = self.add(to, |e| {
-            for (f, time, value) in fields {
+            for (f, time, value) in taken.fields {
                 e.at(time);
                 e.set(f, value);
             }
             e.at(now());
         })?;
-        self.delete(id)?;
-        if was_seen {
+        if taken.was_seen {
             self.remember_seen(&[new.entry])?;
         }
-        Ok(new.entry)
+        Ok(new)
+    }
+
+    /// Whether anybody else can read a vault.
+    pub(super) fn is_shared(&self, vault: VaultId) -> bool {
+        self.vaults.get(&vault).is_some_and(|v| {
+            let mut all = v.log.members.iter();
+            all.any(|(u, r)| *u != self.user && *r != Role::Recovery)
+        })
     }
 
     /// Statements about members are only made on top of everything else.

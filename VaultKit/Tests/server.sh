@@ -7,14 +7,19 @@ server=$here/../../server
 port=$((20000 + RANDOM % 9000))
 coproc S { exec "$server/test-server.sh" "$port" "http://localhost:$port" 2>/dev/null; }
 read -r dir <&"${S[0]}"
+# Another, for someone who uses two.
+port2=$((port + 1))
+{ coproc T { exec "$server/test-server.sh" "$port2" "http://localhost:$port2" 2>/dev/null; }; } 2>/dev/null
+read -r dir2 <&"${T[0]}"
 export ARLEN_DATABASE_URL="host=$dir user=vault dbname=postgres" ARLEN_APP_ROOT="$server"
 export VAULTSERVER_BACKUPS="$dir/backups"
 finish() {
   "$dir/admin" stop || true
   # Its input closing is what ends the server and its database.
   eval "exec ${S[1]}>&-"
-  wait "$S_PID" 2>/dev/null || true
-  rm -rf "$dir"
+  eval "exec ${T[1]}>&-"
+  wait 2>/dev/null || true
+  rm -rf "$dir" "$dir2"
 }
 cat >"$dir/admin" <<EOF
 #!/bin/sh
@@ -26,7 +31,13 @@ restore) "$server/build/vaultserver" restore "\$(ls -t "$dir"/backups/vault-* | 
 *) "$server/build/vaultserver" "\$@" ;;
 esac
 EOF
-chmod +x "$dir/admin"
+cat >"$dir2/admin" <<EOF
+#!/bin/sh
+export ARLEN_DATABASE_URL="host=$dir2 user=vault dbname=postgres"
+exec "$server/build/vaultserver" "\$@"
+EOF
+chmod +x "$dir/admin" "$dir2/admin"
+export VAULT_TEST_ADMIN2="$dir2/admin" VAULT_TEST_ADDRESS2="http://localhost:$port2"
 trap finish EXIT
 export VAULT_TEST_ADMIN="$dir/admin" VAULT_TEST_ADDRESS="http://localhost:$port"
 VAULT_TEST_INVITATION=$("$dir/admin" invite)

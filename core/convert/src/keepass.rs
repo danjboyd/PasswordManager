@@ -11,7 +11,7 @@ use keepass::{Database, DatabaseKey};
 use std::collections::{BTreeMap, BTreeSet};
 use vault_crypto::sha512_256;
 use vault_model::{EntryId, Kind, Value, VaultId, field};
-use vault_store::Session;
+use vault_store::Entries;
 use vault_store::seal::secret_text;
 use zeroize::Zeroizing;
 
@@ -510,7 +510,7 @@ fn one_time_code<'a>(
 ///
 /// # Errors
 /// If an entry can't be opened, or the file can't be made.
-pub fn write(session: &Session, password: &str) -> Result<Vec<u8>> {
+pub fn write(session: &impl Entries, password: &str) -> Result<Vec<u8>> {
     let mut config = DatabaseConfig::default();
     // Above KeePassXC's own default.
     if let KdfConfig::Argon2 {

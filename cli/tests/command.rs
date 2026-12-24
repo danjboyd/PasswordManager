@@ -536,6 +536,80 @@ fn two_computers_and_a_server_at_the_command_line() {
     assert!(a.unlocked(&["list"], "").contains("Later"));
 }
 
+#[test]
+fn two_servers_at_the_command_line() {
+    let (Some(home), Some(work)) = (Serving::start(5000), Serving::start(6000)) else {
+        return;
+    };
+    let a = Vault::new();
+    a.unlocked(&["add", "Bank", "--password"], "invented-1\n");
+    a.unlocked(&["join"], &home.invite());
+    let invite = work.invite();
+    let (ok, why) = a.try_it(&["join"], &format!("{PASS}\n{invite}"));
+    assert!(!ok && why.contains("--as NAME"), "{why}");
+    let out = a.unlocked(&["join", "--as", "Work"], &invite);
+    assert!(out.contains("Connected to"), "{out}");
+    let (ok, why) = a.try_it(&["join", "--as", "work"], &format!("{PASS}\n{invite}"));
+    assert!(!ok && why.contains("another server that"), "{why}");
+    // A used invitation leaves nothing behind.
+    let (ok, why) = a.try_it(&["join", "--as", "Other"], &format!("{PASS}\n{invite}"));
+    assert!(!ok && why.contains("has been used"), "{why}");
+    let out = a.unlocked(&["servers"], "");
+    assert!(out.contains(&format!("Work  {}", work.at)), "{out}");
+    assert_eq!(out.lines().count(), 2, "{out}");
+
+    // One list of everything, with the server as a word.
+    a.unlocked(
+        &["add", "Mail", "--password", "--on", "work"],
+        "invented-2\n",
+    );
+    let out = a.unlocked(&["list"], "");
+    assert!(
+        out.contains("Bank\n") && out.contains("Mail  [Work]"),
+        "{out}"
+    );
+    assert_eq!(a.unlocked(&["get", "Mail", "--show"], ""), "invented-2\n");
+    assert!(
+        a.unlocked(&["move", "Bank", "Work"], "")
+            .contains("Moved to “Work”")
+    );
+    assert_eq!(a.unlocked(&["get", "Bank", "--show"], ""), "invented-1\n");
+    a.unlocked(&["move", "Bank", "private"], "");
+    a.unlocked(&["new-vault", "Team", "--on", "Work"], "");
+    a.unlocked(&["move", "Mail", "Work/Team"], "");
+    assert!(a.unlocked(&["list"], "").contains("Mail  [Work/Team]"));
+    a.unlocked(&["export", "all.csv"], "");
+    let csv = std::fs::read_to_string(a.0.path().join("all.csv")).unwrap();
+    assert!(csv.contains("invented-1") && csv.contains("invented-2"));
+    let out = a.unlocked(&["sync"], "");
+    assert!(out.contains("Work: Sent"), "{out}");
+    let out = a.unlocked(&["devices"], "");
+    assert_eq!(out.matches("(this computer)").count(), 2, "{out}");
+
+    // Another computer hears of the second server, and pairs with it too.
+    let home_code = a.unlocked(&["recovery-code"], "");
+    let work_code = a.unlocked(&["recovery-code", "--on", "Work"], "");
+    a.unlocked(&["sync"], "");
+    let b = Vault(tempfile::tempdir().unwrap());
+    let (ok, why) = b.try_it(&["recover", &home.at], &format!("{home_code}{PASS}\n"));
+    assert!(ok, "{why}");
+    assert!(!b.unlocked(&["list"], "").contains("Mail"));
+    let out = b.unlocked(&["servers"], "");
+    assert!(
+        out.contains(&format!("vault pair {} --as \"Work\"", work.at)),
+        "{out}"
+    );
+    b.unlocked(&["recover", &work.at, "--as", "Work"], &work_code);
+    assert_eq!(b.unlocked(&["get", "Mail", "--show"], ""), "invented-2\n");
+    assert_eq!(b.unlocked(&["servers"], "").lines().count(), 2);
+    b.unlocked(&["check"], "");
+
+    // Leaving takes it off this computer only.
+    b.unlocked(&["leave", "Work", "--yes"], "");
+    assert!(!b.unlocked(&["list"], "").contains("Mail"));
+    assert!(a.unlocked(&["list"], "").contains("Mail"));
+}
+
 /// The provider and the server's side of this are tested in `core/sync`. Here
 /// a script takes the browser's place and puts a finished sign-in in the database.
 #[cfg(target_os = "linux")]

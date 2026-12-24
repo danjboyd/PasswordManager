@@ -127,7 +127,8 @@ void vault_session_free_keeping(VaultSession *session, const char *name,
 VaultStatus vault_set_passphrase(VaultSession *session, VaultBytes passphrase);
 VaultStatus vault_is_passphrase(const VaultSession *session,
                                 VaultBytes passphrase, bool *out);
-bool vault_has_recovery_code(const VaultSession *session);
+bool vault_has_recovery_code(const VaultSession *session,
+                             const VaultID *place);
 
 /* Settings, kept encrypted. A setting that isn't there is VAULT_NOT_FOUND.
  * Setting an empty value removes it. */
@@ -233,19 +234,71 @@ VaultStatus vault_import(VaultSession *session, const char *path,
                          VaultBytes password, const char *key_file,
                          VaultReport **out);
 /* These never write over a file. */
-VaultStatus vault_write_copy(const VaultSession *session, const char *path);
+/* Of one server's vault; see vault_places. */
+VaultStatus vault_write_copy(const VaultSession *session, const VaultID *place,
+                             const char *path);
 VaultStatus vault_export_keepass(const VaultSession *session, const char *path,
                                  VaultBytes password);
 VaultStatus vault_export_csv(const VaultSession *session, const char *path);
 /* Check every signature and hash. No lines means all is well. */
 VaultStatus vault_check(const VaultSession *session, VaultReport **out);
 
+/* ---- Servers ------------------------------------------------------------ */
+
+/* A vault can use several servers, such as one at home and one at work. Each
+ * has a file of its own beside the main one, which opens with it, and none can
+ * tell that the others exist. Entries, vaults and everything about them come
+ * from all of them together. Where something is about one server, `place` says
+ * which: an `id` from here, or NULL for the main one. */
+typedef struct VaultPlaces VaultPlaces;
+typedef struct VaultPlace {
+  VaultID id;
+  bool is_main;
+  bool is_elsewhere;        /* only on this person's other computers so far */
+  VaultBytes name;          /* empty for a main one that wasn't named */
+  VaultBytes address;       /* empty if it isn't connected */
+  VaultBytes problem;       /* why its file doesn't open, or empty */
+} VaultPlace;
+VaultStatus vault_places(const VaultSession *session, VaultPlaces **out);
+size_t vault_places_count(const VaultPlaces *places);
+VaultStatus vault_places_row(const VaultPlaces *places, size_t index,
+                             VaultPlace *out);
+void vault_places_free(VaultPlaces *places);
+
+/* Start an empty vault for another server, then join with it as usual. If that
+ * fails, forget it. VAULT_EXISTS if one has that name, VAULT_BAD_ARGUMENT if
+ * it isn't a name. */
+VaultStatus vault_place_start(VaultSession *session, VaultBytes name,
+                              const char *device_name, VaultID *out);
+/* Or only set a place aside, for vault_pairing_fill or vault_recover_fill. */
+VaultStatus vault_place_reserve(VaultSession *session, VaultBytes name,
+                                VaultID *out);
+VaultStatus vault_place_rename(VaultSession *session, const VaultID *place,
+                               VaultBytes name);
+typedef enum VaultLoss {
+  VAULT_NO_LOSS = 0,
+  VAULT_UNSENT = 1,         /* changes the server doesn't have yet */
+  VAULT_ALONE = 2,          /* no other computer or recovery code opens it */
+  VAULT_CLOSED = 3          /* it doesn't open, but might be mended */
+} VaultLoss;
+/* What forgetting it would lose. */
+VaultStatus vault_place_loss(const VaultSession *session, const VaultID *place,
+                             VaultLoss *out);
+/* Take it off this computer for good, whatever that loses. One that's only
+ * elsewhere is taken off the list on every computer. */
+VaultStatus vault_place_forget(VaultSession *session, const VaultID *place);
+/* Whether this person's other computers hear about servers. They do at first. */
+bool vault_brings_places(const VaultSession *session);
+VaultStatus vault_bring_places(VaultSession *session, bool bring);
+
 /* ---- A server ----------------------------------------------------------- */
 
 /* The address, or VAULT_NOT_FOUND without a server. */
-VaultStatus vault_server_address(const VaultSession *session, VaultText **out);
+VaultStatus vault_server_address(const VaultSession *session,
+                                 const VaultID *place, VaultText **out);
 /* Changes that wait to be sent. */
-VaultStatus vault_unsent(const VaultSession *session, size_t *out);
+VaultStatus vault_unsent(const VaultSession *session, const VaultID *place,
+                         size_t *out);
 
 /* A second handle on a session, for the thread that talks to the server. It
  * doesn't keep the session open: once that's freed, calls return VAULT_LOCKED.
@@ -253,7 +306,8 @@ VaultStatus vault_unsent(const VaultSession *session, size_t *out);
  * VAULT_OFFLINE when it has the session and another thread needs it. Only one thread may use
  * each VaultServer. */
 typedef struct VaultServer VaultServer;
-VaultStatus vault_server_new(const VaultSession *session, VaultServer **out);
+VaultStatus vault_server_new(const VaultSession *session, const VaultID *place,
+                             VaultServer **out);
 void vault_server_free(VaultServer *server);
 /* More about the last VAULT_REFUSED or VAULT_OFFLINE: a code from
  * format/SERVER.md, or a sentence for a log. */
@@ -297,7 +351,8 @@ typedef struct VaultDevice {
   bool is_recovery_code;
   VaultBytes name;
 } VaultDevice;
-VaultStatus vault_devices(const VaultSession *session, VaultDevices **out);
+VaultStatus vault_devices(const VaultSession *session, const VaultID *place,
+                          VaultDevices **out);
 size_t vault_devices_count(const VaultDevices *devices);
 VaultStatus vault_devices_row(const VaultDevices *devices, size_t index,
                               VaultDevice *out);
@@ -329,6 +384,10 @@ VaultStatus vault_pairing_start(const char *address, const char *device_name,
 VaultBytes vault_pairing_code(const VaultPairing *pairing);
 VaultStatus vault_pairing_finish(const VaultPairing *pairing, const char *path,
                                  VaultBytes passphrase, VaultSession **out);
+/* The same for a reserved place, whose handle `server` is. `done` is false
+ * while nobody has typed it. */
+VaultStatus vault_pairing_fill(const VaultPairing *pairing,
+                               const VaultServer *server, bool *done);
 void vault_pairing_free(VaultPairing *pairing);
 
 /* Or start from the server with the recovery code alone, when every computer
@@ -346,6 +405,12 @@ VaultStatus vault_recover_from_server(const char *address,
                                       const char *device_name, const char *path,
                                       VaultBytes passphrase,
                                       VaultSession **out);
+/* The same for a reserved place. */
+VaultStatus vault_recover_fill(const char *address, const char *fingerprint,
+                               VaultBytes recovery_code,
+                               const VaultSignIn *work,
+                               const char *device_name,
+                               const VaultServer *server);
 
 /* ---- Vaults with several people ---------------------------------------- */
 
@@ -360,6 +425,7 @@ typedef enum VaultRole {
 typedef struct VaultVaults VaultVaults;
 typedef struct VaultInfo {
   VaultID id;
+  VaultID place;            /* its server */
   bool is_private;          /* it has no name and nobody else in it */
   bool is_owner;            /* this person is one of its owners */
   bool has_left;            /* this person was removed: it's as it was then */
@@ -382,25 +448,33 @@ VaultStatus vault_vaults_member(const VaultVaults *vaults, size_t index,
 void vault_vaults_free(VaultVaults *vaults);
 
 /* This person's code, for others to let them in with. */
-VaultStatus vault_person_code(const VaultSession *session, VaultText **out);
-/* Call someone who's in a vault something else. */
+VaultStatus vault_person_code(const VaultSession *session, const VaultID *place,
+                              VaultText **out);
 /* Who last changed an entry, if that was somebody else: what this person calls
  * them, or nothing. VAULT_NOT_FOUND if it was this person. Free the text. */
 VaultStatus vault_changed_by(const VaultSession *session, const VaultID *id,
                              VaultText **out);
+/* Call someone who's in a vault something else. */
 VaultStatus vault_name_person(VaultSession *session, VaultBytes code,
                               VaultBytes name);
 /* VAULT_EXISTS if there's one with that name, VAULT_BAD_ARGUMENT if it isn't a
  * name: empty, over 80 letters, or with control characters. */
-VaultStatus vault_new_vault(VaultSession *session, VaultBytes name,
+VaultStatus vault_new_vault(VaultSession *session, const VaultID *place,
+                            VaultBytes name,
                             VaultID *out);
 /* As vault_add, which always adds to the private vault. */
 VaultStatus vault_add_to(VaultSession *session, const VaultID *vault,
                          const VaultEdit *edit, VaultUndo *out);
-/* The entry gets a new ID. Its earlier passwords stay behind. VAULT_REFUSED if
- * two values wait for a choice. */
+/* The entry gets a new ID, `added.entry`. Its earlier passwords stay behind.
+ * The vault may be on another server. VAULT_REFUSED if two values wait for a
+ * choice, VAULT_EXISTS if it's there already. */
+typedef struct VaultMoved {
+  VaultUndo added, deleted;
+} VaultMoved;
 VaultStatus vault_move(VaultSession *session, const VaultID *id,
-                       const VaultID *vault, VaultID *out);
+                       const VaultID *vault, VaultMoved *out);
+/* Undo that. It has its old ID again. */
+VaultStatus vault_move_back(VaultSession *session, const VaultMoved *moved);
 
 /* These need a server, and VAULT_READ_ONLY if this person isn't an owner. */
 /* Let someone in, or change what they may do. VAULT_EXISTS if it's this person.

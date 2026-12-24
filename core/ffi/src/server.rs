@@ -16,6 +16,8 @@ use vault_verify::DeviceType;
 #[derive(Debug)]
 pub struct VaultServer {
     pub(crate) session: Arc<Shared>,
+    /// Which server's file it's for.
+    pub(crate) place: Place,
     line: Mutex<Option<Https>>,
     reason: Mutex<Option<VaultText>>,
 }
@@ -82,10 +84,23 @@ impl VaultServer {
         if let Some(l) = &*held(&self.line) {
             return Ok(l.clone());
         }
-        let link = self.session.open()?.link()?.ok_or(VaultStatus::NoServer)?;
+        let link = self.with(|s| s.link())??.ok_or(VaultStatus::NoServer)?;
         let line = Https::new(&link.address, &link.pin)?;
         *held(&self.line) = Some(line.clone());
         Ok(line)
+    }
+
+    /// Do something to this server's vault, having the session meanwhile.
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&mut Session) -> T) -> Outcome<T> {
+        Ok(f(self.session.open()?.at_mut(self.place)?))
+    }
+
+    /// Let this person's other computers know about a server that was joined.
+    /// If that fails, nothing is lost that matters now.
+    pub(crate) fn joined(&self) {
+        if let Ok(mut s) = self.session.open() {
+            let _ = s.tell(self.place);
+        }
     }
 
     /// The same, for use while holding the session.
@@ -112,7 +127,7 @@ impl VaultServer {
         let mut line = self.line()?;
         let mut relay = Relay::default();
         let r = loop {
-            let step = self.session.open()?.sync_step(&mut relay, confirmed);
+            let step = self.with(|s| s.sync_step(&mut relay, confirmed))?;
             match step {
                 Ok(Step::Send(r)) => {
                     match line.send(&r.method, &r.path, r.token.as_ref(), r.body.as_ref()) {
@@ -123,11 +138,11 @@ impl VaultServer {
                 Ok(Step::Done(d)) => break Ok(d),
                 Ok(Step::Large) if confirmed => {
                     let mut line = self.patient(line.clone());
-                    break self.session.open()?.sync_restored(&mut line);
+                    break self.with(|s| s.sync_restored(&mut line))?;
                 }
                 Ok(Step::Large) => {
                     let mut line = self.patient(line.clone());
-                    break self.session.open()?.sync(&mut line);
+                    break self.with(|s| s.sync(&mut line))?;
                 }
                 Err(e) => break Err(e),
             }
@@ -146,6 +161,7 @@ impl VaultServer {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_server_new(
     session: *const VaultSession,
+    place: *const VaultId,
     out: *mut *mut VaultServer,
 ) -> VaultStatus {
     // SAFETY: vault.h's contract.
@@ -153,6 +169,7 @@ pub unsafe extern "C" fn vault_server_new(
         give(out, || {
             Ok(VaultServer {
                 session: object(session)?.0.clone(),
+                place: which(place),
                 line: Mutex::new(None),
                 reason: Mutex::new(None),
             })
@@ -206,8 +223,10 @@ pub unsafe extern "C" fn vault_server_join(
         let (server, text) = unsafe { (object(server)?, invitation.text()?) };
         let i = Invitation::read(text).map_err(|_| VaultStatus::BadArgument)?;
         let mut w = server.patient(Https::new(&i.address, &i.pin)?);
-        let mut s = server.session.open()?;
-        server.told(s.join(&mut w, &i.address, &i.pin, &i.code))
+        let r = server.with(|s| s.join(&mut w, &i.address, &i.pin, &i.code))?;
+        server.told(r)?;
+        server.joined();
+        Ok(())
     })
 }
 
@@ -266,12 +285,12 @@ pub unsafe extern "C" fn vault_server_reconnect(
         };
         let at = vault_sync::address(at).map_err(|_| VaultStatus::BadArgument)?;
         let mut w = server.patient(Https::new(&at, &pin)?);
-        let mut s = server.session.open()?;
-        let r = s.reconnect(&mut w, &at, &pin, code.as_slice(), was_restored);
+        let r = server.with(|s| s.reconnect(&mut w, &at, &pin, code.as_slice(), was_restored))?;
         if let Err(Error::Restored(n)) = r {
             done.missing = n;
         }
         done = server.told(r)?.into();
+        server.joined();
         Ok(())
     });
     // SAFETY: vault.h's contract.
@@ -295,7 +314,7 @@ pub unsafe extern "C" fn vault_server_listen(
         give(out, || {
             let server = object(server)?;
             let line = server.line()?;
-            let token = server.session.open()?.token().ok_or(VaultStatus::Refused)?;
+            let token = server.with(|s| s.token())?.ok_or(VaultStatus::Refused)?;
             Ok(VaultListener(server.told(line.notices(&token))?))
         })
     })
@@ -348,12 +367,14 @@ pub struct VaultDevice {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_devices(
     session: *const VaultSession,
+    place: *const VaultId,
     out: *mut *mut VaultDevices,
 ) -> VaultStatus {
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let s = object(session)?.0.open()?;
+            let all = object(session)?.0.open()?;
+            let s = all.at(which(place))?;
             let own = s.device_id();
             let all = s.devices()?.into_iter().map(|(d, name)| Row {
                 id: d.id,
@@ -425,8 +446,7 @@ fn with_line<T>(
         Err(VaultStatus::NoServer) => None,
         Err(e) => return Err(e),
     };
-    let mut s = server.session.open()?;
-    let r = f(&mut s, line.as_mut().map(|l| l as &mut dyn Wire));
+    let r = server.with(|s| f(s, line.as_mut().map(|l| l as &mut dyn Wire)))?;
     server.told(r)
 }
 
@@ -471,7 +491,7 @@ pub unsafe extern "C" fn vault_server_asking(
         give(out, || {
             let (server, code) = (object(server)?, code.text()?);
             let mut line = server.patient(server.line()?);
-            let r = server.session.open()?.asking(&mut line, code);
+            let r = server.with(|s| s.asking(&mut line, code))?;
             Ok(VaultAsking(server.told(r)?))
         })
     })
@@ -496,7 +516,7 @@ pub unsafe extern "C" fn vault_server_accept(
         // SAFETY: vault.h's contract.
         let (server, asking) = unsafe { (object(server)?, object(asking)?) };
         let mut line = server.patient(server.line()?);
-        let r = server.session.open()?.accept(&mut line, &asking.0);
+        let r = server.with(|s| s.accept(&mut line, &asking.0))?;
         server.told(r).map(drop)
     })
 }
@@ -562,19 +582,11 @@ pub unsafe extern "C" fn vault_pairing_finish(
             if pass.is_empty() {
                 return Err(VaultStatus::BadArgument);
             }
-            let mut line = held(&p.line);
-            // Asking first keeps a wait from costing a second of work each time.
-            let made = p
-                .pairing
-                .finish_with(&mut *line, Path::new(path), pass, || {
-                    Cost::calibrate().map_err(Into::into)
-                })?;
-            let Some(mut s) = made else {
+            let Some(s) = p.finish(Path::new(path), pass, calibrated)? else {
                 waiting = true;
                 return Err(VaultStatus::NotFound);
             };
-            first_sync(&mut s, line.clone());
-            Ok(VaultSession::new(s))
+            VaultSession::new(Path::new(path), s)
         })
     });
     if waiting { VaultStatus::Ok } else { s }
@@ -586,6 +598,28 @@ pub unsafe extern "C" fn vault_pairing_free(pairing: *mut VaultPairing) {
     unsafe { free(pairing) }
 }
 
+fn calibrated() -> vault_store::Result<Cost> {
+    Cost::calibrate().map_err(Into::into)
+}
+
+impl VaultPairing {
+    /// Make the file, once the code was typed on another computer.
+    pub(crate) fn finish(
+        &self,
+        path: &Path,
+        pass: &[u8],
+        cost: impl FnOnce() -> vault_store::Result<Cost>,
+    ) -> Outcome<Option<Session>> {
+        let mut line = held(&self.line);
+        // Asking first keeps a wait from costing a second of work each time.
+        let made = self.pairing.finish_with(&mut *line, path, pass, cost)?;
+        Ok(made.map(|mut s| {
+            first_sync(&mut s, line.clone());
+            s
+        }))
+    }
+}
+
 /// Fetch for a while at most. What isn't there yet comes later.
 fn first_sync(s: &mut Session, line: Https) {
     let end = Instant::now().checked_add(FIRST_SYNC);
@@ -593,6 +627,66 @@ fn first_sync(s: &mut Session, line: Https) {
         line,
         enough: || end.is_none_or(|e| Instant::now() > e),
     });
+}
+
+/// What a recovery needs from the caller, but for where the file goes.
+pub(crate) struct Recovery<'a> {
+    at: String,
+    pin: Vec<u8>,
+    code: vault_crypto::LockedBuf,
+    work: Option<&'a VaultSignIn>,
+    device: &'a str,
+}
+
+impl<'a> Recovery<'a> {
+    /// # Safety
+    /// The pointers follow `vault.h`.
+    pub(crate) unsafe fn read(
+        address: *const c_char,
+        fingerprint: *const c_char,
+        recovery_code: VaultBytes,
+        work: *const VaultSignIn,
+        device_name: *const c_char,
+    ) -> Outcome<Self> {
+        // SAFETY: the caller's contract.
+        unsafe {
+            Ok(Self {
+                at: vault_sync::address(string(address)?).map_err(|_| VaultStatus::BadArgument)?,
+                pin: unhex(string(fingerprint)?)?,
+                code: read_recovery_code(recovery_code.text()?)?,
+                work: work.as_ref(),
+                device: name(string(device_name)?),
+            })
+        }
+    }
+
+    pub(crate) fn run(
+        &self,
+        path: &Path,
+        pass: &[u8],
+        cost: impl FnOnce() -> vault_store::Result<Cost>,
+    ) -> Outcome<Session> {
+        let work = self.work.map(VaultSignIn::alone).transpose()?;
+        let mut line = Https::new(&self.at, &self.pin)?;
+        let mut s = Session::from_server(
+            path,
+            &mut line,
+            &self.at,
+            &self.pin,
+            self.code.as_slice(),
+            work.as_ref().map(|w| (w.code.as_str(), w.secret.as_str())),
+            self.device,
+            pass,
+            cost,
+        )
+        .map_err(|e| match e {
+            Error::Refused(c) if c == "auth" => VaultStatus::WrongKey,
+            Error::Refused(c) if c == "sign-in" => VaultStatus::SignIn,
+            e => e.into(),
+        })?;
+        first_sync(&mut s, line);
+        Ok(s)
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -609,33 +703,12 @@ pub unsafe extern "C" fn vault_recover_from_server(
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let at = vault_sync::address(string(address)?).map_err(|_| VaultStatus::BadArgument)?;
-            let pin = unhex(string(fingerprint)?)?;
-            let code = read_recovery_code(recovery_code.text()?)?;
+            let r = Recovery::read(address, fingerprint, recovery_code, work, device_name)?;
             let (path, pass) = (Path::new(string(path)?), passphrase.get()?);
             if pass.is_empty() {
                 return Err(VaultStatus::BadArgument);
             }
-            let work = work.as_ref().map(VaultSignIn::alone).transpose()?;
-            let mut line = Https::new(&at, &pin)?;
-            let mut s = Session::from_server(
-                path,
-                &mut line,
-                &at,
-                &pin,
-                code.as_slice(),
-                work.as_ref().map(|w| (w.code.as_str(), w.secret.as_str())),
-                name(string(device_name)?),
-                pass,
-                || Cost::calibrate().map_err(Into::into),
-            )
-            .map_err(|e| match e {
-                Error::Refused(c) if c == "auth" => VaultStatus::WrongKey,
-                Error::Refused(c) if c == "sign-in" => VaultStatus::SignIn,
-                e => e.into(),
-            })?;
-            first_sync(&mut s, line);
-            Ok(VaultSession::new(s))
+            VaultSession::new(path, r.run(path, pass, calibrated)?)
         })
     })
 }
@@ -645,12 +718,13 @@ pub unsafe extern "C" fn vault_recover_from_server(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_server_address(
     session: *const VaultSession,
+    place: *const VaultId,
     out: *mut *mut VaultText,
 ) -> VaultStatus {
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let link = object(session)?.0.open()?.link()?;
+            let link = object(session)?.0.open()?.at(which(place))?.link()?;
             let link = link.ok_or(VaultStatus::NotFound)?;
             Ok(VaultText(Blob::from(link.address.as_bytes())))
         })
@@ -660,12 +734,13 @@ pub unsafe extern "C" fn vault_server_address(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_unsent(
     session: *const VaultSession,
+    place: *const VaultId,
     out: *mut usize,
 ) -> VaultStatus {
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         put(out, 0);
-        put(out, object(session)?.0.open()?.unsent()?);
+        put(out, object(session)?.0.open()?.at(which(place))?.unsent()?);
         Ok(())
     })
 }
@@ -717,7 +792,7 @@ pub unsafe extern "C" fn vault_server_health(
                     Err(e) => return Err(e.into()),
                 }
             }
-            let seen = session.open()?.seen()?;
+            let seen = seen(&*session.open()?)?;
             let mut all: Vec<_> = health
                 .done()
                 .into_iter()
@@ -731,6 +806,16 @@ pub unsafe extern "C" fn vault_server_health(
             Ok(VaultHealth(all))
         })
     })
+}
+
+/// What people who were removed could know, on every server.
+fn seen(all: &Together) -> vault_store::Result<Vec<EntryId>> {
+    let mut ids = Vec::new();
+    for (place, s) in all.all() {
+        let here = |id: &EntryId| all.place_of(*id).is_ok_and(|p| p == place);
+        ids.extend(s.seen()?.into_iter().filter(here));
+    }
+    Ok(ids)
 }
 
 const fn only_seen(id: EntryId) -> vault_advice::Risk {
@@ -750,7 +835,7 @@ pub unsafe extern "C" fn vault_server_seen(
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let seen = object(server)?.session.open()?.seen()?;
+            let seen = seen(&*object(server)?.session.open()?)?;
             let all = seen.into_iter().map(|id| (only_seen(id), true));
             Ok(VaultHealth(all.collect()))
         })
@@ -806,7 +891,7 @@ pub unsafe extern "C" fn vault_server_change_passphrase(
         }
         let cost = Cost::calibrate()?;
         let mut s = server.session.open()?;
-        if !s.is_passphrase(current)? {
+        if !s.main().is_passphrase(current)? {
             return Err(VaultStatus::WrongKey);
         }
         Ok(s.set_passphrase(new, cost)?)
@@ -839,9 +924,10 @@ mod tests {
     /// Something that has the session while it waits for that server.
     fn stuck(path: &Path) -> (VaultSession, std::thread::JoinHandle<bool>) {
         let s = Session::create(path, b"invented", "Test", Cost::MINIMUM).unwrap();
-        let s = VaultSession::new(s);
+        let s = VaultSession::new(path, s).map_err(|_| ()).unwrap();
         let server = VaultServer {
             session: s.0.clone(),
+            place: Place::MAIN,
             line: Mutex::new(None),
             reason: Mutex::new(None),
         };
