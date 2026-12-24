@@ -1,0 +1,48 @@
+[Unit]
+Description=Vault's sync server
+Documentation=https://github.com/danjboyd/PasswordManager
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=vaultserver
+Group=vaultserver
+Environment=ARLEN_APP_ROOT=/usr/lib/vaultserver GNUSTEP_CONFIG_FILE=/usr/lib/vaultserver/GNUstep.conf HOME=/var/lib/vaultserver
+EnvironmentFile=-/etc/vaultserver/environment
+ExecStart=/usr/lib/vaultserver/vaultserver serve
+Restart=always
+RestartSec=2
+StateDirectory=vaultserver
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/vaultserver
+UMask=0077
+LimitNOFILE=65536
+# Each open app is a thread and a connection.
+TasksMax=16384
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+# A crash must not leave memory on the disk.
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

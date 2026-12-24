@@ -27,7 +27,7 @@ build/ALNAuthModuleOIDC.o: $(ARLEN)/modules/auth/Sources/ALNAuthModuleOIDC.m
 
 build/vaultserver: $(OBJECTS) $(CHECK) $(FRAMEWORK)
 	@echo "  $@"
-	@$(CC) $(OBJECTS) $(FRAMEWORK) $(CHECK) $(shell gnustep-config --base-libs) -lssl -lcrypto -ldispatch -lcurl -ldl -lm -o $@
+	@$(CC) $(OBJECTS) $(FRAMEWORK) $(CHECK) $(shell gnustep-config --base-libs) -lssl -lcrypto -ldispatch -lcurl -ldl -lm -Wl,-rpath,'$$ORIGIN/lib' -o $@
 
 clean:
 	rm -rf build

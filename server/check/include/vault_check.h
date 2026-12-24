@@ -15,7 +15,8 @@ typedef enum {
   VS_APPEND = 4,   /* Check items and number them. */
   VS_HASH = 5,     /* SHA-512/256 of the input itself. */
   VS_JOIN = 6,     /* Check a signature on an invitation. */
-  VS_SESSION = 7   /* Check a signature on a session challenge. */
+  VS_SESSION = 7,  /* Check a signature on a session challenge. */
+  VS_QR = 8        /* Draw text as a QR code. */
 } VSCheckKind;
 
 typedef enum {

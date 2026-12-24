@@ -1,5 +1,6 @@
 //! See `include/vault_check.h`.
 
+use qrcodegen::{QrCode, QrCodeEcc};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use vault_model::cbor::Fields;
@@ -259,6 +260,33 @@ fn session(mut m: Fields) -> Result<Value> {
     Ok(map([]))
 }
 
+/// In: `1` text. Out: `1` a QR code of it for a terminal, two rows to a line.
+/// The colours are set, since many cameras can't read light on dark.
+fn qr(mut m: Fields) -> Result<Value> {
+    const QUIET: i32 = 4;
+    let text = m.take(1)?;
+    m.done()?;
+    let code =
+        QrCode::encode_text(text.as_text().ok_or(BAD)?, QrCodeEcc::Medium).map_err(|_| BAD)?;
+    let around = -QUIET..code.size().saturating_add(QUIET);
+    let mut out = String::new();
+    for y in around.clone().step_by(2) {
+        out.push_str("\x1b[30;107m");
+        for x in around.clone() {
+            // Outside the code, everything is light.
+            let below = code.get_module(x, y.saturating_add(1));
+            out.push(match (code.get_module(x, y), below) {
+                (true, true) => '█',
+                (true, false) => '▀',
+                (false, true) => '▄',
+                (false, false) => ' ',
+            });
+        }
+        out.push_str("\x1b[0m\n");
+    }
+    Ok(map([(1, Value::text(&out))]))
+}
+
 fn code(f: Fault) -> i32 {
     match f {
         Fault::Malformed => 1,
@@ -290,6 +318,7 @@ pub fn run(kind: i32, input: &[u8]) -> Result<Vec<u8>> {
         4 => append(m),
         6 => join(m),
         7 => session(m),
+        8 => qr(m),
         _ => Err(BAD),
     }?;
     Ok(out.encode())
@@ -344,4 +373,46 @@ pub unsafe extern "C" fn vs_free(out: *mut u8, len: usize) {
         // SAFETY: this is the box `vs_check` gave away.
         drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(out, len)) });
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_qr_code_is_drawn_as_it_is() {
+    let text = "https://vault.example#ABCDE-FGHJK";
+    let Ok(Value::Map(m)) = qr_of(text) else {
+        unreachable!()
+    };
+    let drawn = m.get(&1).and_then(Value::as_text).unwrap_or_default();
+    let rows: Vec<Vec<char>> = drawn
+        .lines()
+        .map(|l| {
+            l.trim_start_matches("\x1b[30;107m")
+                .trim_end_matches("\x1b[0m")
+                .chars()
+                .collect()
+        })
+        .collect();
+    let code = QrCode::encode_text(text, QrCodeEcc::Medium);
+    let code = code.as_ref().ok();
+    let size = code.map_or(0, QrCode::size);
+    assert!(size > 20);
+    for y in -4..size + 4 {
+        for x in -4..size + 4 {
+            let (row, column) = ((y + 4) as usize, (x + 4) as usize);
+            let c = rows.get(row / 2).and_then(|r| r.get(column));
+            let dark = match c {
+                Some('█') => true,
+                Some('▀') => row % 2 == 0,
+                Some('▄') => row % 2 == 1,
+                Some(' ') => false,
+                _ => unreachable!("{row} {column}"),
+            };
+            assert_eq!(Some(dark), code.map(|q| q.get_module(x, y)));
+        }
+    }
+}
+
+#[cfg(test)]
+fn qr_of(text: &str) -> Result<Value> {
+    qr(Fields::from_value(map([(1, Value::text(text))])).map_err(|_| BAD)?)
 }

@@ -351,6 +351,17 @@ invite(ALNPg *db)
 
   if (code == nil)
     return failed(@"no invitation could be made. Has vaultserver setup been run?", e);
+  /* To a person. A script gets the link alone. */
+  if (isatty(STDOUT_FILENO))
+    {
+      NSString *drawn = VSCheck(VS_QR, @{ @1: code }, NULL)[@1];
+
+      if (drawn != nil)
+        say(@"\n%@", drawn);
+      say(@"In Vault, choose \"Use an invitation\" and paste this link. It works once, for\n"
+          @"%lld days. Send it only to the person it's for.\n",
+          rule(db, @"invitation-days"));
+    }
   say(@"%@", code);
   return 0;
 }

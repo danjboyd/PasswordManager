@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+[ ! -d /run/systemd/system ] || systemctl daemon-reload || true
+if [ "$1" = purge ]; then
+  # Never people's passwords, nor the certificate their devices trust.
+  echo "Kept: the database vaultserver, the backups in /var/lib/vaultserver, and the"
+  echo "certificate in /etc/vaultserver. To delete everything people stored here:"
+  echo "  sudo -u postgres dropdb vaultserver"
+  echo "  sudo rm -r /var/lib/vaultserver /etc/vaultserver"
+fi

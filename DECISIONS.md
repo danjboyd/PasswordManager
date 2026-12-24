@@ -214,10 +214,29 @@ each author's own. Nothing is built, and nothing needs it before M3.
   never accept a second version of a past they've seen.
 - **`vaultserver nightly`** makes the backup, then clears old backups and the contents
   of changes replaced over 90 days ago. The spec allows no less than 90.
-- **Not built yet:** installing, which includes making the certificate, the invitation
-  as a QR code, and running `nightly` each night.
 - **A first download holds the vault** until it's all in, so the app can stall while a
   large one arrives. Later changes are small and don't.
+
+## Installing the server (Dec 24, 2026)
+
+- **A Debian package first,** in `server/package`. `sudo vaultserver setup` then asks for an
+  address and does the rest. Containers come later.
+- **The proxy is Debian's Caddy.** It gets and renews public certificates by itself. Setup
+  replaces its settings only if they're as Debian shipped them or setup wrote them.
+  Otherwise it says what to add. Caddy's error log is off, since it names callers.
+- **Its own certificate** lasts 20 years and is never replaced, because devices trust that
+  one and no other. Names that no public authority serves always get one.
+- **The program never runs as root.** The installed `vaultserver` is a short script that
+  hands over to the user `vaultserver`, and does the root part of setup itself.
+- **systemd instead of `propane`,** which the spec names. It already restarts the server
+  and limits what it can reach, and one process holds 1,000 open apps.
+- **The package brings the patched GNUstep libraries,** and nothing of theirs outside its own
+  folder. It runs on the release it was built on and newer, so Ubuntu 24.04 needs its own.
+- **Removing it, even for good, keeps the database, backups and certificate,** and says how
+  to delete them.
+- **Not done:** trying it on a clean machine, a real public certificate, ARM, containers, and
+  keeping only `/get` public. `server/package/test.sh` runs setup in throwaway folders, with
+  stand-ins for systemd and separate users.
 
 ## Work accounts (Dec 24, 2026)
 

@@ -1,0 +1,12 @@
+# Settings for vaultserver, one NAME='value' to a line. Then restart it with:
+#   systemctl restart vaultserver
+#
+# Another database. Without this, it's `vaultserver` in this computer's PostgreSQL.
+#ARLEN_DATABASE_URL='host=/run/postgresql dbname=vaultserver'
+#
+# Another folder for backups. The services may write only in /var/lib/vaultserver,
+# so another one also needs ReadWritePaths= in both of them (systemctl edit).
+#VAULTSERVER_BACKUPS='/var/lib/vaultserver/backups'
+#
+# The secret from your company's sign-in provider, if it gives one.
+#VAULTSERVER_SIGN_IN_SECRET=''

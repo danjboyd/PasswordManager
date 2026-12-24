@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  getent passwd vaultserver >/dev/null ||
+    useradd --system --user-group --home-dir /var/lib/vaultserver --no-create-home --shell /usr/sbin/nologin vaultserver
+  chown root:vaultserver /etc/vaultserver/environment
+  chmod 640 /etc/vaultserver/environment
+  install -d -o vaultserver -g vaultserver -m 700 /var/lib/vaultserver /var/lib/vaultserver/backups
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+  fi
+  if [ -n "$2" ] && [ -d /run/systemd/system ] && systemctl is-enabled --quiet vaultserver.service; then
+    # It backs up first. The server stays off if the database isn't ready for it.
+    if vaultserver upgrade; then
+      systemctl start vaultserver.service || true
+    else
+      echo "vaultserver is stopped, because its database couldn't be updated. Nothing is lost."
+      echo "Look at what it says above, then run: vaultserver upgrade && systemctl start vaultserver"
+    fi
+  elif [ -z "$2" ]; then
+    echo "To set the server up, run: sudo vaultserver setup"
+  fi
+fi

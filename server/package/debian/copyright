@@ -1,0 +1,28 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Vault
+Source: https://github.com/danjboyd/PasswordManager
+
+Files: *
+Copyright: The PasswordManager authors
+License: ISC
+
+Files: usr/lib/vaultserver/vaultserver
+Copyright: The PasswordManager authors; the Arlen authors (LGPL-2.1, linked in);
+ the OpenVault authors (ISC, linked in) and the authors of the Rust crates in
+ Cargo.lock
+License: ISC and LGPL-2.1
+Comment: To link this program with another version of Arlen, build it from the
+ source above with make -C server ARLEN=/path/to/Arlen.
+
+Files: usr/lib/vaultserver/lib/libgnustep-base* usr/lib/vaultserver/lib/gnustep-base/*
+Copyright: The Free Software Foundation, Inc.
+License: LGPL-2.1+
+
+Files: usr/lib/vaultserver/lib/libobjc*
+Copyright: David Chisnall and contributors (libobjc2)
+License: MIT
+
+Files: usr/lib/vaultserver/lib/libdispatch* usr/lib/vaultserver/lib/libBlocksRuntime*
+Copyright: Apple Inc. and the Swift project authors
+License: Apache-2.0
+Comment: With the Swift runtime library exception.
