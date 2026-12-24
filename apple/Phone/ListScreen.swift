@@ -116,11 +116,8 @@ struct ListScreen: View {
     }
 
     private func row(_ r: VKRow) -> some View {
-        let button = Button { open(r.key) } label: { RowView(title: r.title, under: vault.under(r), kind: r.kind) }
-        return Group {
-            if ProcessInfo.processInfo.environment["VAULT_ROWS"] == nil { button.buttonStyle(RowTap()) } else { button.buttonStyle(RowPress()) }
-        }
-            .plainRow()
+        Button { open(r.key) } label: { RowView(title: r.title, under: vault.under(r), kind: r.kind) }
+            .buttonStyle(RowTap()).plainRow()
             .id(r.key)
             .accessibilityIdentifier("row-\(r.title)")
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {

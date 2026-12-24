@@ -164,6 +164,8 @@ final class PhoneTests: XCTestCase {
         app.buttons["Cancel"].coordinate(withNormalizedOffset: CGVector(dx: 2.5, dy: 0.2))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         XCTAssertTrue(app.buttons["Keep it for later"].waitForExistence(timeout: 5), "swiping away asks first")
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertTrue(app.buttons["Keep it for later"].isHittable, "and the question stays")
         picture("23-keep-draft")
         app.buttons["Keep it for later"].tap()
         XCTAssertTrue(app.buttons["New"].waitForExistence(timeout: 5))
@@ -183,21 +185,6 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["problem"].waitForExistence(timeout: 20))
         type("invented passphrase\n", into: app.secureTextFields["secret-0"])
         XCTAssertTrue(app.buttons["New"].waitForExistence(timeout: 20))
-    }
-
-    /// Which kind of row leaves a long touch to its menu.
-    func testLongTouchOnBothKinds() {
-        for kind in ["press", "tap"] {
-            start("rows-\(kind)")
-            app.terminate()
-            app.launchEnvironment["VAULT_ROWS"] = kind == "press" ? "1" : nil
-            app.launch()
-            makeVault()
-            addLogin("Aa", "anna")
-            app.buttons["row-Aa"].press(forDuration: 1.2)
-            picture("50-\(kind)")
-            print("LONGTOUCH \(kind): entry \(app.buttons["title"].exists), menu \(app.buttons["Copy sign-in name"].exists)")
-        }
     }
 
     private func starting(_ words: String) -> XCUIElement {
@@ -249,6 +236,8 @@ final class PhoneTests: XCTestCase {
         app.launch()
         let row = app.buttons["fill-Electric company"]
         XCTAssertTrue(row.waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 3)   // the face's own picture goes
+        XCTAssertTrue(row.isHittable)
         XCTAssertTrue(app.staticTexts["For this site"].exists)
         picture("42-fill")
         row.tap()

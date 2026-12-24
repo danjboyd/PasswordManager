@@ -41,7 +41,8 @@ struct VaultApp: App {
 private struct FillTrial: View {
     let page: String
     @State private var given: Given?
-    private let vault = VKVault.phone(path: Keeper.path, name: "", copier: { _ in false })
+    // Kept: a face makes the app inactive, and this view is made again.
+    @State private var vault = VKVault.phone(path: Keeper.path, name: "", copier: { _ in false })
 
     var body: some View {
         if let given {

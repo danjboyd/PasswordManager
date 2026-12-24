@@ -58,12 +58,15 @@
   [all setAlignment: NSLayoutAttributeTrailing];
   [all setEdgeInsets: NSEdgeInsetsMake(16, 16, 16, 16)];
   [all setSpacing: 12];
-  [all setFrame: [v bounds]];
-  [all setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
   for (NSView *s in @[_searchField, _words, _scroll])
     [[[s widthAnchor] constraintEqualToAnchor: [all widthAnchor] constant: -32] setActive: YES];
   [_scroll setContentHuggingPriority: 1 forOrientation: NSLayoutConstraintOrientationVertical];
   [v addSubview: all];
+  [NSLayoutConstraint activateConstraints: @[
+    [[all leadingAnchor] constraintEqualToAnchor: [v leadingAnchor]],
+    [[all trailingAnchor] constraintEqualToAnchor: [v trailingAnchor]],
+    [[all topAnchor] constraintEqualToAnchor: [v topAnchor]],
+    [[all bottomAnchor] constraintEqualToAnchor: [v bottomAnchor]]]];
   [self setView: v];
   [self setPreferredContentSize: NSMakeSize(440, 420)];
   [self say: @""];

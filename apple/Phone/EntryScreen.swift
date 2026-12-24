@@ -364,10 +364,12 @@ struct NewSheet: View {
         .background(Look.row)
         .onAppear { load() }
         .onChange(of: kind) { _, k in vault.makeDraft(k); load() }
-        .background(SheetGuard(stops: touched) { asks = true })
-        .confirmationDialog("Keep what you typed?", isPresented: $asks, titleVisibility: .visible) {
+        .background(SheetGuard(stops: touched) { focus = nil; asks = true })
+        // An alert: a dialog hangs from its place, and went away with the keyboard.
+        .alert("Keep what you typed?", isPresented: $asks) {
             Button("Keep it for later") { done(nil) }
             Button("Discard", role: .destructive) { vault.discardDraft(); done(nil) }
+            Button("Go on typing", role: .cancel) {}
         } message: {
             Text("It’s kept, encrypted, and comes back when you tap New.")
         }
@@ -421,7 +423,7 @@ struct NewSheet: View {
     }
 
     private func leave() {
-        if touched { asks = true } else { vault.discardDraft(); done(nil) }
+        if touched { focus = nil; asks = true } else { vault.discardDraft(); done(nil) }
     }
 }
 
