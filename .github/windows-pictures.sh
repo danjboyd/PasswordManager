@@ -36,6 +36,6 @@ ps type "invented passphrase{TAB}invented passphrase{ENTER}"; sleep 8; ps shot "
 ps type "{TAB}{TAB}{ENTER}"; sleep 3; ps shot "$P\\4-empty.png"
 ps type "^n"; sleep 2; ps type "Mail{TAB}anna"; sleep 1; ps shot "$P\\5-new.png"
 ps type "{ENTER}"; sleep 3; ps shot "$P\\6-saved.png"
-ps type "^b"; sleep 3; ps clip; ps shot "$P\\7-copied.png"
+ps type "^b"; sleep 2; ps clip; ps shot "$P\\7-copied.png"
 ps lock; sleep 3; ps shot "$P\\8-locked.png"
 kill -0 $app && echo "still running"; tail -20 pictures/log-plain.txt; kill $app; sleep 2

@@ -28,7 +28,9 @@ pub const HOLD: &str = "hold-clipboard";
 /// # Errors
 /// If the program can't be started, or there's no clipboard.
 pub fn copy(vault: &Path, secret: &[u8]) -> io::Result<()> {
-    let mut child = Command::new(vault)
+    let mut holder = Command::new(vault);
+    quiet(&mut holder);
+    let mut child = holder
         .arg(HOLD)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -49,6 +51,13 @@ pub fn copy(vault: &Path, secret: &[u8]) -> io::Result<()> {
     } else {
         Err(io::Error::other("there is no clipboard to copy to here"))
     }
+}
+
+/// On Windows an app that starts a command gets a black window with it.
+#[allow(clippy::missing_const_for_fn, unused_variables)]
+pub(crate) fn quiet(c: &mut Command) {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(c, 0x0800_0000); // CREATE_NO_WINDOW
 }
 
 /// Hold the clipboard. Runs in the second program.

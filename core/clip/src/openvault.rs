@@ -60,7 +60,9 @@ pub fn start(name: &str, secret: &[u8]) -> io::Result<Sending> {
         return Err(io::Error::new(io::ErrorKind::FileTooLarge, why));
     }
     let tool = tool().ok_or_else(|| io::Error::other("vaultctl isn't set up on this computer"))?;
-    let mut child = Command::new(tool)
+    let mut put = Command::new(tool);
+    crate::quiet(&mut put);
+    let mut child = put
         .args(["put", name])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
