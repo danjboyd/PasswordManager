@@ -16,7 +16,7 @@ A finding is useful even if it only says that the table claims too much.
 ## What to read, in order
 
 1. The [threat model](SPEC.md#threat-model) and the spec's section on cryptography.
-2. [FORMAT.md](../format/FORMAT.md), 9 sections. It is meant to be enough to write
+2. [FORMAT.md](../format/FORMAT.md), 11 sections. It is meant to be enough to write
    another reader, and `format/` has one in Python that shares no code with ours.
 3. [SERVER.md](../format/SERVER.md), for pairing, signing in, restoring and sending.
 4. [DECISIONS.md](../DECISIONS.md), for where we left the spec and why.
@@ -35,7 +35,8 @@ A finding is useful even if it only says that the table claims too much.
 | 8 | Sending one password to a browser | `core/send`, `core/store/src/session/send.rs` | 460 |
 | 9 | Work accounts, over Arlen's OpenID Connect client | `core/sync/src/signin.rs`, `server/src/VSSignIn.m` | 480 |
 | 10 | The server's own checks and its limits | `server/` | 2,900 |
-| 11 | The C interface, the only `unsafe` code besides the server's | `core/ffi` | 2,600 |
+| 11 | Unlocking with hardware, and filling passwords in | `core/store/src/session/pin.rs`, `held.rs`, `core/pin`, `apple/Shared/Keeper.swift`, `mac/VMKeeper.m` | 1,300 |
+| 12 | The C interface, the only `unsafe` code besides the server's | `core/ffi` | 2,600 |
 
 Encryption, signatures and locked memory come from
 [OpenVault](https://github.com/danjboyd/OpenVault) at a fixed commit, over aws-lc-rs
@@ -86,6 +87,11 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
    checks that key's public part, so someone who can change what's on the wires could put
    in their own. Is that worth closing? The
    stretched PIN stays in the open vault, to set it again after a restart. Is that wise?
+15. **Filling passwords in** (FORMAT.md section 11, `core/store/src/session/held.rs`,
+   `core/advice/src/site.rs`). A random key in the Secure Enclave's care opens the vault
+   for a face or a finger, and an extension reads the file beside the app. Is a login ever
+   offered to a page that isn't its owner's? Whoever can take that key from the system can
+   open this device's file without the passphrase. Does the spec say so plainly enough?
 
 ## What we've done ourselves
 
@@ -98,13 +104,16 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 - Coverage-guided fuzzing of every format, import and server answer (`fuzz/`).
 - Test vectors, and the separate Python reader.
 - `cargo deny` for known faults in what we use. `cargo vet` is set up, but passes only
-  because we listed what nobody has audited: 274 crates.
+  because we listed what nobody has audited: 292 crates.
 
 ## What isn't there yet
 
-The page that receives a password, unlocking with hardware, the phone and Mac apps, and
-signed releases. A review now would cover the core before those are built on it. They'd need
-their own.
+- The page that receives a password works on a branch, and waits for a change in OpenVault.
+- The Mac and iPhone apps have run only on GitHub's Macs and in Apple's simulator. Touch ID
+  and Face ID haven't been tried on real hardware, and neither has a physical TPM.
+- Windows Hello, and signed releases.
+
+A review now would cover the core before more is built on it. The apps would need their own.
 
 ## Practical matters
 
