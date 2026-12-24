@@ -64,6 +64,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSView *) make: (NSString *)template;
 - (NSView *) cardTitled: (NSString *)title kind: (VKKind)kind;
 - (void) buildCard;
+- (void) openPage: (nullable NSURL *)page failed: (void (^)(void))failed;
 - (void) rebuildLater;
 - (void) commitEdit;
 - (void) refreshList;
@@ -83,6 +84,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) connectAgain: (nullable id)sender;
 - (IBAction) syncNow: (nullable id)sender;
 - (IBAction) sendBack: (nullable id)sender;
+- (IBAction) signInAtWork: (nullable id)sender;
 - (IBAction) letInComputer: (nullable id)sender;
 - (IBAction) removeComputer: (nullable id)sender;
 - (IBAction) pickLockAfter: (nullable id)sender;

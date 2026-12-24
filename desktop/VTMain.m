@@ -1225,8 +1225,66 @@ textIn(id input)
 {
   NSURL *u = [self siteOf: [_vault entryForKey: _selected]];
 
-  if (u == nil || ![[NSWorkspace sharedWorkspace] openURL: u])
-    [_vault say: @"The site couldn’t be opened."];
+  [self openPage: u failed: ^{ [self->_vault say: @"The site couldn’t be opened."]; }];
+}
+
+/* In the browser this person has chosen. GNUstep only knows how to ask its own
+ * kind of programs, and shows an alert when there are none. */
+- (void) openPage: (NSURL *)page failed: (void (^)(void))failed
+{
+  NSProcessInfo *me = [NSProcessInfo processInfo];
+  NSMutableDictionary *env = [[me environment] mutableCopy];
+  NSString *inside = env[@"APPDIR"];
+  NSMutableArray *libraries = [NSMutableArray array];
+  NSTask *t = [[NSTask alloc] init];
+  __block id seen = nil;
+
+  /* The libraries an AppImage brings are for us, not for a browser. */
+  for (NSString *l in [env[@"LD_LIBRARY_PATH"] componentsSeparatedByString: @":"])
+    if ([l length] > 0 && ([inside length] == 0 || ![l hasPrefix: inside]))
+      [libraries addObject: l];
+  env[@"LD_LIBRARY_PATH"] = [libraries componentsJoinedByString: @":"];
+  if ([libraries count] == 0)
+    [env removeObjectForKey: @"LD_LIBRARY_PATH"];
+  for (NSString *dir in [env[@"PATH"] componentsSeparatedByString: @":"])
+    {
+      NSString *tool = [dir stringByAppendingPathComponent: @"xdg-open"];
+
+      if (![dir isAbsolutePath] || ![[NSFileManager defaultManager] isExecutableFileAtPath: tool])
+        continue;
+      [t setLaunchPath: tool];
+      break;
+    }
+  if (page == nil || [t launchPath] == nil)
+    {
+      failed();
+      return;
+    }
+  [t setArguments: @[[page absoluteString]]];
+  [t setEnvironment: env];
+  [t setStandardInput: [NSFileHandle fileHandleWithNullDevice]];
+  [t setStandardOutput: [NSFileHandle fileHandleWithNullDevice]];
+  [t setStandardError: [NSFileHandle fileHandleWithNullDevice]];
+  seen = [[NSNotificationCenter defaultCenter]
+    addObserverForName: NSTaskDidTerminateNotification object: t queue: nil
+            usingBlock: ^(NSNotification *n) {
+      NSTask *ended = [n object];
+
+      [[NSNotificationCenter defaultCenter] removeObserver: seen];
+      seen = nil;
+      if ([ended terminationStatus] != 0)
+        failed();
+    }];
+  @try
+    {
+      [t launch];
+    }
+  @catch (NSException *e)
+    {
+      [[NSNotificationCenter defaultCenter] removeObserver: seen];
+      seen = nil;
+      failed();
+    }
 }
 
 /* After the selected entry leaves the list, select the one that took its

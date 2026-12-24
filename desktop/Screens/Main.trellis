@@ -195,6 +195,7 @@
     <spacer/>
     <button id="letInButton" class="big-button" kind="primary" action="letInComputer:">Let in a computer…</button>
     <button id="sendBackButton" class="big-button" kind="primary" action="sendBack:">Send back what it lost…</button>
+    <button id="workButton" class="big-button" kind="primary" action="signInAtWork:">Sign in at work…</button>
   </row>
 </template>
 

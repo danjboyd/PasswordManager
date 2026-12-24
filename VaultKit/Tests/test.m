@@ -185,6 +185,166 @@ withServer(NSString *dir, NSString *tool)
   CHECK(until(^{ return (BOOL)!a.isUnlocked; }));
 }
 
+static NSString *
+said(NSString *command)
+{
+  FILE *f = popen([command UTF8String], "r");
+  NSMutableData *all = [NSMutableData data];
+  char some[256];
+  size_t n;
+
+  while (f != NULL && (n = fread(some, 1, sizeof some, f)) > 0)
+    [all appendBytes: some length: n];
+  if (f != NULL)
+    pclose(f);
+  return [[[NSString alloc] initWithData: all encoding: NSUTF8StringEncoding]
+    stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+/* Two people, a vault they share, and one of them removed. */
+static void
+withPeople(NSString *dir, NSString *tool)
+{
+  NSDictionary *env = [[NSProcessInfo processInfo] environment];
+  NSString *invite = [env[@"VAULT_TEST_ADMIN"] stringByAppendingString: @" invite"];
+  VKVault *ann = [[VKVault alloc] initWithPath: [dir stringByAppendingPathComponent: @"ann.db"]
+                                     vaultTool: tool];
+  VKVault *tom = [[VKVault alloc] initWithPath: [dir stringByAppendingPathComponent: @"tom.db"]
+                                     vaultTool: tool];
+  NSString *team, *bank, *tomCode;
+  __block NSString *page = nil;
+  __block NSArray *rows = nil;
+  __block BOOL ended = NO;
+  NSError *e = nil;
+  VKDraft *d;
+  VKVaultInfo *v;
+
+  for (VKVault *w in @[ann, tom])
+    CHECK(await(^(VKDone k) { [w createWithPassphrase: @"p" done: k]; }) == nil);
+  CHECK([ann.vaults count] == 1 && [ann.vaults[0] isPrivate] && ![ann.vaults[0] recoveryWasUsed]);
+  SAME([ann.vaults[0] name], @"Private");
+  bank = add(ann, @{@(VKFieldTitle): @"Bank", @(VKFieldPassword): @"b1"});
+
+  /* A vault to share. Two can't have one name. */
+  team = [ann makeVault: @" Team " error: &e];
+  CHECK(team != nil && [ann.vaults count] == 2);
+  SAME([ann vaultForKey: team].name, @"Team");
+  CHECK([ann makeVault: @"TEAM" error: &e] == nil);
+  SAME([e localizedDescription], @"There’s already a vault with that name.");
+  CHECK([ann makeVault: @" " error: &e] == nil);
+  SAME([e localizedDescription], @"Give it a name of up to 80 letters.");
+  tomCode = tom.personCode;
+  CHECK([tomCode length] == 24 && ![tomCode isEqual: ann.personCode]);
+  e = await(^(VKDone k) {
+    [ann letPerson: tomCode named: @"Tom" as: VKRoleMember intoVault: team done: k]; });
+  CHECK([e code] == 20 && [[ann vaultForKey: team].people count] == 1);
+
+  /* Drafts go where they're told, and remember it through a lock. */
+  d = [ann startDraft];
+  [d setText: @"Build" forField: VKFieldTitle];
+  [d setText: @"s1" forField: VKFieldPassword];
+  d.vaultKey = team;
+  [ann lock];
+  CHECK(await(^(VKDone k) { [ann unlockWithPassphrase: @"p" done: k]; }) == nil);
+  SAME(ann.draft.vaultKey, team);
+  CHECK([ann saveDraft: NULL] != nil);
+  SAME(titles(ann), @"Bank,Build");
+  SAME([ann.rows[1] vaultName], @"Team");
+  SAME([ann.rows[0] vaultName], @"");
+  ann.shownVault = team;
+  SAME(titles(ann), @"Build");
+  CHECK([ann vaultForKey: team].count == 1);
+  ann.shownVault = nil;
+
+  for (VKVault *w in @[ann, tom])
+    {
+      NSString *i = said(invite);
+
+      CHECK(await(^(VKDone k) { [w joinWithInvitation: i done: k]; }) == nil);
+      CHECK(until(^{ return (BOOL)(w.syncState == VKSyncDone); }));
+    }
+
+  /* Letting someone in. */
+  e = await(^(VKDone k) {
+    [ann letPerson: @"nonsense" named: @"Tom" as: VKRoleMember intoVault: team done: k]; });
+  SAME([e localizedDescription], @"That isn’t a whole code. It has 20 letters and numbers.");
+  e = await(^(VKDone k) {
+    [ann letPerson: @"0000-0000-0000-0000-0000" named: @"Tom" as: VKRoleMember intoVault: team
+              done: k]; });
+  SAME([e localizedDescription], @"Nobody on this server has that code. Check it with them.");
+  e = await(^(VKDone k) {
+    [ann letPerson: ann.personCode named: @"Me" as: VKRoleMember intoVault: team done: k]; });
+  SAME([e localizedDescription], @"That’s your own code. Ask them for theirs.");
+  e = await(^(VKDone k) {
+    [ann letPerson: tomCode named: @" " as: VKRoleMember intoVault: team done: k]; });
+  CHECK(e != nil);
+  CHECK(await(^(VKDone k) {
+    [ann letPerson: tomCode named: @"Tom" as: VKRoleMember intoVault: team done: k]; }) == nil);
+  v = [ann vaultForKey: team];
+  SAME([[v.people valueForKey: @"name"] componentsJoinedByString: @","], @"You,Tom");
+  CHECK(v.isOwner && [v.people[1] role] == VKRoleMember && v.recovery == nil);
+  CHECK(until(^{ return [passwordOf(tom, @"Build") isEqual: @"s1"]; }));
+  v = [tom vaultForKey: team];
+  CHECK(!v.isOwner);
+  SAME([v.people[1] name], @"Not named yet");
+  CHECK([tom callPerson: [v.people[1] code] name: @"Ann" error: NULL]);
+  SAME([[tom vaultForKey: team].people[1] name], @"Ann");
+  e = await(^(VKDone k) { [tom renameVault: team to: @"Mine" done: k]; });
+  SAME([e localizedDescription], @"Only an owner of the vault can do that.");
+  CHECK(await(^(VKDone k) { [ann renameVault: team to: @"Crew" done: k]; }) == nil);
+  CHECK(until(^{ return [[tom vaultForKey: team].name isEqual: @"Crew"]; }));
+  SAME([tom.rows[0] vaultName], @"Crew");
+
+  /* Moving something there. */
+  bank = [ann moveKey: bank toVault: team error: NULL];
+  CHECK(bank != nil && [[ann rowForKey: bank].vaultKey isEqual: team]);
+  SAME(ann.message, @"Moved Bank to Crew.");
+  CHECK(until(^{ return [passwordOf(tom, @"Bank") isEqual: @"b1"]; }));
+
+  /* Tom goes. What he saw stays listed until it's changed. */
+  CHECK(await(^(VKDone k) {
+    [ann removePerson: tomCode fromVault: team
+                 done: ^(NSArray *r, NSError *why) { rows = r; k(why); }]; }) == nil);
+  SAME([[rows valueForKey: @"title"] componentsJoinedByString: @","], @"Bank,Build");
+  CHECK([[ann vaultForKey: team].people count] == 1);
+  CHECK([ann setText: @"b2" forField: VKFieldPassword ofKey: bank error: NULL]);
+  CHECK(await(^(VKDone k) {
+    [ann findSeen: ^(NSArray *r, NSError *why) { rows = r; k(why); }]; }) == nil);
+  SAME([[rows valueForKey: @"title"] componentsJoinedByString: @","], @"Build");
+  CHECK(await(^(VKDone k) {
+    [ann checkHealth: ^(NSArray *r, NSError *why) { rows = r; k(why); }]; }) == nil);
+  for (VKRisk *r in rows)
+    CHECK(r.seen == [r.row.title isEqual: @"Build"]);
+  CHECK([ann forgetSeen: [(VKRisk *)rows[1] row].key error: NULL]);
+  CHECK(until(^{ return [tom vaultForKey: team].hasLeft; }));
+  SAME(passwordOf(tom, @"Bank"), @"b1");
+
+  /* A sign-in that nobody finishes, stopped by hand and by locking. */
+  [tom lock];
+  [[NSFileManager defaultManager] removeItemAtPath: tom.path error: NULL];
+  CHECK(await(^(VKDone k) { [tom createWithPassphrase: @"p" done: k]; }) == nil);
+  for (int locks = 0; locks < 2; locks++)
+    {
+      ended = NO;
+      [tom signInTo: env[@"VAULT_TEST_ADDRESS"] fingerprint: @""
+               open: ^(NSString *url) { page = url; }
+               done: ^(NSError *why) {
+        ended = YES;
+        SAME([why localizedDescription], @"Nobody signed in in time. Nothing was changed.");
+      }];
+      CHECK([page hasPrefix: [env[@"VAULT_TEST_ADDRESS"]
+        stringByAppendingString: @"/v1/sign-in?challenge="]]);
+      CHECK(tom.isSigningIn && !tom.isWorking);
+      if (locks)
+        [tom lock];
+      else
+        [tom stopSignIn];
+      CHECK(until(^{ return ended; }));
+      CHECK(!tom.isSigningIn && tom.serverAddress == nil);
+    }
+  [ann lock];
+}
+
 int
 main(int argc, char **argv)
 {
@@ -376,7 +536,10 @@ main(int argc, char **argv)
       CHECK(!v.isUnlocked);
 
       if (getenv("VAULT_TEST_ADDRESS") != NULL)
-        withServer(dir, tool);
+        {
+          withServer(dir, tool);
+          withPeople(dir, tool);
+        }
       [[NSFileManager defaultManager] removeItemAtPath: dir error: NULL];
       fprintf(stderr, failures ? "VaultKit: %d checks failed\n" : "VaultKit: all checks passed\n",
               failures);

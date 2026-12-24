@@ -327,3 +327,9 @@ in `core/store/tests/removed.rs` repeat the worst of the attacks.
 - **One office behind one address** could use up its tries by working normally.
 - **Locking while the vault was being opened** did nothing. And the app said it locks with
   the screen on desktops that never tell it.
+- **Connecting for the first time with a shared vault** made the app say that the server had
+  been put back from a backup. It mixed old answers with what it had just sent.
+- **A damaged KeePass file** could crash the app. The library that reads them panics on some,
+  so that's now caught. Fuzzing found it.
+- **Open site** did nothing on a desktop without GNUstep's own workspace. It now uses
+  `xdg-open`, as does signing in at work.

@@ -155,13 +155,19 @@ pub fn read(file: &[u8], password: &str, key_file: Option<&[u8]>, vault: VaultId
             "opening it would take more than 2 GB of memory. Lower that in KeePass first".into(),
         ));
     }
-    let db = Database::parse(file, key(password, key_file)?).map_err(|e| match e {
-        // The older format has no check of its own, so a wrong password shows
-        // up as contents that don't decrypt.
-        DatabaseOpenError::Key(DatabaseKeyError::IncorrectKey)
-        | DatabaseOpenError::Cryptography(_) => Error::WrongKey,
-        e => Error::Unreadable(e.to_string()),
-    })?;
+    // The library panics on some damaged files. It shares nothing with us, so
+    // there's nothing half done to worry about.
+    let key = key(password, key_file)?;
+    let parse = std::panic::AssertUnwindSafe(|| Database::parse(file, key));
+    let db = std::panic::catch_unwind(parse)
+        .map_err(|_| Error::Unreadable("it is damaged".into()))?
+        .map_err(|e| match e {
+            // The older format has no check of its own, so a wrong password shows
+            // up as contents that don't decrypt.
+            DatabaseOpenError::Key(DatabaseKeyError::IncorrectKey)
+            | DatabaseOpenError::Cryptography(_) => Error::WrongKey,
+            e => Error::Unreadable(e.to_string()),
+        })?;
     let mut out = Read::default();
     let mut tally = Tally::default();
     let bin = db.recycle_bin().map(|g| g.id());

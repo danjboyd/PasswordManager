@@ -152,6 +152,54 @@ fn someone_removed_reads_nothing_written_later() {
 }
 
 #[test]
+fn passwords_that_others_saw_are_listed_until_they_change() {
+    let lab = Lab::new();
+    let (mut ann, mut bo, v) = family(&lab);
+    let door = put(&mut ann, v, "Door", "1");
+    let gate = put(&mut ann, v, "Gate", "2");
+    let safe = put(&mut ann, v, "Safe", "3");
+    add(&mut ann, "Mine", "m");
+    lab.sync(&mut ann);
+    assert!(ann.seen().unwrap().is_empty());
+    let who = ann.vaults()[1].members.iter().find(|m| !m.me).unwrap().id;
+    let mut all = ann.unshare(&mut lab.line(), v, who).unwrap();
+    let mut seen = ann.seen().unwrap();
+    all.sort_unstable();
+    seen.sort_unstable();
+    assert_eq!((seen.len(), &seen), (3, &all));
+    // Another name doesn't help. Another password does, until it's undone.
+    ann.edit(door, |e| e.set_text(field::TITLE, "Front"))
+        .unwrap();
+    let undo = ann
+        .edit(door, |e| {
+            e.set(field::PASSWORD, secret_text("9").unwrap());
+        })
+        .unwrap()
+        .unwrap();
+    assert!(!ann.seen().unwrap().contains(&door));
+    ann.undo(&undo).unwrap();
+    assert!(ann.seen().unwrap().contains(&door));
+    set(&mut ann, door, "10");
+    // One goes to the private vault, where it's as well known as before.
+    let own = ann.default_vault().unwrap();
+    let gate = ann.move_entry(gate, own).unwrap();
+    ann.forget_seen(safe).unwrap();
+    assert_eq!(ann.seen().unwrap(), [gate]);
+    // It's still there after locking.
+    drop(ann);
+    let l = vault_store::Locked::open(&lab.path("a")).unwrap();
+    let mut ann = l.unlock(PASS).map_err(|(_, e)| e).unwrap();
+    assert_eq!(ann.seen().unwrap(), [gate]);
+    set(&mut ann, gate, "11");
+    assert!(ann.seen().unwrap().is_empty());
+    // Moving something out of a vault that others are still in counts too.
+    share(&lab, &mut ann, &bo, v, Role::Member);
+    lab.sync(&mut bo);
+    let moved = ann.move_entry(safe, own).unwrap();
+    assert_eq!(ann.seen().unwrap(), [moved]);
+}
+
+#[test]
 fn a_member_who_removes_a_computer_renews_the_shared_vaults() {
     let lab = Lab::new();
     let (mut ann, mut bo, v) = family(&lab);

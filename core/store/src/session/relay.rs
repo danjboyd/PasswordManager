@@ -62,6 +62,8 @@ pub struct Relay {
     at: usize,
     wanted: Option<Request>,
     sent: usize,
+    /// Whether the last step kept something that the server took.
+    stale: bool,
     done: Synced,
 }
 
@@ -106,13 +108,14 @@ impl Session {
     /// # Errors
     /// As [`Session::sync`].
     pub fn sync_step(&mut self, relay: &mut Relay, confirmed: bool) -> Result<Step> {
-        relay.at = 0;
-        relay.wanted = None;
-        let mut done = Synced::default();
-        let result = self.sync_with(relay, confirmed, &mut done);
-        // What was fetched or sent is kept, even if the step ended early.
-        relay.done.sent = relay.done.sent.saturating_add(done.sent);
-        relay.done.fetched = relay.done.fetched.saturating_add(done.fetched);
+        let mut result = self.step(relay, confirmed);
+        if relay.stale && relay.wanted.is_some() {
+            // The vault now holds what the server took, but the answers are
+            // from before that. Together they'd look like a server that has
+            // forgotten something, so ask it everything again.
+            relay.answers.clear();
+            result = self.step(relay, confirmed);
+        }
         let Some(request) = relay.wanted.take() else {
             return result.map(|()| Step::Done(relay.done));
         };
@@ -129,5 +132,17 @@ impl Session {
             return Ok(Step::Large);
         }
         Ok(Step::Send(request))
+    }
+
+    fn step(&mut self, relay: &mut Relay, confirmed: bool) -> Result<()> {
+        relay.at = 0;
+        relay.wanted = None;
+        let mut done = Synced::default();
+        let result = self.sync_with(relay, confirmed, &mut done);
+        // What was fetched or sent is kept, even if the step ended early.
+        relay.done.sent = relay.done.sent.saturating_add(done.sent);
+        relay.done.fetched = relay.done.fetched.saturating_add(done.fetched);
+        relay.stale = done.sent > 0;
+        result
     }
 }

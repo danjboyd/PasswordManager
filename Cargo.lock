@@ -2242,6 +2242,9 @@ dependencies = [
 name = "vault-ffi"
 version = "0.0.1"
 dependencies = [
+ "aws-lc-rs",
+ "rcgen",
+ "rustls",
  "tempfile",
  "vault-advice",
  "vault-clip",

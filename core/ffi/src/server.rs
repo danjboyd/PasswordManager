@@ -14,7 +14,7 @@ use vault_verify::DeviceType;
 /// open: once that's freed, everything here answers `VAULT_LOCKED`.
 #[derive(Debug)]
 pub struct VaultServer {
-    session: Arc<Shared>,
+    pub(crate) session: Arc<Shared>,
     line: Mutex<Option<Https>>,
     reason: Mutex<Option<VaultText>>,
 }
@@ -41,7 +41,7 @@ impl From<Synced> for VaultSynced {
 /// A connection for whoever holds a session: it stops waiting for the server
 /// once `enough` says so. A server that answers slowly, or never, can't keep a
 /// vault from being locked.
-struct Patient<F: Fn() -> bool, W = Https> {
+pub(crate) struct Patient<F: Fn() -> bool, W = Https> {
     line: W,
     enough: F,
 }
@@ -77,7 +77,7 @@ impl<F: Fn() -> bool, W: Wire + Clone + Send + 'static> Wire for Patient<F, W> {
 
 impl VaultServer {
     /// The connection to this vault's server.
-    fn line(&self) -> Outcome<Https> {
+    pub(crate) fn line(&self) -> Outcome<Https> {
         if let Some(l) = &*held(&self.line) {
             return Ok(l.clone());
         }
@@ -88,7 +88,7 @@ impl VaultServer {
     }
 
     /// The same, for use while holding the session.
-    fn patient<W>(&self, line: W) -> Patient<impl Fn() -> bool + '_, W> {
+    pub(crate) fn patient<W>(&self, line: W) -> Patient<impl Fn() -> bool + '_, W> {
         Patient {
             line,
             enough: || self.session.is_wanted(),
@@ -96,7 +96,7 @@ impl VaultServer {
     }
 
     /// Remember why, since a status can't say.
-    fn told<T>(&self, r: vault_store::Result<T>) -> Outcome<T> {
+    pub(crate) fn told<T>(&self, r: vault_store::Result<T>) -> Outcome<T> {
         *held(&self.reason) = match &r {
             Err(Error::Refused(why) | Error::Offline(why)) => {
                 Some(VaultText(Blob::from(why.as_bytes())))
@@ -215,7 +215,7 @@ fn hex(pin: &[u8]) -> String {
     pin.iter().map(|b| format!("{b:02X}")).collect()
 }
 
-fn unhex(text: &str) -> Outcome<Vec<u8>> {
+pub(crate) fn unhex(text: &str) -> Outcome<Vec<u8>> {
     if !text.is_ascii() || ![0, 64].contains(&text.len()) {
         return Err(VaultStatus::BadArgument);
     }
@@ -633,7 +633,7 @@ pub unsafe extern "C" fn vault_strength(password: VaultBytes) -> u32 {
 
 /// Entries whose passwords could be better.
 #[derive(Debug)]
-pub struct VaultHealth(Vec<vault_advice::Risk>);
+pub struct VaultHealth(Vec<(vault_advice::Risk, bool)>);
 
 /// As in `vault.h`.
 #[repr(C)]
@@ -643,6 +643,7 @@ pub struct VaultRisk {
     reused: bool,
     weak: bool,
     old: bool,
+    seen: bool,
 }
 
 #[unsafe(no_mangle)]
@@ -666,7 +667,42 @@ pub unsafe extern "C" fn vault_server_health(
                     Err(e) => return Err(e.into()),
                 }
             }
-            Ok(VaultHealth(health.done()))
+            let seen = session.open()?.seen()?;
+            let mut all: Vec<_> = health
+                .done()
+                .into_iter()
+                .map(|r| (r, seen.contains(&r.id)))
+                .collect();
+            for id in seen {
+                if !all.iter().any(|(r, _)| r.id == id) {
+                    all.push((only_seen(id), true));
+                }
+            }
+            Ok(VaultHealth(all))
+        })
+    })
+}
+
+const fn only_seen(id: EntryId) -> vault_advice::Risk {
+    vault_advice::Risk {
+        id,
+        reused: false,
+        weak: false,
+        old: false,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_server_seen(
+    server: *const VaultServer,
+    out: *mut *mut VaultHealth,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let seen = object(server)?.session.open()?.seen()?;
+            let all = seen.into_iter().map(|id| (only_seen(id), true));
+            Ok(VaultHealth(all.collect()))
         })
     })
 }
@@ -685,7 +721,7 @@ pub unsafe extern "C" fn vault_health_row(
 ) -> VaultStatus {
     // SAFETY: vault.h's contract.
     call(|| unsafe {
-        let r = object(health)?.0.get(index).ok_or(VaultStatus::NotFound)?;
+        let (r, seen) = object(health)?.0.get(index).ok_or(VaultStatus::NotFound)?;
         put(
             out,
             VaultRisk {
@@ -693,6 +729,7 @@ pub unsafe extern "C" fn vault_health_row(
                 reused: r.reused,
                 weak: r.weak,
                 old: r.old,
+                seen: *seen,
             },
         );
         Ok(())

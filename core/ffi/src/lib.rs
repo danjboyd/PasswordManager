@@ -2,6 +2,7 @@
 //! what may be NULL. Here every pointer is checked for NULL, every call is
 //! wrapped so a panic can't cross into C, and nothing else happens.
 
+mod people;
 mod server;
 
 use core::ffi::{CStr, c_char};
@@ -612,13 +613,14 @@ pub unsafe extern "C" fn vault_set_setting(
 
 /// The list as it was when asked for.
 #[derive(Debug)]
-pub struct VaultList(Vec<(EntryId, Summary, bool)>);
+pub struct VaultList(Vec<(EntryId, vault_model::VaultId, Summary, bool)>);
 
 /// As in `vault.h`.
 #[repr(C)]
 #[derive(Debug)]
 pub struct VaultRow {
     id: VaultId,
+    vault: VaultId,
     kind: i32,
     needs_choice: bool,
     changed: u64,
@@ -641,7 +643,7 @@ pub unsafe extern "C" fn vault_list(
             let s = object(session)?.0.open()?;
             let rows = if deleted { s.deleted() } else { s.list() };
             rows.into_iter()
-                .map(|l| Ok((l.id, l.summary.clone(), s.needs_choice(l.id)?)))
+                .map(|l| Ok((l.id, l.vault, l.summary.clone(), s.needs_choice(l.id)?)))
                 .collect::<Outcome<_>>()
                 .map(VaultList)
         })
@@ -663,10 +665,11 @@ pub unsafe extern "C" fn vault_list_row(
     call(|| {
         // SAFETY: vault.h's contract.
         let list = unsafe { object(list)? };
-        let (id, s, needs_choice) = list.0.get(index).ok_or(VaultStatus::NotFound)?;
+        let (id, vault, s, needs_choice) = list.0.get(index).ok_or(VaultStatus::NotFound)?;
         let text = |f| VaultBytes::of_value(s.get(f));
         let row = VaultRow {
             id: VaultId { bytes: id.0 },
+            vault: VaultId { bytes: vault.0 },
             kind: s.kind() as i32,
             needs_choice: *needs_choice,
             changed: s.time(field::CHANGED).unwrap_or(0),

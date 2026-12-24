@@ -51,6 +51,8 @@ extern NSString *const VKVaultDidChangeNotification;
 @property (readonly) NSString *title;
 @property (readonly) NSString *subtitle;     /* the sign-in name, or nothing */
 @property (readonly) NSString *username, *category, *network, *site;
+@property (readonly) NSString *vaultKey;     /* which vault it's in */
+@property (readonly) NSString *vaultName;    /* empty for the private one */
 @property (readonly) BOOL needsChoice;
 @property (readonly) BOOL isDraft;           /* the unsaved "New password" */
 @end
@@ -85,6 +87,8 @@ extern NSString *const VKVaultDidChangeNotification;
 
 @interface VKDraft : NSObject
 @property (nonatomic) VKKind kind;
+/* Where it will go. nil is the private vault, whatever the list shows. */
+@property (copy, nonatomic, nullable) NSString *vaultKey;
 - (NSString *) textForField: (VKField)field;
 - (void) setText: (nullable NSString *)text forField: (VKField)field;
 /* Whether the user typed anything, so leaving should keep it. */
@@ -105,6 +109,8 @@ extern NSString *const VKVaultDidChangeNotification;
 @interface VKRisk : NSObject
 @property (readonly) VKRow *row;
 @property (readonly) BOOL reused, weak, old;
+/* Someone who was removed from its vault could still know it. */
+@property (readonly) BOOL seen;
 @end
 
 /* ---- Computers --------------------------------------------------------- */
@@ -121,13 +127,46 @@ extern NSString *const VKVaultDidChangeNotification;
 @property (readonly) NSString *name;
 @end
 
+/* ---- Vaults and the people in them ------------------------------------- */
+
+typedef NS_ENUM(NSInteger, VKRole) {
+  VKRoleMember = 1, VKRoleOwner, VKRoleRecovery
+};
+
+@interface VKPerson : NSObject
+@property (readonly) NSString *code;         /* 20 letters; it isn't secret */
+@property (readonly) NSString *name;         /* "You", or "Not named yet" */
+@property (readonly) VKRole role;
+@property (readonly) BOOL isMe;
+@property (readonly) BOOL hasName;
+@property (readonly) BOOL wasRecovered;      /* the company let them in */
+@end
+
+@interface VKVaultInfo : NSObject
+@property (readonly) NSString *key;
+@property (readonly) NSString *name;         /* "Private" for that one */
+@property (readonly) BOOL isPrivate;
+@property (readonly) BOOL isOwner;           /* may change who's in it */
+@property (readonly) BOOL hasLeft;           /* this person was removed */
+@property (readonly) NSInteger count;        /* its entries */
+/* People who can read it: this person first, then by name. */
+@property (readonly) NSArray<VKPerson *> *people;
+/* The company's recovery, if the vault allows that. */
+@property (readonly, nullable) VKPerson *recovery;
+/* Recovery let someone in, and this person hasn't said that they know why. */
+@property (readonly) BOOL recoveryWasUsed;
+/* What stopped it from syncing, in a sentence, or empty. */
+@property (readonly) NSString *problem;
+@end
+
 typedef NS_ENUM(NSInteger, VKSyncState) {
   VKSyncNone,          /* no server: the vault is on this computer only */
   VKSyncStarting,      /* not heard from it since unlocking */
   VKSyncDone,
   VKSyncWaiting,       /* can't be reached; changes wait here */
   VKSyncStopped,       /* it needs a person: see syncProblem */
-  VKSyncRestored       /* it lost changes: ask, then -confirmRestoredServer */
+  VKSyncRestored,      /* it lost changes: ask, then -confirmRestoredServer */
+  VKSyncSignIn         /* time to sign in to the work account again */
 };
 
 /* ---- The vault --------------------------------------------------------- */
@@ -167,6 +206,7 @@ typedef void (^VKDone)(NSError *_Nullable error);
 @property (readonly) NSArray<VKRow *> *rows;
 @property (copy, nonatomic) NSString *search;
 @property (nonatomic) BOOL showsDeleted;
+@property (copy, nonatomic, nullable) NSString *shownVault;   /* or nil for all */
 @property (readonly) NSInteger count;        /* all of them, whatever the search */
 @property (readonly) BOOL hasCategories;     /* the list groups by them */
 - (nullable VKRow *) rowForKey: (NSString *)key;
@@ -257,6 +297,42 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) findComputerWithCode: (NSString *)code
                          done: (void (^)(VKAsking *_Nullable, NSError *_Nullable))done;
 - (void) letIn: (VKAsking *)computer done: (VKDone)done;
+
+/* ---- Vaults and people ----
+ * The private vault comes first, then the others by name. */
+
+@property (readonly) NSArray<VKVaultInfo *> *vaults;
+- (nullable VKVaultInfo *) vaultForKey: (NSString *)key;
+/* What others need to let this person in. They must get it from this person. */
+@property (readonly) NSString *personCode;
+/* Returns the new vault's key. */
+- (nullable NSString *) makeVault: (NSString *)name error: (NSError **)error;
+/* Returns the entry's new key. There's no undo, because others have seen it. */
+- (nullable NSString *) moveKey: (NSString *)key toVault: (NSString *)vault
+                          error: (NSError **)error;
+- (BOOL) callPerson: (NSString *)code name: (NSString *)name error: (NSError **)error;
+- (BOOL) knowWhyRecoveryWasUsedIn: (NSString *)vault error: (NSError **)error;
+/* These are for owners, and need the server. */
+- (void) letPerson: (NSString *)code named: (NSString *)name as: (VKRole)role
+         intoVault: (NSString *)vault done: (VKDone)done;
+/* Gives what they could read, as rows whose passwords should be changed. */
+- (void) removePerson: (NSString *)code fromVault: (NSString *)vault
+                 done: (void (^)(NSArray<VKRow *> *_Nullable, NSError *_Nullable))done;
+- (void) renameVault: (NSString *)vault to: (NSString *)name done: (VKDone)done;
+/* All that someone who was removed could still know. Also in -checkHealth:. */
+- (void) findSeen: (void (^)(NSArray<VKRow *> *_Nullable, NSError *_Nullable))done;
+/* Stop listing one, though its password is the same. */
+- (BOOL) forgetSeen: (NSString *)key error: (NSError **)error;
+
+/* ---- Work accounts ----
+ * `open` gets the page to open in a browser. The rest waits for that, for 5
+ * minutes at most. An address connects this vault to that server. nil is for
+ * signing in again to the one it has. */
+- (void) signInTo: (nullable NSString *)address fingerprint: (NSString *)fingerprint
+             open: (void (^)(NSString *url))open done: (VKDone)done;
+/* Stop waiting. `done` is called with an error. */
+- (void) stopSignIn;
+@property (readonly) BOOL isSigningIn;
 
 /* ---- The status bar ---- */
 

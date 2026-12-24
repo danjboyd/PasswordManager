@@ -51,6 +51,7 @@
   NSString *address = [_vault serverAddress];
   NSArray *all = [_vault devices];
   BOOL restored = [_vault syncState] == VKSyncRestored;
+  BOOL work = [_vault syncState] == VKSyncSignIn;
   /* The server has to hear of a removal. Without one, nobody has to. */
   BOOL works = address == nil || [_vault syncState] == VKSyncDone;
   NSInteger n = 0;
@@ -86,8 +87,10 @@
   VTAim(foot, self, 0);
   if (address != nil)
     {
-      VTHide(foot, @"letInButton", restored);
+      VTHide(foot, @"letInButton", restored || work);
       VTHide(foot, @"sendBackButton", !restored);
+      VTHide(foot, @"workButton", !work);
+      [(NSButton *)VTFind(foot, @"workButton") setEnabled: ![_vault isSigningIn]];
       [(NSButton *)VTFind(foot, @"letInButton") setEnabled: works];
     }
   [VTFind(card, @"foot") addSubview: foot];
@@ -174,6 +177,25 @@ grouped(NSString *s)
 - (IBAction) sendBack: (id)sender
 {
   [self ask: self.putBack then: ^{ [self->_vault confirmRestoredServer]; }];
+}
+
+- (IBAction) signInAtWork: (id)sender
+{
+  __block BOOL opened = YES;
+
+  [_vault signInTo: nil fingerprint: @"" open: ^(NSString *url) {
+    [self->_vault say: @"Sign in on the page that opened in your browser."];
+    [self openPage: [NSURL URLWithString: url] failed: ^{
+      opened = NO;
+      [self->_vault stopSignIn];
+    }];
+  } done: ^(NSError *error) {
+    if (!opened)
+      [self->_vault say: @"No browser could be opened to sign in with."];
+    else if ([self check: error == nil error: error])
+      [self->_vault say: @"Signed in."];
+    [self rebuildLater];
+  }];
 }
 
 - (IBAction) letInComputer: (id)sender

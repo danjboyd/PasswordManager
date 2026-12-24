@@ -4,12 +4,14 @@ use super::sync::{Wire, call, follow, hex};
 use super::*;
 use crate::keyring::Edit;
 use vault_model::cbor::Fields;
+use vault_model::entry::Dot;
 use vault_verify::{DeviceType, Role};
 
 /// What people read out to each other is this much of a user ID: 100 bits.
 const CODE_LETTERS: usize = 24;
 const LEFT: &str = "left";
 const NAMES: &str = "names";
+const SEEN: &str = "seen";
 
 /// Someone in a vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,6 +78,26 @@ fn text_of(code: &[u8]) -> String {
     let mut text = to_code(code);
     text.truncate(CODE_LETTERS);
     text
+}
+
+/// Which secret someone saw: a field, and the change that set it.
+type Saw = (u64, Dot);
+
+/// An entry's password, or else its newest secret.
+fn main_secret(e: &Entry) -> Option<Saw> {
+    let all = e.secrets.fields.iter();
+    let all = all.flat_map(|(f, sets)| sets.iter().map(|s| (*f, s)));
+    all.filter(|(_, s)| s.value != Value::Null)
+        .max_by_key(|(f, s)| (*f == field::PASSWORD, s.dot))
+        .map(|(f, s)| (f, s.dot))
+}
+
+/// Whether an entry still has what someone saw, or has it again after an undo.
+fn still_has(e: &Entry, (f, dot): Saw) -> bool {
+    let now = || e.secrets.fields.get(&f).into_iter().flatten();
+    let past = e.secrets.history.iter().filter(|p| p.field == f);
+    let saw = now().chain(past.map(|p| &p.set)).find(|s| s.dot == dot);
+    saw.is_some_and(|saw| now().any(|s| s.value == saw.value))
 }
 
 /// Give the server a statement about a vault, before keeping it here.
@@ -228,7 +250,7 @@ impl Session {
     }
 
     /// Shut someone out of a vault. Returns the entries they could see, whose
-    /// passwords should be changed.
+    /// passwords should be changed. [`Session::seen`] has them until they are.
     ///
     /// # Errors
     /// As [`Session::share`].
@@ -239,14 +261,101 @@ impl Session {
         user: UserId,
     ) -> Result<Vec<EntryId>> {
         self.begin_change(wire, vault)?;
+        let log = &self.vaults.get(&vault).ok_or(Error::NotFound)?.log;
+        let could_read = log.members.get(&user) != Some(&Role::Recovery);
         self.change_vault(wire, vault, Edit::Remove(user))?;
-        self.sync(wire)?;
-        Ok(self
-            .list()
+        // They're out, whatever goes wrong from here.
+        let synced = self.sync(wire);
+        if !could_read {
+            return synced.map(|_| Vec::new());
+        }
+        let all = self.list();
+        let all = all.iter().filter(|l| l.vault == vault);
+        let ids: Vec<EntryId> = all.map(|l| l.id).collect();
+        self.remember_seen(&ids)?;
+        synced.map(|_| ids)
+    }
+
+    /// Entries that someone who's no longer meant to could still know: they
+    /// were removed from the vault, or it moved out of one with other people
+    /// in it. Each stays until its secrets change, or until
+    /// [`Session::forget_seen`]. Only this device knows.
+    ///
+    /// # Errors
+    /// If one can't be opened.
+    pub fn seen(&self) -> Result<Vec<EntryId>> {
+        let mut found = Vec::new();
+        let live: BTreeSet<EntryId> = self.list().iter().map(|l| l.id).collect();
+        let seen = self.read_seen().into_iter();
+        for (id, saw) in seen.filter(|(id, _)| live.contains(id)) {
+            match self.entry(id) {
+                Ok(e) if still_has(&e, saw) => found.push(id),
+                Ok(_) | Err(Error::NotFound) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(found)
+    }
+
+    /// Stop [`Session::seen`] from giving this one, because nothing in it can
+    /// be changed, or needs to be.
+    ///
+    /// # Errors
+    /// As [`Session::set_setting`].
+    pub fn forget_seen(&mut self, id: EntryId) -> Result<()> {
+        let mut seen = self.read_seen();
+        seen.remove(&id);
+        self.keep_seen(&seen)
+    }
+
+    fn remember_seen(&mut self, ids: &[EntryId]) -> Result<()> {
+        let mut seen = self.read_seen();
+        for id in ids {
+            // What doesn't open here can't be changed here either.
+            if let Some(saw) = self.entry(*id).ok().as_ref().and_then(main_secret) {
+                seen.insert(*id, saw);
+            }
+        }
+        self.keep_seen(&seen)
+    }
+
+    fn keep_seen(&mut self, seen: &BTreeMap<EntryId, Saw>) -> Result<()> {
+        // Those that were changed or deleted forever needn't be kept.
+        let list: Vec<Value> = seen
             .iter()
-            .filter(|l| l.vault == vault)
-            .map(|l| l.id)
-            .collect())
+            .filter(|(id, _)| self.entries.contains_key(id))
+            .map(|(id, (f, dot))| {
+                Value::Array(vec![
+                    Value::bytes(&id.0),
+                    Value::Uint(*f),
+                    Value::Uint(dot.number),
+                    Value::bytes(&dot.device.0),
+                ])
+            })
+            .collect();
+        let empty = list.is_empty();
+        let v = Value::Array(list).encode();
+        self.set_setting(SEEN, if empty { &[] } else { &v })
+    }
+
+    fn read_seen(&self) -> BTreeMap<EntryId, Saw> {
+        let read = || {
+            let v = self.setting(SEEN).ok()??;
+            let v = Value::decode(&Blob::from(v.as_slice())).ok()?;
+            let all = v.as_array()?.iter().filter_map(|v| {
+                let [id, f, number, device] = v.as_array()? else {
+                    return None;
+                };
+                let dot = Dot {
+                    number: number.as_uint()?,
+                    device: DeviceId::try_from(device.as_bytes()?).ok()?,
+                };
+                let id = EntryId::try_from(id.as_bytes()?).ok()?;
+                Some((id, (f.as_uint()?, dot)))
+            });
+            Some(all.collect())
+        };
+        read().unwrap_or_default()
     }
 
     /// Give a shared vault another name.
@@ -284,6 +393,11 @@ impl Session {
             .filter(|(f, _)| !own.contains(f))
             .filter_map(|(f, sets)| sets.first().map(|s| (*f, s.time, s.value.clone())))
             .collect();
+        let was_seen = self.read_seen().contains_key(&id)
+            || self.vaults.get(&from).is_some_and(|v| {
+                let mut all = v.log.members.iter();
+                all.any(|(u, r)| *u != self.user && *r != Role::Recovery)
+            });
         let new = self.add(to, |e| {
             for (f, time, value) in fields {
                 e.at(time);
@@ -292,6 +406,9 @@ impl Session {
             e.at(now());
         })?;
         self.delete(id)?;
+        if was_seen {
+            self.remember_seen(&[new.entry])?;
+        }
         Ok(new.entry)
     }
 

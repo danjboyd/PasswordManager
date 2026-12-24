@@ -254,6 +254,7 @@ tidySite(NSString *s)
 @property (readwrite) NSString *key, *title, *username, *category, *network, *site;
 @property (readwrite) VKKind kind;
 @property (readwrite) BOOL needsChoice, isDraft;
+@property (readwrite) NSString *vaultKey, *vaultName;
 @property NSString *foldedTitle, *foldedAll;
 @end
 
@@ -450,6 +451,8 @@ tidySite(NSString *s)
   for (NSNumber *f in _text)
     d[[f stringValue]] = _text[f];
   d[@"kind"] = @(_kind);
+  if (_vaultKey != nil)
+    d[@"vault"] = _vaultKey;
   if (_made != nil)
     d[@"made"] = _made;
   json = [NSJSONSerialization dataWithJSONObject: d options: 0 error: NULL];
@@ -472,6 +475,7 @@ tidySite(NSString *s)
   if ([d[@"kind"] integerValue] >= VKKindLogin && [d[@"kind"] integerValue] <= VKKindNote)
     draft->_kind = [d[@"kind"] integerValue];
   draft->_made = d[@"made"];
+  draft->_vaultKey = d[@"vault"];
   return draft;
 }
 @end
@@ -480,7 +484,7 @@ tidySite(NSString *s)
 
 @interface VKRisk ()
 @property (readwrite) VKRow *row;
-@property (readwrite) BOOL reused, weak, old;
+@property (readwrite) BOOL reused, weak, old, seen;
 @end
 @implementation VKRisk
 @end
@@ -491,6 +495,35 @@ tidySite(NSString *s)
 @property (readwrite, copy) NSArray<NSString *> *letIn;
 @end
 @implementation VKDevice
+@end
+
+@interface VKPerson ()
+@property (readwrite) NSString *code, *name;
+@property (readwrite) VKRole role;
+@property (readwrite) BOOL isMe, hasName, wasRecovered;
+@end
+@implementation VKPerson
+@end
+
+@interface VKVaultInfo ()
+@property (readwrite) NSString *key, *name, *problem;
+@property (readwrite) BOOL isPrivate, isOwner, hasLeft, recoveryWasUsed;
+@property (readwrite) NSInteger count;
+@property (readwrite, copy) NSArray<VKPerson *> *people;
+@property (readwrite) VKPerson *recovery;
+@end
+@implementation VKVaultInfo
+/* All that's shown of it, to tell whether anything changed. */
+- (NSString *) description
+{
+  NSMutableString *s = [NSMutableString stringWithFormat: @"%@ %@ %d%d%d%d %ld %@ %@",
+    _key, _name, _isPrivate, _isOwner, _hasLeft, _recoveryWasUsed, (long)_count, _problem,
+    _recovery.code];
+
+  for (VKPerson *p in _people)
+    [s appendFormat: @" %@ %@ %ld%d", p.code, p.name, (long)p.role, p.wasRecovered];
+  return s;
+}
 @end
 
 @interface VKAsking ()
@@ -521,6 +554,7 @@ tidySite(NSString *s)
 @end
 
 static NSString *const draftKey = @"draft";
+static NSString *const knownKey = @"recovery-known";   /* codes, by vault */
 static const NSUInteger undoMost = 50;
 
 @implementation VKVault
@@ -543,6 +577,8 @@ static const NSUInteger undoMost = 50;
   BOOL _confirming;           /* sending back what a restored server lost */
   NSLock *_pairing;           /* guards _stopsPairing */
   BOOL _stopsPairing;
+  NSArray *_vaults;           /* VKVaultInfo */
+  VaultSignIn *_signIn;       /* while a browser is asked */
 }
 
 - (instancetype) initWithPath: (NSString *)path vaultTool: (NSString *)tool
@@ -581,6 +617,8 @@ static const NSUInteger undoMost = 50;
   _showsDeleted = NO;
   _draft = nil;
   _secondsLeft = 0;
+  _vaults = @[];
+  _shownVault = nil;
 }
 
 + (NSString *) defaultPath
@@ -799,6 +837,7 @@ static const NSUInteger undoMost = 50;
   VaultList *list = NULL;
   NSMutableArray *all = [NSMutableArray array];
 
+  [self readVaults];
   _hasCategories = NO;
   if (vault_list(_session, _showsDeleted, &list) == VAULT_OK)
     {
@@ -813,6 +852,11 @@ static const NSUInteger undoMost = 50;
             continue;
           row.key = keyOf(r.id);
           row.kind = (VKKind)r.kind;
+          row.vaultKey = keyOf(r.vault);
+          row.vaultName = @"";
+          for (VKVaultInfo *v in _vaults)
+            if (!v.isPrivate && [v.key isEqual: row.vaultKey])
+              row.vaultName = v.name;
           row.title = string(r.title);
           row.username = string(r.username);
           row.category = string(r.category);
@@ -858,7 +902,7 @@ static const NSUInteger undoMost = 50;
 
   for (VKRow *r in _all)
     {
-      BOOL all = YES;
+      BOOL all = _shownVault == nil || [r.vaultKey isEqual: _shownVault];
 
       for (NSString *w in want)
         if ([r.foldedAll rangeOfString: w].location == NSNotFound)
@@ -890,6 +934,7 @@ static const NSUInteger undoMost = 50;
         : [NSString stringWithFormat: @"New %@", _draft.kind == VKKindWiFi ? @"Wi-Fi"
                                                   : [VKKindName(_draft.kind) lowercaseString]];
       d.username = d.category = d.network = d.site = @"";
+      d.vaultKey = d.vaultName = @"";
       d.isDraft = YES;
       [first insertObject: d atIndex: 0];
     }
@@ -917,6 +962,13 @@ static const NSUInteger undoMost = 50;
 {
   _showsDeleted = f;
   [self reload];
+  [self changed];
+}
+
+- (void) setShownVault: (NSString *)key
+{
+  _shownVault = [key copy];
+  [self filter];
   [self changed];
 }
 
@@ -1066,7 +1118,12 @@ setField(VaultEdit *edit, VKField f, NSString *text)
     if (s == VAULT_OK && [[d textForField: [f integerValue]] length] > 0)
       s = setField(edit, [f integerValue], [d textForField: [f integerValue]]);
   if (s == VAULT_OK)
-    s = vault_add(_session, edit, &undo);
+    {
+      VaultID to = idOf(d.vaultKey);
+
+      s = d.vaultKey == nil ? vault_add(_session, edit, &undo)
+        : vault_add_to(_session, &to, edit, &undo);
+    }
   vault_edit_free(edit);
   if (!check(s, error))
     return nil;
@@ -1469,6 +1526,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
         k.reused = r.reused;
         k.weak = r.weak;
         k.old = r.old;
+        k.seen = r.seen;
         if (k.row != nil)
           [all addObject: k];
       }
@@ -1517,6 +1575,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   VKSyncState before = _syncState;
   NSString *problem = @"";
   size_t unsent = 0, waited = _unsent;
+  NSString *people = [_vaults description];
 
   switch (r.status)
     {
@@ -1537,7 +1596,10 @@ setField(VaultEdit *edit, VKField f, NSString *text)
           @" the server.", (unsigned long long)r.missing];
         break;
       case VAULT_REFUSED:
-        _syncState = [r.reason isEqual: @"auth"] ? VKSyncStopped : VKSyncWaiting;
+        _syncState = [r.reason isEqual: @"auth"] ? VKSyncStopped
+          : [r.reason isEqual: @"sign-in"] ? VKSyncSignIn : VKSyncWaiting;
+        if (_syncState == VKSyncSignIn)
+          problem = @"Sign in at work again to keep syncing. Your passwords here still open.";
         if (_syncState == VKSyncStopped)
           problem = @"The server no longer lets this computer in. Either it was removed from"
             @" your list of computers, or the server’s administrator turned your account"
@@ -1562,6 +1624,13 @@ setField(VaultEdit *edit, VKField f, NSString *text)
     _unsent = unsent;
   if (r.fetched > 0)
     [self reload];
+  else
+    {
+      [self readVaults];
+      /* A vault's name is in its rows too. */
+      if (![people isEqual: [_vaults description]])
+        [self reload];
+    }
   if (_confirming && r.status == VAULT_OK)
     {
       _confirming = NO;
@@ -1570,6 +1639,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
         : @"The server was put back. %lu changes were sent again.", (unsigned long)r.sent]];
     }
   if (r.fetched > 0 || r.sent > 0 || before != _syncState || waited != _unsent
+      || ![people isEqual: [_vaults description]]
       || ![problem isEqual: _syncProblem])
     {
       _syncProblem = problem;
@@ -1604,6 +1674,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
           : @"Offline, %lu changes waiting", (unsigned long)_unsent];
       case VKSyncStopped: return @"Syncing has stopped";
       case VKSyncRestored: return @"The server was put back";
+      case VKSyncSignIn: return @"Sign in at work again";
     }
   return @"";
 }
@@ -1885,6 +1956,420 @@ serverError(VaultStatus s, NSString *reason)
   what();
 }
 
+#pragma mark Vaults and people
+
+/* Which people recovery let in that this person knows about. */
+- (NSSet *) knownRecovered
+{
+  VaultText *t = NULL;
+  NSString *all = vault_setting(_session, [knownKey UTF8String], &t) == VAULT_OK
+    ? string(vault_text_bytes(t)) : @"";
+
+  vault_text_free(t);
+  return [NSSet setWithArray: [all componentsSeparatedByString: @" "]];
+}
+
+static NSString *
+knownAs(NSString *vault, NSString *person)
+{
+  return [NSString stringWithFormat: @"%@/%@", vault, person];
+}
+
+- (void) readVaults
+{
+  VaultVaults *all = NULL;
+  NSMutableArray *found = [NSMutableArray array];
+  NSSet *known;
+
+  if (_session == NULL || vault_vaults(_session, &all) != VAULT_OK)
+    return;
+  known = [self knownRecovered];
+  for (size_t i = 0; i < vault_vaults_count(all); i++)
+    {
+      VaultInfo r;
+      VKVaultInfo *v = [VKVaultInfo new];
+      NSMutableArray *people = [NSMutableArray array];
+
+      if (vault_vaults_row(all, i, &r) != VAULT_OK)
+        continue;
+      v.key = keyOf(r.id);
+      v.isPrivate = r.is_private;
+      v.name = r.is_private ? @"Private" : string(r.name);
+      if ([v.name length] == 0)
+        v.name = @"Without a name";
+      v.isOwner = r.is_owner && !r.has_left;
+      v.hasLeft = r.has_left;
+      v.count = (NSInteger)r.entries;
+      v.problem = r.stopped.data == NULL ? @"" : [NSString stringWithFormat:
+        @"“%@” isn’t syncing, because something in it on the server doesn’t check out."
+        @" What’s here is kept. Tell the server’s administrator.", v.name];
+      for (size_t j = 0; j < r.members; j++)
+        {
+          VaultMember m;
+          VKPerson *p = [VKPerson new];
+
+          if (vault_vaults_member(all, i, j, &m) != VAULT_OK)
+            continue;
+          p.code = string(m.code);
+          p.role = (VKRole)m.role;
+          p.isMe = m.is_this;
+          p.hasName = m.name.length > 0;
+          p.name = p.isMe ? @"You" : p.hasName ? string(m.name) : @"Not named yet";
+          p.wasRecovered = m.was_recovered;
+          if (p.role == VKRoleRecovery)
+            {
+              v.recovery = p;
+              continue;
+            }
+          [people addObject: p];
+          if (p.wasRecovered && !p.isMe && ![known containsObject: knownAs(v.key, p.code)])
+            v.recoveryWasUsed = YES;
+        }
+      [people sortUsingComparator: ^NSComparisonResult(VKPerson *x, VKPerson *y) {
+        if (x.isMe != y.isMe)
+          return x.isMe ? NSOrderedAscending : NSOrderedDescending;
+        NSComparisonResult c = [folded(x.name) compare: folded(y.name)];
+        return c != NSOrderedSame ? c : [x.code compare: y.code];
+      }];
+      v.people = people;
+      [found addObject: v];
+    }
+  vault_vaults_free(all);
+  [found sortUsingComparator: ^NSComparisonResult(VKVaultInfo *x, VKVaultInfo *y) {
+    if (x.isPrivate != y.isPrivate)
+      return x.isPrivate ? NSOrderedAscending : NSOrderedDescending;
+    NSComparisonResult c = [folded(x.name) compare: folded(y.name)];
+    return c != NSOrderedSame ? c : [x.key compare: y.key];
+  }];
+  _vaults = found;
+}
+
+- (NSArray *) vaults
+{
+  return _vaults;
+}
+
+- (VKVaultInfo *) vaultForKey: (NSString *)key
+{
+  for (VKVaultInfo *v in _vaults)
+    if ([v.key isEqual: key])
+      return v;
+  return nil;
+}
+
+- (NSString *) personCode
+{
+  VaultText *t = NULL;
+  NSString *code = _session != NULL && vault_person_code(_session, &t) == VAULT_OK
+    ? string(vault_text_bytes(t)) : @"";
+
+  vault_text_free(t);
+  return code;
+}
+
+static NSError *
+saying(VaultStatus s, NSString *what)
+{
+  return [NSError errorWithDomain: VKErrorDomain code: s
+                         userInfo: @{NSLocalizedDescriptionKey: what}];
+}
+
+/* What went wrong with a vault, or nil if this has no better words for it. */
+static NSError *
+vaultError(VaultStatus s)
+{
+  if (s == VAULT_EXISTS)
+    return saying(s, @"There’s already a vault with that name.");
+  if (s == VAULT_BAD_ARGUMENT)
+    return saying(s, @"Give it a name of up to 80 letters.");
+  if (s == VAULT_READ_ONLY)
+    return saying(s, @"Only an owner of the vault can do that.");
+  return nil;
+}
+
+- (NSString *) makeVault: (NSString *)name error: (NSError **)error
+{
+  __block VaultID made;
+  VaultStatus s = _session == NULL ? VAULT_LOCKED : withBytes(name, ^(VaultBytes b) {
+    return vault_new_vault(self->_session, b, &made);
+  });
+
+  if (!check(s, error))
+    {
+      if (error != NULL && s != VAULT_READ_ONLY)
+        *error = vaultError(s) ?: *error;
+      return nil;
+    }
+  [self reload];
+  [_sync wake];
+  [self say: [NSString stringWithFormat: @"Made %@.", [self vaultForKey: keyOf(made)].name]];
+  return keyOf(made);
+}
+
+- (NSString *) moveKey: (NSString *)key toVault: (NSString *)vault error: (NSError **)error
+{
+  VaultID i = idOf(key), to = idOf(vault), new;
+  NSString *title = @"";
+  VaultStatus s = _session == NULL ? VAULT_LOCKED : vault_move(_session, &i, &to, &new);
+
+  for (VKRow *r in _all)
+    if ([r.key isEqual: key])
+      title = r.title;
+  if (!check(s, error))
+    {
+      if (error != NULL && s == VAULT_REFUSED)
+        *error = saying(s, @"It has two values for something. Choose one first.");
+      return nil;
+    }
+  [self reload];
+  [_sync wake];
+  [self say: [NSString stringWithFormat: @"Moved %@ to %@.", title,
+    [self vaultForKey: vault].name]];
+  return keyOf(new);
+}
+
+- (BOOL) callPerson: (NSString *)code name: (NSString *)name error: (NSError **)error
+{
+  VaultStatus s;
+
+  name = [name stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  s = _session == NULL ? VAULT_LOCKED : withBytes(code, ^(VaultBytes c) {
+    return withBytes(name, ^(VaultBytes n) { return vault_name_person(self->_session, c, n); });
+  });
+  if (!check(s, error))
+    return NO;
+  [self readVaults];
+  [self changed];
+  return YES;
+}
+
+- (BOOL) knowWhyRecoveryWasUsedIn: (NSString *)vault error: (NSError **)error
+{
+  NSMutableSet *known;
+  NSMutableArray *kept = [NSMutableArray array];
+  VaultStatus s;
+
+  if (_session == NULL)
+    return check(VAULT_LOCKED, error);
+  known = [[self knownRecovered] mutableCopy];
+  for (VKPerson *p in [self vaultForKey: vault].people)
+    if (p.wasRecovered)
+      [known addObject: knownAs(vault, p.code)];
+  /* Someone who's let in this way again later is news again. */
+  for (VKVaultInfo *v in _vaults)
+    for (VKPerson *p in v.people)
+      if (p.wasRecovered && [known containsObject: knownAs(v.key, p.code)])
+        [kept addObject: knownAs(v.key, p.code)];
+  s = withBytes([kept componentsJoinedByString: @" "], ^(VaultBytes b) {
+    return vault_set_setting(self->_session, [knownKey UTF8String], b);
+  });
+  if (!check(s, error))
+    return NO;
+  [self readVaults];
+  [self changed];
+  return YES;
+}
+
+/* As -ask:done:, for what changes a vault or who's in it. */
+- (void) askAboutVault: (VKJob)job done: (VKDone)done
+{
+  __block NSString *why = @"";
+
+  [self ask: ^(VaultServer *server) {
+    VaultStatus s = job(server);
+    VaultText *t = NULL;
+
+    if (s == VAULT_REFUSED && vault_server_reason(server, &t) == VAULT_OK)
+      why = string(vault_text_bytes(t));
+    vault_text_free(t);
+    return s;
+  } done: ^(NSError *error) {
+    VaultStatus s = (VaultStatus)[error code];
+
+    if (error != nil && [why isEqual: @"code"])
+      error = saying(s, @"That isn’t a whole code. It has 20 letters and numbers.");
+    else if (error != nil && [why isEqual: @"not-found"])
+      error = saying(s, @"Nobody on this server has that code. Check it with them.");
+    else if (error != nil && [why isEqual: @"role"])
+      error = saying(s, @"The company’s recovery code goes with recovery, and nobody else’s does.");
+    else if (error != nil)
+      error = vaultError(s) ?: error;
+    /* It may be half done, for example if the server went away at the end. */
+    if (self->_session != NULL)
+      [self reload];
+    done(error);
+  }];
+}
+
+- (void) letPerson: (NSString *)code named: (NSString *)name as: (VKRole)role
+         intoVault: (NSString *)vault done: (VKDone)done
+{
+  VaultID to = idOf(vault);
+  NSString *typed = [code copy], *called = [name stringByTrimmingCharactersInSet:
+    [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+
+  if ([called length] == 0)
+    {
+      done(saying(VAULT_BAD_ARGUMENT, @"Say what you call them, so you’ll know who it is."));
+      return;
+    }
+  [self askAboutVault: ^(VaultServer *server) {
+    return withBytes(typed, ^(VaultBytes c) {
+      return withBytes(called, ^(VaultBytes n) {
+        return vault_server_share(server, &to, c, (VaultRole)role, n);
+      });
+    });
+  } done: ^(NSError *error) {
+    if ([error code] == VAULT_EXISTS)
+      error = saying(VAULT_EXISTS, @"That’s your own code. Ask them for theirs.");
+    done(error);
+  }];
+}
+
+- (void) removePerson: (NSString *)code fromVault: (NSString *)vault
+                 done: (void (^)(NSArray<VKRow *> *, NSError *))done
+{
+  VaultID from = idOf(vault);
+  NSString *who = [code copy], *key = [vault copy];
+
+  [self askAboutVault: ^(VaultServer *server) {
+    return withBytes(who, ^(VaultBytes c) { return vault_server_unshare(server, &from, c); });
+  } done: ^(NSError *error) {
+    if (error != nil)
+      {
+        done(nil, error);
+        return;
+      }
+    [self findSeen: ^(NSArray *all, NSError *why) {
+      done([all filteredArrayUsingPredicate:
+        [NSPredicate predicateWithFormat: @"vaultKey == %@", key]], why);
+    }];
+  }];
+}
+
+- (void) renameVault: (NSString *)vault to: (NSString *)name done: (VKDone)done
+{
+  VaultID i = idOf(vault);
+  NSString *new = [name copy];
+
+  [self askAboutVault: ^(VaultServer *server) {
+    return withBytes(new, ^(VaultBytes b) { return vault_server_rename_vault(server, &i, b); });
+  } done: done];
+}
+
+- (void) findSeen: (void (^)(NSArray<VKRow *> *, NSError *))done
+{
+  __block VaultHealth *h = NULL;
+
+  [self aside: ^(VaultServer *server) {
+    return vault_server_seen(server, &h);
+  } done: ^(VaultStatus s) {
+    NSMutableSet *keys = [NSMutableSet set];
+    NSMutableArray *rows = [NSMutableArray array];
+    NSError *error = nil;
+
+    for (size_t i = 0; i < vault_health_count(h); i++)
+      {
+        VaultRisk r;
+
+        if (vault_health_row(h, i, &r) == VAULT_OK)
+          [keys addObject: keyOf(r.id)];
+      }
+    vault_health_free(h);
+    for (VKRow *r in self->_all)
+      if ([keys containsObject: r.key])
+        [rows addObject: r];
+    if (check(s, &error))
+      done(rows, nil);
+    else
+      done(nil, error);
+  }];
+}
+
+- (BOOL) forgetSeen: (NSString *)key error: (NSError **)error
+{
+  VaultID i = idOf(key);
+
+  return check(_session == NULL ? VAULT_LOCKED : vault_forget_seen(_session, &i), error);
+}
+
+#pragma mark Work accounts
+
+static NSError *
+signInError(VaultStatus s, NSString *why)
+{
+  if (s == VAULT_REFUSED && [why isEqual: @"sign-in-stopped"])
+    return saying(s, @"Nobody signed in in time. Nothing was changed.");
+  if (s == VAULT_REFUSED && [why isEqual: @"sign-in-admission-denied"])
+    return saying(s, @"That account may not use this server. Its administrator decides"
+      @" who may.");
+  if (s == VAULT_REFUSED && [why isEqual: @"linked"])
+    return saying(s, @"That account goes with another vault on this server. Sign in with the"
+      @" one you used before.");
+  if (s == VAULT_REFUSED && [why hasPrefix: @"sign-in-"])
+    return saying(s, @"The sign-in didn’t work. Try again, or ask the server’s administrator.");
+  if (s == VAULT_REFUSED && [why isEqual: @"code"])
+    return saying(s, @"The sign-in took too long to come back. Try again.");
+  return serverError(s, why);
+}
+
+- (BOOL) isSigningIn
+{
+  return _signIn != NULL;
+}
+
+- (void) stopSignIn
+{
+  if (_signIn != NULL)
+    vault_sign_in_stop(_signIn);
+}
+
+- (void) signInTo: (NSString *)address fingerprint: (NSString *)print
+             open: (void (^)(NSString *))open done: (VKDone)done
+{
+  VaultServer *handle = NULL;
+  VaultSignIn *flow = NULL;
+  VaultStatus s = _session == NULL ? VAULT_LOCKED
+    : _signIn != NULL ? VAULT_IN_USE : vault_server_new(_session, &handle);
+  __block NSString *why = @"";
+
+  if (s == VAULT_OK)
+    s = vault_sign_in_start(handle, [address UTF8String], [print UTF8String], &flow);
+  vault_server_free(handle);
+  if (s != VAULT_OK)
+    {
+      done(s == VAULT_BAD_ARGUMENT ? [self notAnAddress]
+        : s == VAULT_IN_USE ? saying(s, @"You’re signing in already, in your browser.")
+        : signInError(s, @""));
+      return;
+    }
+  _signIn = flow;
+  open(string(vault_sign_in_url(flow)));
+  /* Not on the thread that syncs: it would stand still until it's done. */
+  [self aside: ^(VaultServer *server) {
+    VaultStatus r = vault_sign_in_finish(server, flow);
+    VaultText *t = NULL;
+
+    if (r != VAULT_OK && vault_server_reason(server, &t) == VAULT_OK)
+      why = string(vault_text_bytes(t));
+    vault_text_free(t);
+    return r;
+  } done: ^(VaultStatus r) {
+    self->_signIn = NULL;
+    vault_sign_in_free(flow);
+    if (r == VAULT_OK && self->_session != NULL)
+      {
+        [self readAddress];
+        self->_syncState = VKSyncStarting;
+        self->_syncProblem = @"";
+        [self->_sync wake];
+      }
+    done(signInError(r, why));
+    [self changed];
+  }];
+  [self changed];
+}
+
 #pragma mark The status bar
 
 - (NSString *) message
@@ -1901,7 +2386,8 @@ serverError(VaultStatus s, NSString *reason)
     return @"Asking the server…";
   if (_secondsLeft > 0)
     return [NSString stringWithFormat: @"Locks in %ld seconds", (long)_secondsLeft];
-  if (_syncState == VKSyncStopped || _syncState == VKSyncRestored)
+  if (_syncState == VKSyncStopped || _syncState == VKSyncRestored
+      || _syncState == VKSyncSignIn)
     return [self syncText];
   if (![self hasRecoveryCode])
     return @"No recovery code yet";

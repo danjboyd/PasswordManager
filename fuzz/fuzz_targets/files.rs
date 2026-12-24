@@ -3,7 +3,11 @@
 use libfuzzer_sys::fuzz_target;
 use vault_model::VaultId;
 
-fuzz_target!(|b: &[u8]| {
+fuzz_target!(init: {
+    // A panic that our code catches is fine. One that it doesn't still ends
+    // the run, after this.
+    std::panic::set_hook(Box::new(|i| eprintln!("{i}")));
+}, |b: &[u8]| {
     let Some((kind, b)) = b.split_first() else {
         return;
     };

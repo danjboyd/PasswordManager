@@ -39,6 +39,25 @@ fn in_steps(
     unreachable!()
 }
 
+#[test]
+fn a_full_vault_meets_a_server_for_the_first_time_in_steps() {
+    let lab = Lab::new();
+    let mut a = Session::create(&lab.path("a"), PASS, "A", COST).unwrap();
+    // More than goes in one request, and more than one vault.
+    for i in 0..300 {
+        add(&mut a, &format!("Entry {i}"), "invented");
+    }
+    let team = a.new_vault("Team").unwrap();
+    a.add(team, |e| e.set_text(field::TITLE, "Shared")).unwrap();
+    let code = lab.server.borrow_mut().invite();
+    a.join(&mut lab.line(), "https://test", &[], &code).unwrap();
+    // It has less than this vault does, but it was never put back.
+    let done = in_steps(&lab, &mut a, |_, _| {}).unwrap();
+    assert_eq!((done.sent, a.unsent().unwrap()), (303, 0));
+    let b = lab.pair(&mut a, "b");
+    assert_eq!(picture(&a), picture(&b));
+}
+
 /// Everything a session shows, to compare two of them.
 fn picture(s: &Session) -> Vec<(EntryId, bool, Vec<u8>, Vec<u8>)> {
     let mut all: Vec<_> = s

@@ -7,6 +7,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 pub mod provider;
+pub mod real;
 
 pub struct Proxy {
     pub address: String,

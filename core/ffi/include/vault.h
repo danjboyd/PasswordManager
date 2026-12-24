@@ -138,6 +138,7 @@ VaultStatus vault_set_setting(VaultSession *session, const char *name,
 typedef struct VaultList VaultList;
 typedef struct VaultRow {
   VaultID id;
+  VaultID vault;            /* which vault it's in */
   VaultKind kind;
   bool needs_choice;        /* two devices set a value apart */
   uint64_t changed;         /* seconds since 1970, or 0 */
@@ -327,21 +328,110 @@ VaultStatus vault_pairing_finish(const VaultPairing *pairing, const char *path,
                                  VaultBytes passphrase, VaultSession **out);
 void vault_pairing_free(VaultPairing *pairing);
 
+/* ---- Vaults with several people ---------------------------------------- */
+
+/* Every vault this person is in, the private one first. A person is known by a
+ * code of 20 letters, which isn't secret. What they're called is this person's
+ * own choice, kept on this device; without one, `name` is missing. */
+typedef enum VaultRole {
+  VAULT_MEMBER = 1,         /* can read and change everything in it */
+  VAULT_OWNER = 2,          /* and can let people in and shut them out */
+  VAULT_RECOVERY = 3        /* the company's: can only let someone in */
+} VaultRole;
+typedef struct VaultVaults VaultVaults;
+typedef struct VaultInfo {
+  VaultID id;
+  bool is_private;          /* it has no name and nobody else in it */
+  bool is_owner;            /* this person is one of its owners */
+  bool has_left;            /* this person was removed: it's as it was then */
+  size_t members, entries;
+  VaultBytes name;
+  VaultBytes stopped;       /* why it isn't syncing, for a log, or missing */
+} VaultInfo;
+typedef struct VaultMember {
+  VaultRole role;
+  bool is_this;             /* this person */
+  bool was_recovered;       /* let in by the company's recovery */
+  VaultBytes code, name;
+} VaultMember;
+VaultStatus vault_vaults(const VaultSession *session, VaultVaults **out);
+size_t vault_vaults_count(const VaultVaults *vaults);
+VaultStatus vault_vaults_row(const VaultVaults *vaults, size_t index,
+                             VaultInfo *out);
+VaultStatus vault_vaults_member(const VaultVaults *vaults, size_t index,
+                                size_t member, VaultMember *out);
+void vault_vaults_free(VaultVaults *vaults);
+
+/* This person's code, for others to let them in with. */
+VaultStatus vault_person_code(const VaultSession *session, VaultText **out);
+/* Call someone who's in a vault something else. */
+VaultStatus vault_name_person(VaultSession *session, VaultBytes code,
+                              VaultBytes name);
+/* VAULT_EXISTS if there's one with that name, VAULT_BAD_ARGUMENT if it isn't a
+ * name: empty, over 80 letters, or with control characters. */
+VaultStatus vault_new_vault(VaultSession *session, VaultBytes name,
+                            VaultID *out);
+/* As vault_add, which always adds to the private vault. */
+VaultStatus vault_add_to(VaultSession *session, const VaultID *vault,
+                         const VaultEdit *edit, VaultUndo *out);
+/* The entry gets a new ID. Its earlier passwords stay behind. VAULT_REFUSED if
+ * two values wait for a choice. */
+VaultStatus vault_move(VaultSession *session, const VaultID *id,
+                       const VaultID *vault, VaultID *out);
+
+/* These need a server, and VAULT_READ_ONLY if this person isn't an owner. */
+/* Let someone in, or change what they may do. VAULT_EXISTS if it's this person.
+ * VAULT_REFUSED with "code" if that isn't a code, "not-found" if nobody has it,
+ * or "role" if it's the company's recovery and `role` isn't, or the reverse. */
+VaultStatus vault_server_share(const VaultServer *server, const VaultID *vault,
+                               VaultBytes code, VaultRole role,
+                               VaultBytes name);
+/* Shut someone out. What they could read is in vault_server_seen after that. */
+VaultStatus vault_server_unshare(const VaultServer *server,
+                                 const VaultID *vault, VaultBytes code);
+/* As vault_new_vault. */
+VaultStatus vault_server_rename_vault(const VaultServer *server,
+                                      const VaultID *vault, VaultBytes name);
+
+/* ---- Work accounts ----------------------------------------------------- */
+
+/* Sign in to a work account in a browser. With an address, that connects this
+ * vault to a server (see vault_meet for the fingerprint). Without one, it's for
+ * a server this vault has, once it answers VAULT_REFUSED with "sign-in". */
+typedef struct VaultSignIn VaultSignIn;
+VaultStatus vault_sign_in_start(const VaultServer *server, const char *address,
+                                const char *fingerprint, VaultSignIn **out);
+/* The page to open in a browser on this computer. */
+VaultBytes vault_sign_in_url(const VaultSignIn *sign_in);
+/* Wait for the browser, 5 minutes at most, and then do it. The session is free
+ * meanwhile, and locking it ends the wait. It works once. VAULT_REFUSED with
+ * "sign-in-" and a reason, or with "linked" for the wrong account. */
+VaultStatus vault_sign_in_finish(const VaultServer *server,
+                                 const VaultSignIn *sign_in);
+/* End that wait, from another thread. */
+void vault_sign_in_stop(const VaultSignIn *sign_in);
+void vault_sign_in_free(VaultSignIn *sign_in);
+
 /* ---- Advice ------------------------------------------------------------- */
 
 /* How hard a password is to guess, from 0 (at once) to 4 (not in a lifetime).
  * Below 3 is weak. */
 uint32_t vault_strength(VaultBytes password);
 
-/* Entries whose passwords are reused, weak or unchanged for three years.
+/* Entries whose passwords are reused, weak or unchanged for three years, or
+ * could still be known to someone who was removed from their vault.
  * It can take seconds, but leaves the session free for others between entries. */
 typedef struct VaultHealth VaultHealth;
 typedef struct VaultRisk {
   VaultID id;
-  bool reused, weak, old;
+  bool reused, weak, old, seen;
 } VaultRisk;
 VaultStatus vault_server_health(const VaultServer *server, uint64_t now,
                                 VaultHealth **out);
+/* Only the last of those, which is quick. */
+VaultStatus vault_server_seen(const VaultServer *server, VaultHealth **out);
+/* Stop listing one as seen, though its password is the same. */
+VaultStatus vault_forget_seen(VaultSession *session, const VaultID *id);
 size_t vault_health_count(const VaultHealth *health);
 VaultStatus vault_health_row(const VaultHealth *health, size_t index,
                              VaultRisk *out);
