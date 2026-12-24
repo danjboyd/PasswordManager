@@ -45,6 +45,9 @@ elves=$(find "$lib" -type f -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -p
 # shellcheck disable=SC2086 # one argument each
 needs=$(cd "$work" && dpkg-shlibdeps -O --ignore-missing-info -l"$lib/runtime/lib" $elves 2>/dev/null |
   sed -n 's/^shlibs:Depends=//p')
+# Debian's list asks for a newer one than any function we use came with. It runs
+# with Ubuntu 24.04's, which machine-test.sh checks.
+needs=$(echo "$needs" | sed 's/libsm6 ([^)]*)/libsm6/')
 [ -n "$needs" ] || { echo "debian.sh: dpkg-shlibdeps failed" >&2; exit 1; }
 cat >"$root/DEBIAN/control" <<END
 Package: vault-app
