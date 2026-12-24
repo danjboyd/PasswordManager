@@ -64,6 +64,9 @@ jobs:
         run: |
           . "$HOME/env.sh"
           set -o pipefail
+          # One test gives the server its own list of certificates, in a private
+          # mount that Ubuntu forbids to ordinary programs.
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
           VAULT_SERVER_TEST=$PWD/server/test-server.sh \
             cargo test --locked --no-fail-fast -p vault-sync -p vault -- --nocapture 2>&1 | tee log
           # A test that has no server says so and passes, which isn't enough here.
