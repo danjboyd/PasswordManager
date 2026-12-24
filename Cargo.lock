@@ -61,7 +61,7 @@ dependencies = [
  "objc2-foundation",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -700,7 +700,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1427,7 +1427,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 [[package]]
 name = "openvault-crypto"
 version = "0.0.1"
-source = "git+https://github.com/danjboyd/OpenVault?rev=83af9b74204693ece874d1d817b804d12accaf88#83af9b74204693ece874d1d817b804d12accaf88"
+source = "git+https://github.com/danjboyd/OpenVault?rev=14107d3b7582a72d5940ab5c8e7fd248ce6fef0f#14107d3b7582a72d5940ab5c8e7fd248ce6fef0f"
 dependencies = [
  "aes",
  "aws-lc-rs",
@@ -1445,7 +1445,7 @@ dependencies = [
 [[package]]
 name = "openvault-memlock"
 version = "0.0.1"
-source = "git+https://github.com/danjboyd/OpenVault?rev=83af9b74204693ece874d1d817b804d12accaf88#83af9b74204693ece874d1d817b804d12accaf88"
+source = "git+https://github.com/danjboyd/OpenVault?rev=14107d3b7582a72d5940ab5c8e7fd248ce6fef0f#14107d3b7582a72d5940ab5c8e7fd248ce6fef0f"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -1459,7 +1459,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1783,7 +1783,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1839,7 +1839,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2158,7 +2158,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2686,7 +2686,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
