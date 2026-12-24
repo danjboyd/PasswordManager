@@ -774,6 +774,40 @@ main(int argc, char **argv)
       CHECK(await(^(VKDone k) { [v unlockWithPassphrase: @"new one" done: k]; }) == nil);
       CHECK(v.lockAfter == 900);
 
+      /* A key that the hardware holds, and filling passwords in with it. */
+      d = [v startDraft];
+      [d setText: @"Shop" forField: VKFieldTitle];
+      [d setText: @"www.shop.co.uk" forField: VKFieldSite];
+      made = [d textForField: VKFieldPassword];
+      NSString *shop = [v saveDraft: NULL];
+      CHECK(shop != nil && !v.isHeld);
+      NSMutableData *key = [v holdKey: &e];
+      CHECK([key length] == 32 && v.isHeld && !v.takesHeldKey);
+      [v lock];
+      CHECK(v.takesHeldKey);
+      CHECK(await(^(VKDone k) { [v unlockWithHeldKey: [NSData data] done: k]; }) != nil);
+      CHECK(await(^(VKDone k) { [v unlockWithHeldKey: key done: k]; }) == nil);
+      CHECK([[v rowsForPage: @"https://pay.shop.co.uk/basket"] count] == 1);
+      [v lock];
+
+      VKVault *f = [[VKVault alloc] initWithPath: path vaultTool: @""];
+      CHECK(await(^(VKDone k) { [f openToFillWithHeldKey: key done: k]; }) == nil);
+      CHECK([[f rowsForPage: @"https://evil.co.uk/shop.co.uk"] count] == 0);
+      CHECK([[f rowsForPage: @""] count] == 0);
+      NSArray<VKRow *> *offered = [f rowsForPage: @"shop.co.uk"];
+      CHECK([offered count] == 1);
+      SAME([offered firstObject].key, shop);
+      SAME([[f entryForKey: shop] textForField: VKFieldPassword], made);
+      CHECK(![f deleteKey: shop error: NULL] && [f holdKey: NULL] == nil);
+      [f lock];
+      CHECK(await(^(VKDone k) { [v unlockWithPassphrase: @"new one" done: k]; }) == nil);
+      CHECK([v entryForKey: shop] != nil && v.isHeld);
+      CHECK([v letGoOfKey: NULL] && !v.isHeld);
+      [v lock];
+      e = await(^(VKDone k) { [v unlockWithHeldKey: key done: k]; });
+      SAME([e localizedDescription], @"Type your passphrase this time.");
+      CHECK(await(^(VKDone k) { [v unlockWithPassphrase: @"new one" done: k]; }) == nil);
+
       /* Locking by itself. */
       [v startDraft];
       [v.draft setText: @"kept" forField: VKFieldTitle];
@@ -792,7 +826,7 @@ main(int argc, char **argv)
         {
           withServer(dir, tool);
           withServers(dir, tool);
-      withPeople(dir, tool);
+          withPeople(dir, tool);
         }
       if (getenv("VAULT_TPM") != NULL)
         withPIN(dir, tool);

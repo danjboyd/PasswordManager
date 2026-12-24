@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
+use vault_advice::site::suits;
 use vault_convert::{csv, keepass, save};
 use vault_crypto::passphrase::Cost;
 use vault_model::entry::Editor;
@@ -559,6 +560,83 @@ pub unsafe extern "C" fn vault_unlock_pin(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_takes_held(path: *const c_char) -> bool {
+    let mut takes = false;
+    let _ = call(|| {
+        // SAFETY: vault.h's contract.
+        let path = Path::new(unsafe { string(path)? });
+        takes = Locked::open_to_read(path)?.takes_held()?;
+        Ok(())
+    });
+    takes
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_unlock_held(
+    path: *const c_char,
+    key: VaultBytes,
+    out: *mut *mut VaultSession,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let path = Path::new(string(path)?);
+            let s = Locked::open(path)?
+                .unlock_with_held(key.get()?)
+                .map_err(|(_, e)| e)?;
+            together(path, s)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_open_to_fill(
+    path: *const c_char,
+    key: VaultBytes,
+    out: *mut *mut VaultSession,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let s = Together::open_to_read(Path::new(string(path)?), key.get()?)?;
+            Ok(VaultSession::of(s))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_hold(
+    session: *mut VaultSession,
+    out: *mut *mut VaultText,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            Ok(VaultText(locked_blob(object(session)?.0.open()?.hold()?)))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_is_held(session: *const VaultSession) -> bool {
+    let mut held = false;
+    let _ = call(|| {
+        // SAFETY: vault.h's contract.
+        held = unsafe { object(session)? }.0.open()?.main().is_held()?;
+        Ok(())
+    });
+    held
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_let_go(session: *mut VaultSession) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        Ok(unsafe { object(session)? }.0.open()?.let_go()?)
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn vault_has_chip() -> bool {
     let mut has = false;
     let _ = call(|| {
@@ -768,6 +846,40 @@ pub unsafe extern "C" fn vault_list(
                 })
                 .collect::<Outcome<_>>()
                 .map(VaultList)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_list_for_page(
+    session: *const VaultSession,
+    page: VaultBytes,
+    out: *mut *mut VaultList,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let s = object(session)?.0.open()?;
+            let page = str::from_utf8(page.get()?).map_err(|_| VaultStatus::BadArgument)?;
+            let mut rows: Vec<_> = s
+                .list()
+                .into_iter()
+                .filter(|l| l.summary.kind() == Kind::Login)
+                .filter_map(|l| {
+                    let best = l
+                        .summary
+                        .sites()
+                        .into_iter()
+                        .filter_map(|site| suits(site, page));
+                    Some((best.min()?, l))
+                })
+                .collect();
+            // By title within each: the sort keeps the list's order.
+            rows.sort_by_key(|(how, _)| *how);
+            let rows = rows
+                .into_iter()
+                .map(|(_, l)| (l.id, l.vault, l.summary.clone(), false));
+            Ok(VaultList(rows.collect()))
         })
     })
 }

@@ -430,3 +430,11 @@ GitHub's ARM machine found it: every request to the server kept its whole conten
 ## Copy to OpenVault (Dec 24, 2026)
 
 `vault openvault NAME SECRET` and the Linux app's **Copy to OpenVault…** run `vaultctl put` and pass the secret through a pipe. Only the secret's name is an argument. "Set up" means that `vaultctl` is on the PATH and the five `OPENVAULT_…` settings it needs are in the environment; otherwise the menu has no such line. A desktop app only sees settings made for the whole session, not those in a shell's own file. OpenVault doesn't say whether a name is taken, so both warn that programs would get this secret from then on. Tried against a real `vaultd` in a virtual machine, with invented secrets.
+
+## Filling passwords on Apple devices (Dec 24, 2026)
+
+- **The hardware holds a random key, not the passphrase or the local key.** It opens only this device's file. Making a new one, forgetting it and recovering the vault each make the old one useless for today's file. As with the PIN, an old copy of the file still opens as it did.
+- **The extension only reads,** in a connection that SQLite itself opens read-only. On an iPhone the app no longer keeps the file locked while it's open: iOS stops an app that does so in the background, and the extension couldn't read. On other systems it still does.
+- If the app was stopped in the middle of a write, the extension can't put that right, and asks the person to open Vault once.
+- **5,000 entries open in 0.16 seconds and take about 55 MB,** measured on Linux. Apple doesn't publish an extension's limit; developers report about 120 MB. Still to measure on an iPhone.
+- **A login is offered on a page with the same host or the same registered domain,** by the public suffix list (the crate `psl`, exempted in `cargo vet` like the others). So `bank.com` is offered on `www.bank.com`, never on `bank.com.evil.net`, and one `github.io` site's login never on another's. An unknown ending needs the same host. Everything else is under search, where the person chooses.

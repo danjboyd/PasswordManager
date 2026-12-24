@@ -676,6 +676,14 @@ criteria = "safe-to-deploy"
 version = "1.0.107"
 criteria = "safe-to-deploy"
 
+[[exemptions.psl]]
+version = "2.1.284"
+criteria = "safe-to-deploy"
+
+[[exemptions.psl-types]]
+version = "2.0.11"
+criteria = "safe-to-deploy"
+
 [[exemptions.qrcodegen]]
 version = "1.8.0"
 criteria = "safe-to-deploy"

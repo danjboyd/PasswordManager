@@ -4,6 +4,8 @@
 //! can't be wiped. That's the price of its advice, so it only sees passwords
 //! that are being typed or checked for [`Health`].
 
+pub mod site;
+
 use std::collections::BTreeMap;
 use vault_crypto::{Hash, rng, sha512_256};
 use vault_model::{Entry, EntryId, Value, field};

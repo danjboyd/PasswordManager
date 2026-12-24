@@ -22,6 +22,9 @@ use vault_verify::{Header, Item};
 
 const SERVERS: &str = "servers";
 const SERVERS_LABEL: &str = "vault/servers/v1";
+/// Each other file's local key, while the hardware holds a key: a filling
+/// extension has no memory for stretching theirs.
+const LOCALS: &str = "locals";
 /// Set when this person doesn't want a server list in their vault.
 const ALONE: &str = "servers-stay-here";
 /// More servers than anyone has, and few enough to open at once.
@@ -202,6 +205,26 @@ impl Session {
         tx.commit()
     }
 
+    /// The other files' local keys.
+    fn locals(&self) -> Result<Vec<(Place, Key32)>> {
+        let Some(list) = self.setting(LOCALS)? else {
+            return Ok(Vec::new());
+        };
+        let v = Value::decode(&seal::locked_blob(list))?;
+        let read = |v: &Value| {
+            let [place, local] = v.as_array()? else {
+                return None;
+            };
+            Some((
+                Place(place.as_bytes()?.try_into().ok()?),
+                Key32::from_slice(local.as_bytes()?).ok()?,
+            ))
+        };
+        v.as_array()
+            .and_then(|all| all.iter().map(read).collect())
+            .ok_or(Error::Damaged(vault_verify::Fault::Malformed))
+    }
+
     /// Whether an entry is here, and not deleted forever.
     fn has_live(&self, id: EntryId) -> bool {
         let e = self.entries.get(&id).and_then(|e| e.merged.as_ref());
@@ -273,8 +296,87 @@ impl Together {
         }
         if changed {
             all.save()?;
+        } else {
+            all.keep_locals()?;
         }
         Ok(all)
+    }
+
+    /// Open a vault to read it with the key that the hardware held, though the
+    /// app may have it open. It changes nothing, and stretches nothing: that
+    /// would take more memory than a filling extension may use.
+    ///
+    /// # Errors
+    /// [`Error::WrongKey`] for an old key, [`Error::InUse`] if something was
+    /// being written just now, or anything wrong with the main file.
+    pub fn open_to_read(path: &Path, key: &[u8]) -> Result<Self> {
+        let main = Locked::open_to_read(path)?
+            .unlock_with_held(key)
+            .map_err(|(_, e)| e)?;
+        let known = read_list(&main.db, main.user, &main.user_key)?;
+        let locals = main.locals()?;
+        main.db.done()?;
+        let mut all = Self {
+            path: Some(path.to_owned()),
+            others: Vec::new(),
+            main,
+        };
+        for known in known {
+            let local = locals.iter().find(|(p, _)| *p == known.place);
+            let session = local.ok_or(Error::InUse).and_then(|(_, local)| {
+                let s = Locked::open_to_read(&all.file(known.place)?)?
+                    .unlock_with_local(local.expose())
+                    .map_err(|(_, e)| e)?;
+                s.db.done()?;
+                Ok(s)
+            });
+            all.others.push(Other { known, session });
+        }
+        Ok(all)
+    }
+
+    /// Make a new key for this device's hardware to hold. It opens every file.
+    ///
+    /// # Errors
+    /// [`Error::ReadOnly`], or if it can't be written.
+    pub fn hold(&mut self) -> Result<LockedBuf> {
+        let key = self.main.hold()?;
+        self.keep_locals()?;
+        Ok(key)
+    }
+
+    /// Go back to the passphrase alone.
+    ///
+    /// # Errors
+    /// If it can't be written.
+    pub fn let_go(&mut self) -> Result<()> {
+        self.main.let_go()?;
+        self.main.set_setting(LOCALS, &[])
+    }
+
+    fn keep_locals(&mut self) -> Result<()> {
+        if self.main.local.is_none() || !self.main.is_held()? {
+            return Ok(());
+        }
+        let mut all = Vec::new();
+        for o in &self.others {
+            let local = o.session.as_ref().ok().and_then(|s| s.local.as_ref());
+            if let Some(local) = local {
+                all.push(Value::Array(vec![
+                    Value::bytes(&o.known.place.0),
+                    Value::Bytes(seal::secret_blob(local.expose())?),
+                ]));
+            }
+        }
+        let new = zeroize::Zeroizing::new(match all.is_empty() {
+            true => Vec::new(),
+            false => Value::Array(all).encode(),
+        });
+        let old = self.main.setting(LOCALS)?;
+        if old.as_ref().map_or(&[][..], LockedBuf::as_slice) == new.as_slice() {
+            return Ok(());
+        }
+        self.main.set_setting(LOCALS, &new)
     }
 
     fn file(&self, place: Place) -> Result<PathBuf> {
@@ -293,7 +395,8 @@ impl Together {
         let all = self.others.iter().map(|o| &o.known);
         let tx = self.main.db.begin()?;
         write_list(&tx, self.main.user, &self.main.user_key, all)?;
-        tx.commit()
+        tx.commit()?;
+        self.keep_locals()
     }
 
     // ---- Which file ----------------------------------------------------

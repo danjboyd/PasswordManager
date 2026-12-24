@@ -1,5 +1,6 @@
 //! An open vault file: listing, reading, changing, undoing and checking.
 
+mod held;
 pub mod pin;
 pub mod relay;
 pub mod send;
@@ -505,6 +506,7 @@ fn enlist(
     let local = Key32::generate()?;
     tx.clear_settings()?;
     tx.set_meta(pin::SLOT, &[])?;
+    tx.set_meta(held::SLOT, &[])?;
     store_user_item(tx, &log, &signed)?;
     store_device(tx, log.id, &local, &device)?;
     store_passphrase(tx, log.id, &user_key, &local, passphrase, cost)?;

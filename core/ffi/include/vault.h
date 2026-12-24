@@ -126,6 +126,19 @@ VaultStatus vault_unlock_pin(const char *path, VaultBytes pin, VaultSession **ou
 bool vault_has_chip(void);
 bool vault_has_pin(const VaultSession *session);
 VaultStatus vault_drop_pin(VaultSession *session);
+/* ---- A key that this device's secure hardware holds, for a face or a finger ----
+ * The app gives the key to the hardware and keeps no copy. */
+/* Whether a held key may open this file. */
+bool vault_takes_held(const char *path);
+/* VAULT_WRONG_KEY for an old one: ask for the passphrase. */
+VaultStatus vault_unlock_held(const char *path, VaultBytes key, VaultSession **out);
+/* The same, only to read, though the app may have the file open. It needs little
+ * memory, so that a filling extension can do it. VAULT_IN_USE: try once more. */
+VaultStatus vault_open_to_fill(const char *path, VaultBytes key, VaultSession **out);
+/* Make a new key, in place of any other. */
+VaultStatus vault_hold(VaultSession *session, VaultText **out);
+bool vault_is_held(const VaultSession *session);
+VaultStatus vault_let_go(VaultSession *session);
 /* Make a vault from a saved copy and its recovery code. */
 VaultStatus vault_restore_copy(const char *path, const char *copy,
                                VaultBytes recovery_code, VaultBytes passphrase,
@@ -166,6 +179,10 @@ typedef struct VaultRow {
 /* Every entry, sorted by title, or every deleted one. */
 VaultStatus vault_list(const VaultSession *session, bool deleted,
                        VaultList **out);
+/* The logins that belong to a web page's owner, the page's own host first. The
+ * page is an address or a host. */
+VaultStatus vault_list_for_page(const VaultSession *session, VaultBytes page,
+                                VaultList **out);
 size_t vault_list_count(const VaultList *list);
 VaultStatus vault_list_row(const VaultList *list, size_t index, VaultRow *out);
 void vault_list_free(VaultList *list);

@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+psl = { version = "2.1.284", default-features = false }
 vault-crypto.workspace = true
 vault-model.workspace = true
 vault-store.workspace = true

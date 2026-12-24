@@ -10,6 +10,8 @@ use vault_verify::{Hash, Header, Item};
 /// Written into the file's header, so other SQLite files are refused.
 const APPLICATION_ID: i32 = 0x5641_554c; // "VAUL"
 const SCHEMA: i32 = 1;
+/// How long to wait where a file is shared.
+const WAIT_FOR_OTHERS: std::time::Duration = std::time::Duration::from_secs(2);
 
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
@@ -22,6 +24,7 @@ impl From<rusqlite::Error> for Error {
                 Self::Damaged(vault_verify::Fault::Chain)
             }
             Some(rusqlite::ErrorCode::NotADatabase) => Self::NotAVault,
+            Some(rusqlite::ErrorCode::ReadOnly) => Self::ReadOnly,
             // SQLite's own words name tables and codes, never contents.
             _ => Self::Storage(e.to_string()),
         }
@@ -149,7 +152,51 @@ impl Db {
         if !path.is_file() {
             return Err(Error::NotFound);
         }
-        let db = Self::connect(path)?;
+        Self::connect(path)?.checked()
+    }
+
+    /// Open an existing file to read it, though a program that shares it may
+    /// have it open. What's read until [`Db::done`] is from one moment.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`], [`Error::NotAVault`], or [`Error::InUse`] also when
+    /// a write was cut short: only the app may put that right.
+    pub fn open_to_read(path: &Path) -> Result<Self> {
+        if !path.is_file() {
+            return Err(Error::NotFound);
+        }
+        let flags =
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let read = || {
+            let c = Connection::open_with_flags(path, flags)?;
+            c.busy_timeout(WAIT_FOR_OTHERS)?;
+            c.execute_batch(
+                "PRAGMA temp_store = MEMORY;
+                 PRAGMA trusted_schema = OFF;
+                 PRAGMA cell_size_check = ON;
+                 BEGIN;",
+            )?;
+            Self(c).checked()
+        };
+        read().map_err(|e| match e {
+            Error::ReadOnly => Error::InUse,
+            e => e,
+        })
+    }
+
+    /// Let the others write again.
+    ///
+    /// # Errors
+    /// If SQLite fails.
+    pub fn done(&self) -> Result<()> {
+        if !self.0.is_autocommit() {
+            self.0.execute_batch("COMMIT")?;
+        }
+        Ok(())
+    }
+
+    fn checked(self) -> Result<Self> {
+        let db = self;
         if db.is_unfinished()? {
             return Err(Error::NotFound);
         }
@@ -162,19 +209,41 @@ impl Db {
     }
 
     fn configure(c: Connection) -> Result<Self> {
-        c.busy_timeout(std::time::Duration::from_millis(200))?;
+        // On a phone the filling extension reads the file while the app has it
+        // open, and iOS stops an app that keeps a file locked while it sleeps.
+        // No second app can open it there anyway.
+        if cfg!(target_os = "ios") {
+            return Self::configure_as(c, "NORMAL", WAIT_FOR_OTHERS);
+        }
+        Self::configure_as(c, "EXCLUSIVE", std::time::Duration::from_millis(200))
+    }
+
+    /// Open a file the way a phone does, for tests elsewhere.
+    ///
+    /// # Errors
+    /// As [`Db::open`].
+    #[doc(hidden)]
+    pub fn open_shared(path: &Path) -> Result<Self> {
+        let flags =
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let c = Connection::open_with_flags(path, flags)?;
+        Self::configure_as(c, "NORMAL", WAIT_FOR_OTHERS)?.checked()
+    }
+
+    fn configure_as(c: Connection, locking: &str, wait: std::time::Duration) -> Result<Self> {
+        c.busy_timeout(wait)?;
         // Hold the file for as long as it's open, survive power cuts, and
         // overwrite what's deleted.
-        c.execute_batch(
-            "PRAGMA locking_mode = EXCLUSIVE;
+        c.execute_batch(&format!(
+            "PRAGMA locking_mode = {locking};
              PRAGMA journal_mode = DELETE;
              PRAGMA synchronous = EXTRA;
              PRAGMA secure_delete = ON;
              PRAGMA temp_store = MEMORY;
              PRAGMA trusted_schema = OFF;
              PRAGMA cell_size_check = ON;
-             BEGIN EXCLUSIVE; COMMIT;",
-        )?;
+             BEGIN EXCLUSIVE; COMMIT;"
+        ))?;
         Ok(Self(c))
     }
 

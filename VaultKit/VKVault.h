@@ -273,6 +273,18 @@ typedef void (^VKDone)(NSError *_Nullable error);
 @property (readonly) BOOL hasPIN;
 - (void) choosePIN: (NSString *)pin passphrase: (NSString *)passphrase done: (VKDone)done;
 - (BOOL) removePIN: (NSError **)error;
+
+/* A key that this device's secure hardware holds, for a face or a finger. Give
+ * it to the hardware and keep no copy. */
+@property (readonly) BOOL takesHeldKey;
+@property (readonly) BOOL isHeld;
+- (nullable NSMutableData *) holdKey: (NSError **)error;
+- (BOOL) letGoOfKey: (NSError **)error;
+- (void) unlockWithHeldKey: (NSData *)key done: (VKDone)done;
+/* Only to read, though the app may have the vault open: for filling passwords in. */
+- (void) openToFillWithHeldKey: (NSData *)key done: (VKDone)done;
+/* The logins that belong to a web page's owner, the page's own host first. */
+- (NSArray<VKRow *> *) rowsForPage: (NSString *)page;
 - (void) restoreCopy: (NSString *)copyPath recoveryCode: (NSString *)code
           passphrase: (NSString *)passphrase done: (VKDone)done;
 /* From the server with the recovery code alone, when every computer is lost.

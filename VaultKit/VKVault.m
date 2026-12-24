@@ -642,6 +642,69 @@ static const NSUInteger undoMost = 50;
   }];
 }
 
+- (BOOL) takesHeldKey { return _session == NULL && !_isBusy && vault_takes_held(VKPath(_path)); }
+- (BOOL) isHeld { return _session != NULL && vault_is_held(_session); }
+
+- (NSMutableData *) holdKey: (NSError **)error
+{
+  VaultText *t = NULL;
+  NSMutableData *key = nil;
+
+  if (VKCheck(vault_hold(_session, &t), error))
+    key = [NSMutableData dataWithBytes: vault_text_bytes(t).data length: vault_text_bytes(t).length];
+  vault_text_free(t);
+  return key;
+}
+
+- (BOOL) letGoOfKey: (NSError **)error { return VKCheck(vault_let_go(_session), error); }
+
+- (void) openWithHeldKey: (NSData *)key by: (VaultStatus (*)(const char *, VaultBytes, VaultSession **))way
+                    done: (VKDone)done
+{
+  NSString *path = _path;
+
+  [self openWith: ^(VaultSession **out) {
+    VaultBytes b = { [key bytes], [key length] };
+    VaultStatus s = way(VKPath(path), b, out);
+
+    /* Something was being written. That takes a moment. */
+    return s == VAULT_IN_USE ? way(VKPath(path), b, out) : s;
+  } done: ^(NSError *error) {
+    done([error code] == VAULT_WRONG_KEY
+      ? VKSaying(VAULT_WRONG_KEY, @"Type your passphrase this time.") : error);
+  }];
+}
+
+- (void) unlockWithHeldKey: (NSData *)key done: (VKDone)done
+{
+  [self openWithHeldKey: key by: vault_unlock_held done: done];
+}
+
+- (void) openToFillWithHeldKey: (NSData *)key done: (VKDone)done
+{
+  [self openWithHeldKey: key by: vault_open_to_fill done: done];
+}
+
+- (NSArray *) rowsForPage: (NSString *)page
+{
+  VaultList *list = NULL;
+  NSMutableArray *rows = [NSMutableArray array];
+  const char *text = [page UTF8String] ?: "";
+  VaultBytes b = { (const uint8_t *)text, strlen(text) };
+
+  if (vault_list_for_page(_session, b, &list) == VAULT_OK)
+    for (size_t i = 0; i < vault_list_count(list); i++)
+      {
+        VaultRow r;
+        VKRow *row = vault_list_row(list, i, &r) == VAULT_OK ? [self rowForKey: VKKeyOf(r.id)] : nil;
+
+        if (row != nil)
+          [rows addObject: row];
+      }
+  vault_list_free(list);
+  return rows;
+}
+
 - (BOOL) canHavePIN { return vault_has_chip(); }
 - (BOOL) hasPIN { return _session != NULL && vault_has_pin(_session); }
 

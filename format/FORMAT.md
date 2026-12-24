@@ -343,3 +343,13 @@ On Linux the chip is a TPM 2.0. The key is sealed under an ECC P-256 primary key
 The setting `pin`, sealed under the local key like every setting, has the salt and the stretched PIN. After a restart, unlocking with the passphrase uses it to have the chip keep a new random key.
 
 A wrong try is counted in the file before the chip is asked. After 5 in a row, or when the chip refuses, part 1 is emptied, and only the passphrase opens the vault.
+
+## 11. A key that the device's hardware holds
+
+A phone or a Mac may unlock with a face or a fingerprint. None of this leaves the device or is needed to read a vault.
+
+`meta["held"]` is empty, or the local key, sealed with XChaCha20-Poly1305 under a random 32-byte key, with `"vault/held-key/v1"` and the user ID as associated data. The random key is in no file. The system's secure hardware has it, and gives it only to the person it knows.
+
+While there is one, the setting `locals`, sealed under the local key like every setting, is an array of `[place, local key]`, one for each other server's file. A filling extension opens those files with it, because stretching their passphrases would take more memory than it may use.
+
+An extension opens the files read-only. On an iPhone, the app keeps them unlocked between transactions, so that both can have them open.
