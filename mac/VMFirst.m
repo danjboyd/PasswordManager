@@ -1,5 +1,6 @@
 #import "VMMain.h"
 #import "VMLook.h"
+#import "VMKeeper.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
@@ -141,6 +142,11 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
       [self clear: @"Vault is locked" text: @""];
       _pass = [self field: @"Passphrase" secret: YES];
       [self go: @"Unlock" action: @selector(unlock:) back: NO];
+      if ([self hasFinger])
+        {
+          [_column setCustomSpacing: 10 afterView: [[_column arrangedSubviews] lastObject]];
+          [self add: VMButton(@"Use Touch ID", self, @selector(useFinger:)) after: 0];
+        }
       [[[self view] window] makeFirstResponder: _pass];
       return;
     }
@@ -251,8 +257,33 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
   _opened();
 }
 
+- (BOOL) hasFinger { return [_vault takesHeldKey] && [VMKeeper canAsk] && [VMKeeper has]; }
+
+- (void) useFinger: (id)sender
+{
+  (void)sender;
+  if ([_vault isBusy] || ![_go isEnabled])
+    return;
+  [self busy: YES saying: @""];
+  [VMKeeper take: @"unlock your passwords" done: ^(NSData *key) {
+    if (key == nil)
+      {
+        [self say: @"" at: self->_pass];
+        return;
+      }
+    [self->_vault unlockWithHeldKey: key done: ^(NSError *error) {
+      if (error != nil)
+        [self say: [error localizedDescription] at: self->_pass];
+      else
+        [self open];
+    }];
+  }];
+}
+
 - (void) unlock: (id)sender
 {
+  NSString *typed = [_pass stringValue];
+
   (void)sender;
   if ([[_pass stringValue] length] == 0 || [_vault isBusy])
     return;
@@ -260,6 +291,14 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
   [_vault unlockWithPassphrase: [_pass stringValue] done: ^(NSError *error) {
     if (error == nil)
       {
+        /* A finger was added or removed, and the system dropped the key. With
+         * the passphrase typed, it may have another. */
+        if ([self->_vault isHeld] && [VMKeeper canAsk] && ![VMKeeper has])
+          [self->_vault holdKeyWithPassphrase: typed done: ^(NSMutableData *key, NSError *e) {
+            (void)e;
+            if (key != nil)
+              [VMKeeper keep: key];
+          }];
         [self open];
         return;
       }

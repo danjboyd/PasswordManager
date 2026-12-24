@@ -24,6 +24,11 @@ NSFont *VMFont(CGFloat size, NSFontWeight weight);
 @property (nonatomic, copy, nullable) void (^clicked)(void);
 @end
 
+/* A row of a list: the tile, a title, and a line under it if there's one. */
+@interface VMRowView : NSTableCellView
+- (void) showTitle: (NSString *)title under: (NSString *)under kind: (VKKind)kind;
+@end
+
 /* Text that isn't edited. */
 NSTextField *VMLabel(NSString *text, NSFont *font, NSColor *color);
 /* The same, on as many lines as it needs. */

@@ -27,13 +27,6 @@
 }
 @end
 
-@interface VMRowView : NSTableCellView
-@property VMTile *tile;
-@property NSTextField *under;
-@end
-@implementation VMRowView
-@end
-
 @implementation VMMain
 {
   VKVault *_vault;
@@ -454,41 +447,11 @@
   v = [t makeViewWithIdentifier: @"entry" owner: self];
   if (v == nil)
     {
-      NSStackView *words;
-
       v = [VMRowView new];
       [v setIdentifier: @"entry"];
-      v.tile = [VMTile new];
-      [v setTextField: VMLabel(@"", [NSFont systemFontOfSize: 13], [NSColor labelColor])];
-      v.under = VMLabel(@"", [NSFont systemFontOfSize: 11], [NSColor secondaryLabelColor]);
-      words = [NSStackView stackViewWithViews: @[[v textField], v.under]];
-      [words setOrientation: NSUserInterfaceLayoutOrientationVertical];
-      [words setAlignment: NSLayoutAttributeLeading];
-      [words setSpacing: 1];
-      for (NSTextField *f in @[[v textField], v.under])
-        {
-          [f setLineBreakMode: NSLineBreakByTruncatingTail];
-          [f setContentCompressionResistancePriority: 200
-                                      forOrientation: NSLayoutConstraintOrientationHorizontal];
-        }
-      for (NSView *s in @[v.tile, words])
-        {
-          [s setTranslatesAutoresizingMaskIntoConstraints: NO];
-          [v addSubview: s];
-          [[[s centerYAnchor] constraintEqualToAnchor: [v centerYAnchor]] setActive: YES];
-        }
-      [NSLayoutConstraint activateConstraints: @[
-        [[v.tile leadingAnchor] constraintEqualToAnchor: [v leadingAnchor] constant: 2],
-        [[v.tile widthAnchor] constraintEqualToConstant: 28],
-        [[v.tile heightAnchor] constraintEqualToConstant: 28],
-        [[words leadingAnchor] constraintEqualToAnchor: [v.tile trailingAnchor] constant: 10],
-        [[words trailingAnchor] constraintEqualToAnchor: [v trailingAnchor] constant: -4],
-      ]];
     }
-  v.tile.kind = r.kind;
-  [[v textField] setStringValue: r.isDraft && [r.title length] == 0 ? @"New password" : r.title];
-  [v.under setStringValue: [_vault subtitleOf: r]];
-  [v.under setHidden: [[v.under stringValue] length] == 0];
+  [v showTitle: r.isDraft && [r.title length] == 0 ? @"New password" : r.title
+         under: [_vault subtitleOf: r] kind: r.kind];
   return v;
 }
 

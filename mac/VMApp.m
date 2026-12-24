@@ -1,4 +1,5 @@
 #import "VMApp.h"
+#import "VMKeeper.h"
 
 @implementation VMApp
 {
@@ -82,7 +83,6 @@ group(NSMenu *bar, NSString *title)
 
 - (void) applicationWillFinishLaunching: (NSNotification *)n
 {
-  NSString *path = [[[NSProcessInfo processInfo] environment] objectForKey: @"VAULT_FILE"];
   NSString *tool = [[[[NSBundle mainBundle] bundlePath]
     stringByAppendingPathComponent: @"Contents/Helpers/vault"] copy];
   NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
@@ -91,7 +91,7 @@ group(NSMenu *bar, NSString *title)
   /* What's typed here isn't for the system's own helpers. */
   [d registerDefaults: @{ @"NSQuitAlwaysKeepsWindows": @NO }];
   [NSWindow setAllowsAutomaticWindowTabbing: NO];
-  _vault = [[VKVault alloc] initWithPath: [path length] > 0 ? path : [VKVault defaultPath]
+  _vault = [[VKVault alloc] initWithPath: [VMKeeper path]
                                vaultTool: getenv("VAULT_TOOL") != NULL ? @(getenv("VAULT_TOOL")) : tool];
   _main = [[VMMain alloc] initWithVault: _vault];
   [self makeMenu];
@@ -105,13 +105,18 @@ group(NSMenu *bar, NSString *title)
   (void)n;
   [_main showWindow: nil];
   [NSApp activate];
-  _timer = [NSTimer timerWithTimeInterval: 1 repeats: YES block: ^(NSTimer *t) { (void)t; [vault tick]; }];
+  _timer = [NSTimer timerWithTimeInterval: 1 repeats: YES block: ^(NSTimer *t) {
+    (void)t;
+    [vault tick];
+  }];
   [[NSRunLoop currentRunLoop] addTimer: _timer forMode: NSRunLoopCommonModes];
   _watch = [NSEvent addLocalMonitorForEventsMatchingMask: NSEventMaskKeyDown | NSEventMaskLeftMouseDown
               | NSEventMaskRightMouseDown | NSEventMaskScrollWheel handler: ^NSEvent *(NSEvent *e) {
     [vault userIsHere];
     return e;
   }];
+  [[NSNotificationCenter defaultCenter] addObserverForName: VKVaultDidChangeNotification object: vault
+    queue: nil usingBlock: ^(NSNotification *c) { (void)c; [VMKeeper suggestFrom: vault]; }];
   for (NSString *name in @[NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
                            NSWorkspaceSessionDidResignActiveNotification])
     [w addObserver: self selector: @selector(away:) name: name object: nil];

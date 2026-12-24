@@ -1,5 +1,6 @@
 #import "VMMain.h"
 #import "VMLook.h"
+#import "VMKeeper.h"
 
 static const NSInteger waits[] = { 60, 300, 900, 3600 };
 static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes", @"1 hour" };
@@ -9,6 +10,7 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
   VKVault *_vault;
   NSTabViewController *_tabs;
   NSPopUpButton *_wait;
+  NSButton *_finger, *_suggest;
   NSTextField *_about, *_copyAbout, *_words;
   NSStackView *_servers;
   NSString *_drawn;              /* what the servers' tab shows now */
@@ -78,7 +80,14 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
   [_wait setTarget: self];
   [_wait setAction: @selector(pickWait:)];
   [_wait setAccessibilityLabel: @"Lock after"];
+  _finger = [NSButton checkboxWithTitle: @"Unlock and fill passwords in with Touch ID" target: self
+                                 action: @selector(pickFinger:)];
+  _suggest = [NSButton checkboxWithTitle: @"Suggest logins in fields. Apple’s list on this Mac then has your"
+    @" sites and sign-in names, never passwords" target: self action: @selector(pickSuggest:)];
+  [[_suggest cell] setWraps: YES];
+  [[[_suggest widthAnchor] constraintLessThanOrEqualToConstant: 470] setActive: YES];
   return [NSStackView stackViewWithViews: @[
+    _finger, _suggest,
     [NSStackView stackViewWithViews: @[VMLabel(@"Lock when unused for", [NSFont systemFontOfSize: 13],
       [NSColor labelColor]), _wait]],
     [self words: @"Vault also locks when the Mac sleeps, when its screen locks, and when you switch users."],
@@ -122,6 +131,10 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
         [v removeFromSuperview];
       return;
     }
+  [_finger setHidden: ![VMKeeper canAsk]];
+  [_finger setState: [_vault isHeld] ? NSControlStateValueOn : NSControlStateValueOff];
+  [_suggest setHidden: [_finger isHidden] || ![_vault isHeld]];
+  [_suggest setState: [VMKeeper suggests] ? NSControlStateValueOn : NSControlStateValueOff];
   for (int i = 0; i < 4; i++)
     if ((NSInteger)[_vault lockAfter] == waits[i])
       [_wait selectItemAtIndex: i];
@@ -208,6 +221,43 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
   (void)sender;
   if (![_vault rememberLockAfter: waits[MAX(0, [_wait indexOfSelectedItem])] error: &error])
     [self tell: [error localizedDescription]];
+}
+
+- (void) pickFinger: (id)sender
+{
+  NSError *error = nil;
+
+  (void)sender;
+  if ([_vault isHeld])
+    {
+      if ([_vault letGoOfKey: &error])
+        [VMKeeper drop];
+      else
+        [self alert: [error localizedDescription]];
+      [self refresh];
+      return;
+    }
+  [_finger setState: NSControlStateValueOff];
+  VMAsk([self window], @"Use Touch ID", @"Type your passphrase once more. You’ll still need it after adding"
+        @" or removing a finger.", @[@"Passphrase"], YES, @"Turn on", ^(NSArray *v) {
+    [self->_vault holdKeyWithPassphrase: v[0] done: ^(NSMutableData *key, NSError *e) {
+      if (key == nil)
+        [self alert: [e localizedDescription]];
+      else if (![VMKeeper keep: key])
+        {
+          [self->_vault letGoOfKey: NULL];
+          [self alert: @"This Mac didn’t keep the key."];
+        }
+      [self refresh];
+    }];
+  });
+}
+
+- (void) pickSuggest: (id)sender
+{
+  (void)sender;
+  [VMKeeper setSuggests: [_suggest state] == NSControlStateValueOn];
+  [VMKeeper suggestFrom: _vault];
 }
 
 - (void) changePassphrase: (id)sender

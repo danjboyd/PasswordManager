@@ -1,14 +1,22 @@
 # Vault for the Mac, with Apple's command line tools. `make` gives
 # build/Vault.app, signed for this Mac only. `make pictures` drives it and
 # leaves pictures of its screens in build/pictures.
+#   make SIGN="Apple Development: …"   signs with a registered developer's
+# name. Only then may the app use Touch ID and fill passwords in elsewhere.
+SIGN := -
 ROOT := ..
 RUST := $(ROOT)/target/release
 KIT := $(addprefix $(ROOT)/VaultKit/,VKVault.m VKServer.m VKWords.m VKSync.m)
-APP := VMApp.m VMMain.m VMCard.m VMFirst.m VMSettings.m VMLook.m
+APP := VMApp.m VMMain.m VMCard.m VMFirst.m VMSettings.m VMLook.m VMKeeper.m VMChoose.m
+FILL := Fill/VFController.m VMChoose.m VMKeeper.m VMLook.m
 FLAGS := -fobjc-arc -Wall -Wextra -Werror -O2 -g -mmacosx-version-min=26.0 -I. -I$(ROOT)/VaultKit \
   -I$(ROOT)/core/ffi/include
-LIBS := $(RUST)/libvault_ffi.a -framework AppKit -framework Security -framework UniformTypeIdentifiers -liconv
+LIBS := $(RUST)/libvault_ffi.a -framework AppKit -framework Security -framework UniformTypeIdentifiers \
+  -framework AuthenticationServices -framework LocalAuthentication -liconv
 OUT := build/Vault.app/Contents
+EXT := $(OUT)/PlugIns/VaultFill.appex
+# macOS ends a program that claims these without a registered developer.
+KIND := $(if $(filter -,$(SIGN)),,Signed)
 
 export MACOSX_DEPLOYMENT_TARGET := 26.0
 
@@ -17,15 +25,19 @@ all: build/Vault.app
 rust:
 	cd $(ROOT) && cargo build --locked --release -p vault-ffi -p vault
 
-build/Vault.app: rust $(APP) main.m $(KIT) $(wildcard *.h $(ROOT)/VaultKit/*.h) Info.plist
+build/Vault.app: rust $(APP) $(FILL) main.m $(KIT) $(wildcard *.h $(ROOT)/VaultKit/*.h) Info.plist $(wildcard Fill/* *.entitlements)
 	rm -rf $@
-	mkdir -p $(OUT)/MacOS $(OUT)/Helpers $(OUT)/Resources/Fonts
+	mkdir -p $(OUT)/MacOS $(OUT)/Helpers $(OUT)/Resources/Fonts $(EXT)/Contents/MacOS $(EXT)/Contents/Resources
 	clang $(FLAGS) main.m $(APP) $(KIT) $(LIBS) -o $(OUT)/MacOS/Vault
+	clang $(FLAGS) -fapplication-extension $(FILL) $(KIT) $(LIBS) -e _NSExtensionMain -o $(EXT)/Contents/MacOS/VaultFill
+	cp Fill/Info.plist $(EXT)/Contents/
+	cp -R $(ROOT)/apple/Fonts $(EXT)/Contents/Resources/
 	cp Info.plist $(OUT)/
 	cp $(RUST)/vault $(OUT)/Helpers/
 	cp $(ROOT)/apple/Fonts/* $(OUT)/Resources/Fonts/
-	codesign -s - -f -o runtime --entitlements Helper.entitlements $(OUT)/Helpers/vault
-	codesign -s - -f -o runtime --entitlements Vault.entitlements $@
+	codesign -s "$(SIGN)" -f -o runtime --entitlements Helper.entitlements $(OUT)/Helpers/vault
+	codesign -s "$(SIGN)" -f -o runtime --entitlements Fill/Fill$(KIND).entitlements $(EXT)
+	codesign -s "$(SIGN)" -f -o runtime --entitlements Vault$(KIND).entitlements $@
 	codesign --verify --strict --deep $@
 
 build/pictures-test: rust Tests/pictures.m $(APP) $(KIT)

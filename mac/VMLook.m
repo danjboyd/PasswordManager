@@ -210,3 +210,53 @@ VMFill(NSButton *b, NSColor *fill, NSColor *ink)
     NSForegroundColorAttributeName: ink, NSParagraphStyleAttributeName: middle,
     NSFontAttributeName: [NSFont systemFontOfSize: 13 weight: NSFontWeightMedium]}]];
 }
+
+@implementation VMRowView
+{
+  VMTile *_tile;
+  NSTextField *_under;
+}
+
+- (instancetype) initWithFrame: (NSRect)frame
+{
+  NSStackView *words;
+
+  if ((self = [super initWithFrame: frame]) == nil)
+    return nil;
+  _tile = [VMTile new];
+  [self setTextField: VMLabel(@"", [NSFont systemFontOfSize: 13], [NSColor labelColor])];
+  _under = VMLabel(@"", [NSFont systemFontOfSize: 11], [NSColor secondaryLabelColor]);
+  words = [NSStackView stackViewWithViews: @[[self textField], _under]];
+  [words setOrientation: NSUserInterfaceLayoutOrientationVertical];
+  [words setAlignment: NSLayoutAttributeLeading];
+  [words setSpacing: 1];
+  for (NSTextField *f in @[[self textField], _under])
+    {
+      [f setLineBreakMode: NSLineBreakByTruncatingTail];
+      [f setContentCompressionResistancePriority: 200 forOrientation: NSLayoutConstraintOrientationHorizontal];
+    }
+  for (NSView *s in @[_tile, words])
+    {
+      [s setTranslatesAutoresizingMaskIntoConstraints: NO];
+      [self addSubview: s];
+      [[[s centerYAnchor] constraintEqualToAnchor: [self centerYAnchor]] setActive: YES];
+    }
+  [NSLayoutConstraint activateConstraints: @[
+    [[_tile leadingAnchor] constraintEqualToAnchor: [self leadingAnchor] constant: 2],
+    [[_tile widthAnchor] constraintEqualToConstant: 28],
+    [[_tile heightAnchor] constraintEqualToConstant: 28],
+    [[words leadingAnchor] constraintEqualToAnchor: [_tile trailingAnchor] constant: 10],
+    [[words trailingAnchor] constraintEqualToAnchor: [self trailingAnchor] constant: -4],
+  ]];
+  return self;
+}
+
+- (void) showTitle: (NSString *)title under: (NSString *)under kind: (VKKind)kind
+{
+  _tile.kind = kind;
+  [[self textField] setStringValue: title];
+  [_under setStringValue: under];
+  [_under setHidden: [under length] == 0];
+}
+
+@end

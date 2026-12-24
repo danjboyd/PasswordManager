@@ -4,6 +4,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 #import "VMApp.h"
+#import "VMChoose.h"
 
 static NSString *folder;
 static int failures;
@@ -130,6 +131,52 @@ put(VKVault *v, VKKind kind, NSDictionary *fields)
   k = [v saveDraft: &e];
   check(k != nil, [@"an entry is saved: " stringByAppendingString: fields[@(VKFieldTitle)]]);
   return k;
+}
+
+/* What the filling extension does, in this program: a second VKVault reads the
+ * file while the app has it open. Only Touch ID's part is left out. */
+static void
+fillFrom(VKVault *app)
+{
+  NSString *path = [[[NSProcessInfo processInfo] environment] objectForKey: @"VAULT_FILE"];
+  VKVault *v = [[VKVault alloc] initWithPath: path vaultTool: @""];
+  NSWindow *w = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 440, 420)
+    styleMask: NSWindowStyleMaskTitled backing: NSBackingStoreBuffered defer: NO];
+  __block NSMutableData *key = nil;
+  __block VKEntry *given = nil;
+  __block BOOL answered = NO, opened = NO;
+  VMChoose *c = [[VMChoose alloc] initWithVault: v pages: @[@"https://www.mail.example/login"]
+    field: VKFieldPassword done: ^(VKEntry *e) { given = e; }];
+
+  [app holdKeyWithPassphrase: @"wrong" done: ^(NSMutableData *k, NSError *e) {
+    (void)e;
+    key = k;
+    answered = YES;
+  }];
+  check(until(^{ return answered; }) && key == nil && ![app isHeld], @"Touch ID isn't set up without the passphrase");
+  [app holdKeyWithPassphrase: @"invented passphrase" done: ^(NSMutableData *k, NSError *e) { (void)e; key = k; }];
+  check(until(^{ return (BOOL)(key != nil); }) && [app isHeld], @"the passphrase sets it up");
+  [w setReleasedWhenClosed: NO];
+  [w setContentViewController: c];
+  [w center];
+  [w makeKeyAndOrderFront: nil];
+  [v openToFillWithHeldKey: key done: ^(NSError *e) {
+    if (e != nil)
+      printf("      %s\n", [[e localizedDescription] UTF8String]);
+    opened = e == nil;
+    [c show];
+  }];
+  check(until(^{ return opened; }), @"the extension reads the vault while the app has it open");
+  check(says(w, @"For this site") && [c.list selectedRow] == 1, @"the page's login is offered first");
+  picture(w, @"15-fill");
+  [c fill: nil];
+  check([[given textForField: VKFieldPassword] isEqual: @"tundra-Kettle-90-oak"], @"and fills in its password");
+  [c.searchField setStringValue: @"bank"];
+  [c show];
+  check([c.list numberOfRows] == 1, @"a search finds the others");
+  [v lock];
+  [w orderOut: nil];
+  check([app letGoOfKey: NULL] && ![app isHeld], @"it can be turned off");
 }
 
 static void
@@ -279,6 +326,8 @@ run(VMApp *app)
   [app.settings showTab: 2];
   picture([app.settings window], @"13-settings-servers");
   [[app.settings window] orderOut: nil];
+
+  fillFrom(v);
 
   [NSApp setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameDarkAqua]];
   [m selectKey: mail];
