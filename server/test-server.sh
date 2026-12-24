@@ -18,10 +18,19 @@ stop() {
 }
 trap stop EXIT INT TERM
 "$here/build/vaultserver" setup --name Test --address "${2:-https://localhost}" >&2
-"$here/build/vaultserver" --port "$1" >"$dir/server.log" 2>&1 &
+# A company's sign-in must have a certificate this computer trusts. Tests give a
+# list of their own, which only this one program sees.
+set -- "$1" "$here/build/vaultserver" --port "$1"
+if [ -n "${VAULTSERVER_TEST_CA:-}" ]; then
+  set -- "$1" unshare -rm sh -c 'mount --bind "$VAULTSERVER_TEST_CA" /etc/ssl/certs/ca-certificates.crt
+    exec "$@"' sh "$2" "$3" "$4"
+fi
+port=$1
+shift
+"$@" >"$dir/server.log" 2>&1 &
 server=$!
 for i in $(seq 100); do
-  curl -sf -o "$dir/up" "http://127.0.0.1:$1/v1/server" && break
+  curl -sf -o "$dir/up" "http://127.0.0.1:$port/v1/server" && break
   kill -0 "$server" 2>/dev/null || { cat "$dir/server.log" >&2; exit 1; }
   sleep 0.1
 done

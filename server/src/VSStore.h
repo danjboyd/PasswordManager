@@ -10,6 +10,12 @@
 + (instancetype) code: (NSString *)code status: (NSInteger)status;
 @end
 
+/// Whether someone's work account, if they have one, was used lately enough.
+/// For a query with `users u`.
+#define VSSignedIn \
+  @"(u.signed_in IS NULL OR u.work IS NOT NULL AND u.signed_in > now()" \
+  @" - coalesce((SELECT value FROM policy WHERE name = 'sign-in-days'), 30) * interval '1 day')"
+
 /// Who is asking.
 @interface VSCaller : NSObject
 @property NSData *device;
@@ -25,6 +31,17 @@
 - (NSDictionary *) server: (VSRefusal **)no;
 
 - (BOOL) join: (NSDictionary *)request refusal: (VSRefusal **)no;
+/// The server's address and how to reach the provider of work accounts.
+- (NSDictionary *) signInSettings;
+- (BOOL) keepSignIn: (NSString *)flow state: (NSString *)state browser: (NSData *)browser
+          challenge: (NSString *)challenge appState: (NSString *)appState port: (NSInteger)port
+            refusal: (VSRefusal **)no;
+/// What was kept, which works once.
+- (NSDictionary *) takeSignInWithState: (NSString *)state browser: (NSData *)browser
+                               refusal: (VSRefusal **)no;
+/// A code for the app that has the secret behind `challenge`.
+- (NSString *) codeForWork: (NSString *)work label: (NSString *)label
+                 challenge: (NSString *)challenge refusal: (VSRefusal **)no;
 - (NSData *) challengeForDevice: (NSData *)device refusal: (VSRefusal **)no;
 - (NSData *) openSession: (NSDictionary *)request refusal: (VSRefusal **)no;
 - (VSCaller *) callerForToken: (NSData *)token refusal: (VSRefusal **)no;

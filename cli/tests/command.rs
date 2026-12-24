@@ -518,3 +518,63 @@ fn two_computers_and_a_server_at_the_command_line() {
     assert!(!ok);
     assert!(a.unlocked(&["list"], "").contains("Later"));
 }
+
+/// The provider and the server's side of this are tested in `core/sync`. Here
+/// a script takes the browser's place and puts a finished sign-in in the database.
+#[cfg(target_os = "linux")]
+#[test]
+fn signing_in_with_a_work_account_at_the_command_line() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(server) = Serving::start(3000) else {
+        return;
+    };
+    let bin = tempfile::tempdir().unwrap();
+    let open = bin.path().join("xdg-open");
+    let script = r#"#!/bin/sh
+set -e
+part() { echo "$1" | sed "s/.*[?&]$2=\([^&]*\).*/\1/"; }
+back="http://127.0.0.1:$(part "$1" port)/?state=$(part "$1" state)"
+if [ "$ANSWER" = no ]; then exec curl -s --noproxy '*' "$back&error=admission_denied"; fi
+hash=$(printf 'vault/invitation/v1\0\0\0\0\0\0\0\0\0\0\0\0\0' | openssl dgst -sha512-256 -r | cut -c1-64)
+psql -XAtq -d "host=$DIR user=vault dbname=postgres" -c "INSERT INTO sign_in_codes VALUES
+  ('\\x$hash', '$(part "$1" challenge)', 'https://company.example person-1', 'Ada', now() + interval '1 minute')"
+exec curl -s --noproxy '*' "$back&code=0000-0000-0000-0000-0000"
+"#;
+    std::fs::write(&open, script).unwrap();
+    std::fs::set_permissions(&open, PermissionsExt::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        bin.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let v = Vault::new();
+    let go = |args: &[&str], answer: &str| {
+        let mut all = vec![
+            format!("PATH={path}"),
+            format!("DIR={}", server.dir),
+            format!("ANSWER={answer}"),
+            env!("CARGO_BIN_EXE_vault").to_owned(),
+            "sign-in".to_owned(),
+        ];
+        all.extend(args.iter().map(|a| (*a).to_owned()));
+        let all: Vec<&str> = all.iter().map(String::as_str).collect();
+        run("env", v.0.path(), &all, &format!("{PASS}\n"))
+    };
+    v.unlocked(&["add", "Example Bank"], "");
+    let (ok, said) = go(&[], "yes");
+    assert!(!ok && said.contains("which server?"), "{said}");
+    let (ok, said) = go(&[&server.at], "no");
+    assert!(
+        !ok && said.contains("doesn't accept that account"),
+        "{said}"
+    );
+    let (ok, said) = go(&[&server.at], "yes");
+    assert!(
+        ok && said.contains("Connected to") && said.contains("Sent"),
+        "{said}"
+    );
+    let (ok, said) = go(&[&server.at], "yes");
+    assert!(!ok && said.contains("Leave out the address"), "{said}");
+    let (ok, said) = go(&[], "yes");
+    assert!(ok && said.contains("Signed in."), "{said}");
+}

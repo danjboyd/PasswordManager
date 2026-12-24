@@ -2,6 +2,7 @@
  * store, and replies in CBOR. */
 #import "VSController.h"
 #import "VSCheck.h"
+#import "VSSignIn.h"
 #import "ALNClientAddressInternal.h"
 
 static VSStore *store;
@@ -14,6 +15,8 @@ static const Route routes[] = {
   { "POST", "/v1/join", "join", 4 << 20 },
   { "POST", "/v1/session/challenge", "challenge", 1024 },
   { "POST", "/v1/session", "session", 16384 },
+  { "GET", "/v1/sign-in", "signIn", 0 },
+  { "GET", "/v1/sign-in/return", "signInReturn", 0 },
   { "GET", "/v1/users/:id/log", "userLog", 0 },
   { "POST", "/v1/users/:id/log", "addUserLog", 4 << 20 },
   { "GET", "/v1/people/:id/log", "person", 0 },
@@ -135,7 +138,67 @@ static const Route routes[] = {
   return [self reply: s == nil ? nil
     : @{ @1: @1, @2: s[@"id"], @3: s[@"name"], @4: s[@"restores"],
          /* For the doctor: without it, everyone shares one limit. */
-         @5: [[self.context.request headerValueForName: @"x-forwarded-for"] length] > 0 ? @1 : @0 }];
+         @5: [[self.context.request headerValueForName: @"x-forwarded-for"] length] > 0 ? @1 : @0,
+         @6: [s[@"sign_in"] length] > 0 ? @1 : @0 }];
+}
+
+/* ---- Work accounts. A browser asks for these two, not an app ---- */
+
+static NSString *const cookie = @"__Host-vault-sign-in";
+
+- (id) toBrowser: (NSString *)where refusal: (VSRefusal *)no
+{
+  [self.context.response setHeader: @"Cache-Control" value: @"no-store"];
+  [self.context.response setHeader: @"Referrer-Policy" value: @"no-referrer"];
+  if (where != nil)
+    {
+      [self redirectTo: where status: 303];
+      return nil;
+    }
+  [self setStatus: no.status > 0 ? no.status : 500];
+  [self renderText: [no.code isEqual: @"busy"]
+    ? @"Too many tries. Wait ten minutes, then start again in Vault."
+    : [no.code isEqual: @"not-set-up"] ? @"This server doesn't use work accounts."
+    : [no.code isEqual: @"unavailable"]
+    ? @"Your company's sign-in can't be reached. Try again later, or tell the server's administrator."
+    : @"This sign-in has ended or was started somewhere else. Start again in Vault."];
+  return nil;
+}
+
+- (id) signIn: (ALNContext *)ctx
+{
+  (void)ctx;
+  ALNRequest *q = self.context.request;
+  NSData *challenge = VSUnhex([q queryValueForName: @"challenge"], 32);
+  NSData *state = VSUnhex([q queryValueForName: @"state"], 16);
+  long long port = [[q queryValueForName: @"port"] longLongValue];
+
+  if (![self allow: @"sign-in" most: 20])
+    return [self toBrowser: nil refusal: _no];
+  if (challenge == nil || state == nil || port < 1024 || port > 65535)
+    return [self toBrowser: nil refusal: [VSRefusal code: @"malformed" status: 400]];
+  NSData *browser = VSRandom(32);
+  VSRefusal *no = nil;
+  NSString *to = [[[VSSignIn alloc] initWithStore: store]
+    beginForChallenge: VSHex(challenge) state: VSHex(state) port: (NSInteger)port browser: browser
+              refusal: &no];
+
+  if (to != nil)
+    [self.context.response setHeader: @"Set-Cookie" value: [NSString stringWithFormat:
+      @"%@=%@; Path=/; Max-Age=300; Secure; HttpOnly; SameSite=Lax", cookie, VSHex(browser)]];
+  return [self toBrowser: to refusal: no];
+}
+
+- (id) signInReturn: (ALNContext *)ctx
+{
+  if (![self allow: @"sign-in-return" most: 20])
+    return [self toBrowser: nil refusal: _no];
+  ALNRequest *q = self.context.request;
+  VSRefusal *no = nil;
+  NSString *to = [[[VSSignIn alloc] initWithStore: store]
+    finishWithParameters: q.queryParams browser: VSUnhex(q.cookies[cookie], 32) context: ctx refusal: &no];
+
+  return [self toBrowser: to refusal: no];
 }
 
 - (id) join: (ALNContext *)ctx

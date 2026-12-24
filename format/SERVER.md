@@ -17,10 +17,10 @@ of it. [FORMAT.md](FORMAT.md) defines the items, statements and hashes named her
 | Status | Codes |
 | --- | --- |
 | 400 | `malformed` |
-| 401 | `auth`: no session, or it ended, or the device was removed |
-| 403 | `code`: the invitation is wrong, used or expired |
+| 401 | `auth`: no session, or it ended, or the device was removed. `sign-in`: it's time to sign in to the work account again |
+| 403 | `code`: the invitation or sign-in code is wrong, used or expired |
 | 404 | `not-found` |
-| 409 | `forged` `not-allowed` `chain` `log-hash` `key-number` |
+| 409 | `forged` `not-allowed` `chain` `log-hash` `key-number` `linked`: the work account goes with another person, or this person with another account |
 | 413 | `too-large` |
 | 429 | `busy` |
 | 507 | `full`: this person has stored as much as the administrator allows |
@@ -33,7 +33,7 @@ doesn't exist.
 
 `GET /server` gives `1` protocol version, 1; `2` the server's ID, 16 random bytes;
 `3` its name; `4` how often it was restored; `5` 1 if the request came with the address of
-whoever asked, or 0.
+whoever asked, or 0; `6` 1 if work accounts can sign in, or 0.
 
 **An invitation** is `https://address#CODE`, or `https://address#CODE.FINGERPRINT` for
 a server with its own certificate. The code is 20 letters of Crockford's base 32,
@@ -44,6 +44,28 @@ keeps only `H("vault/invitation/v1" || code)`.
 `[[statement, signature], …]`, `3` a device's ID, `4` its signature with label
 `vault/join/v1` over
 `server ID || user ID || device ID || H("vault/invitation/v1" || code)`.
+
+**A work account.** The administrator names one OpenID Connect provider, such as the
+company's tenant at Microsoft Entra. The server needs a certificate that browsers trust.
+
+1. The app listens on a port of `127.0.0.1` and makes a secret, 32 random bytes in
+   hexadecimal, and a state, 16 random bytes. It opens
+   `https://address/v1/sign-in?challenge=C&state=S&port=P` in the person's browser. `C` is the
+   SHA-256 of the 64 letters of the secret. This is PKCE between app and server.
+2. The server sends the browser to the provider, with a cookie, and keeps what it needs to
+   finish for 5 minutes. Between server and provider there is a second PKCE, a state and a
+   nonce.
+3. The provider sends the browser to `/v1/sign-in/return`. If the state and the cookie
+   match, the server fetches the provider's token itself and checks its signature, issuer,
+   audience, nonce, dates, and the tenant or domains the administrator allowed.
+4. It sends the browser to `http://127.0.0.1:P/?state=S&code=CODE`, or `error=` and a
+   reason. The app ignores anything with another state. The code is like an invitation's,
+   works once and lasts 2 minutes.
+5. The app joins as with an invitation, adding `5`, the secret.
+
+An account goes with one person on the server and a person with one account. After 30 days,
+or as the administrator chose, `POST /session` answers `sign-in` until one of the person's
+devices adds `4` a new code and `5` its secret to that request.
 
 **A session** lasts 15 minutes.
 
@@ -150,7 +172,7 @@ looks every 15 seconds whether the device still belongs, and hangs up if not.
 ## 6. Limits
 
 A request may hold at most 20,000 CBOR values, and a device reads at most 4,000,000 in
-one reply. Asking to join or sign in is limited by address, taking an IPv6 /64 as one.
+one reply. Asking to join, sign in or use a work account is limited by address, taking an IPv6 /64 as one.
 So the TLS proxy must set `X-Forwarded-For`.
 
 ## 7. What the server keeps
@@ -159,5 +181,6 @@ So the TLS proxy must set `X-Forwarded-For`.
 - For rate limits, a hash of the address, the kind of request and the time slot, until
   that slot ends.
 - For the administrator: who joined and whose devices changed, by ID, and any name
-  the administrator gave with the invitation.
+  the administrator gave with the invitation. For a work account, the provider's ID for
+  the person, their address or name as the provider gives it, and when they last signed in.
 - Its log holds no bodies, tokens, codes or addresses.

@@ -81,6 +81,18 @@ impl core::fmt::Display for Error {
                 "your space on the server is full. Its administrator can allow more with: \
                  vaultserver policy person-megabytes",
             ),
+            Self::Refused(code) if code == "sign-in" => f.write_str(
+                "it's time to sign in to your work account again. Until then nothing syncs. \
+                 With the command, that's: vault sign-in",
+            ),
+            Self::Refused(code) if code == "linked" => f.write_str(
+                "that work account goes with another vault on this server, or this vault with \
+                 another account. If you lost the other vault, ask the administrator for: \
+                 vaultserver unlink",
+            ),
+            Self::Refused(code) if code == "sign-in-admission-denied" => {
+                f.write_str("the server doesn't accept that account")
+            }
             Self::Refused(code) => write!(f, "the server refused: {code}"),
             Self::Restored(n) => write!(
                 f,

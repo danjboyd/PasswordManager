@@ -42,6 +42,8 @@ vault: a password manager that keeps everything in one encrypted file.
 To use the same vault on several computers, through a server of your own:
   vault join                   Connect this vault to a server. Asks for the
                                invitation its administrator gave you
+  vault sign-in [ADDRESS]      Connect with a work account, in your browser. Later,
+                               without the address: sign in again when asked
   vault reconnect ADDRESS      After vault start --from: connect again with the
                                recovery code
   vault sync                   Send and fetch changes. --server-was-restored
@@ -682,6 +684,7 @@ fn run() -> Outcome {
             Ok(())
         }
         "join" => server::join(&mut unlock(&a)?),
+        "sign-in" => server::sign_in(&mut unlock(&a)?, rest),
         "reconnect" => server::reconnect(&mut unlock(&a)?, &a, rest),
         "sync" => server::sync(&mut unlock(&a)?, a.restored),
         "pair" => server::pair(&a, rest),

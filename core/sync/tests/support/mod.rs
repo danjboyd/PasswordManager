@@ -6,6 +6,8 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
+pub mod provider;
+
 pub struct Proxy {
     pub address: String,
     pub pin: Vec<u8>,
@@ -13,10 +15,11 @@ pub struct Proxy {
     pub from: Arc<Mutex<Option<String>>>,
 }
 
-fn config() -> (Arc<ServerConfig>, Vec<u8>) {
+/// A new certificate for this computer.
+pub fn tls() -> (Arc<ServerConfig>, Vec<u8>) {
     let made = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let cert = made.cert.der().clone();
-    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &cert);
+    let der = cert.to_vec();
     let key = PrivateKeyDer::try_from(made.signing_key.serialize_der()).unwrap();
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = ServerConfig::builder_with_provider(provider)
@@ -25,7 +28,7 @@ fn config() -> (Arc<ServerConfig>, Vec<u8>) {
         .with_no_client_auth()
         .with_single_cert(vec![cert], key)
         .unwrap();
-    (Arc::new(config), digest.as_ref().to_vec())
+    (Arc::new(config), der)
 }
 
 /// Read one HTTP message whose length is given, or `None` at the end.
@@ -51,7 +54,9 @@ fn message(from: &mut impl Read) -> Option<Vec<u8>> {
 
 impl Proxy {
     pub fn to(port: u16) -> Self {
-        let (config, pin) = config();
+        let (config, cert) = tls();
+        let pin = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &cert);
+        let pin = pin.as_ref().to_vec();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!(
             "https://localhost:{}",

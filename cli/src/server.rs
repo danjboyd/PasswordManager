@@ -7,10 +7,13 @@ use vault_model::DeviceId;
 use vault_store::pairing::Pairing;
 use vault_store::session::sync::{Synced, Wire};
 use vault_store::{Error, Session};
+use vault_sync::signin::SignIn;
 use vault_sync::{Https, Invitation};
 
 /// How long a code can wait to be typed.
 const WAIT: Duration = Duration::from_secs(600);
+/// How long the server remembers a sign-in in a browser.
+const BROWSER: Duration = Duration::from_secs(300);
 
 /// A connection to this vault's server, if it has one.
 pub fn line(s: &Session) -> Result<Option<Https>, Failure> {
@@ -50,6 +53,65 @@ pub fn join(s: &mut Session) -> Outcome {
             e => Failure::from(e),
         })?;
     println!("Connected to {}.", i.address);
+    sync(s, false)
+}
+
+/// Open a page in the person's browser. If that fails, they can do it.
+fn browse(url: &str) {
+    let mut c = if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else if cfg!(windows) {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    let quiet = std::process::Stdio::null;
+    let _ = c
+        .arg(url)
+        .stdin(quiet())
+        .stdout(quiet())
+        .stderr(quiet())
+        .spawn();
+}
+
+/// Use a work account: to connect this vault, or to go on using it.
+pub fn sign_in(s: &mut Session, words: &[String]) -> Outcome {
+    let had = s.link()?;
+    let at = match (&had, words.first()) {
+        (Some(l), None) => l.address.clone(),
+        (None, Some(at)) => vault_sync::address(at)?,
+        (Some(l), Some(_)) => {
+            return Err(format!(
+                "this vault already uses {}. Leave out the address",
+                l.address
+            )
+            .into());
+        }
+        (None, None) => return Err("which server? Give its address".into()),
+    };
+    let pin = had.as_ref().map_or(&[][..], |l| &l.pin);
+    let mut w = Https::new(&at, pin)?;
+    let flow = SignIn::start(&at)?;
+    println!("{}", flow.url());
+    eprintln!("Sign in on the page that opens, or open that address yourself on this computer.");
+    eprintln!("Waiting, for 5 minutes at most.");
+    browse(flow.url());
+    let start = Instant::now();
+    let got = flow
+        .wait(&mut || start.elapsed() < BROWSER)
+        .map_err(|e| match e {
+            Error::Refused(c) if c == "sign-in-stopped" => "nobody signed in in time".into(),
+            e => Failure::from(e),
+        })?;
+    if had.is_some() {
+        s.signed_in_again(&mut w, &got.code, &got.secret)?;
+        println!("Signed in.");
+    } else {
+        s.join_signed_in(&mut w, &at, pin, &got.code, &got.secret)?;
+        println!("Connected to {at}.");
+    }
     sync(s, false)
 }
 

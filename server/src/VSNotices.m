@@ -1,4 +1,5 @@
 #import "VSNotices.h"
+#import "VSStore.h"
 
 NSString *const VSNoticeChannel = @"vault_notices";
 
@@ -214,6 +215,7 @@ NSString *const VSNoticeChannel = @"vault_notices";
   NSString *device = [[r.authSubject componentsSeparatedByString: @" "] lastObject];
   NSArray *a = [_database executeQuery: @"SELECT 1 FROM devices d JOIN users u ON u.id = d.user_id"
     @" WHERE d.id = decode($1, 'hex') AND NOT d.removed AND NOT u.disabled"
+    @" AND " VSSignedIn
     parameters: @[ device ?: @"" ] error: NULL];
 
   return a == nil || [a count] > 0;

@@ -13,6 +13,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use support::Proxy;
+use support::provider::{CLIENT, Provider, Says};
 use vault_crypto::passphrase::Cost;
 use vault_model::entry::Editor;
 use vault_model::{EntryId, Kind, Value, field};
@@ -21,6 +22,7 @@ use vault_store::seal::secret_text;
 use vault_store::session::sync::Wire;
 use vault_store::{Error, Session};
 use vault_sync::Https;
+use vault_sync::signin::{SignIn, SignedIn};
 
 const COST: Cost = Cost::MINIMUM;
 const PASS: &[u8] = b"an invented passphrase";
@@ -45,6 +47,10 @@ impl Drop for Server {
 
 impl Server {
     fn start() -> Option<Self> {
+        Self::trusting(None)
+    }
+    /// With only this certificate trusted by the server itself.
+    fn trusting(cert: Option<&Path>) -> Option<Self> {
         let Some(script) = std::env::var_os("VAULT_SERVER_TEST") else {
             eprintln!("SKIPPED: VAULT_SERVER_TEST isn't set");
             return None;
@@ -59,7 +65,11 @@ impl Server {
             taken.push(port.unwrap());
             port.unwrap()
         };
-        let mut process = Command::new(script)
+        let mut process = Command::new(script);
+        if let Some(c) = cert {
+            process.env("VAULTSERVER_TEST_CA", c);
+        }
+        let mut process = process
             .arg(port.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1168,5 +1178,216 @@ fn a_database_that_loses_power_forgets_nothing_it_confirmed() {
         a.sync(&mut w).unwrap();
         assert_eq!(a.unsent().unwrap(), 0);
         whole(&server);
+    }
+}
+
+/// Follow a sign-in the way a browser does, and return what it shows last.
+fn browser(url: &str, jar: &Path, follow: bool) -> String {
+    let o = Command::new("curl")
+        .args(["-sk", "-m", "20", "--noproxy", "*", "-b"])
+        .arg(jar)
+        .arg("-c")
+        .arg(jar)
+        .args(if follow {
+            &["-L"][..]
+        } else {
+            &["-w", "%{redirect_url}"]
+        })
+        .arg(url)
+        .output()
+        .unwrap();
+    String::from_utf8(o.stdout).unwrap()
+}
+
+/// Sign in, with a browser of its own.
+fn sign_in(s: &Server) -> vault_store::Result<SignedIn> {
+    let dir = tempfile::tempdir().unwrap();
+    let flow = SignIn::start(&s.proxy.address).unwrap();
+    let (url, jar) = (flow.url().to_owned(), dir.path().join("jar"));
+    let b = std::thread::spawn(move || browser(&url, &jar, true));
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let got = flow.wait(&mut || std::time::Instant::now() < end && !b.is_finished());
+    let _ = b.join().unwrap();
+    got
+}
+
+fn refused<T>(r: vault_store::Result<T>, with: &str) {
+    match r {
+        Err(Error::Refused(c)) => assert_eq!(c, with),
+        Err(e) => panic!("{e:?}, not {with}"),
+        Ok(_) => panic!("allowed, not {with}"),
+    }
+}
+
+#[test]
+fn people_join_with_a_work_account_and_sign_in_again_each_month() {
+    let provider = Provider::start();
+    let dir = tempfile::tempdir().unwrap();
+    let cert = dir.path().join("ca.pem");
+    std::fs::write(&cert, &provider.pem).unwrap();
+    let Some(s) = Server::trusting(Some(&cert)) else {
+        return;
+    };
+    let (at, pin) = (s.proxy.address.clone(), s.proxy.pin.clone());
+    let mut w = s.line();
+    let new = |name: &str| Session::create(&dir.path().join(name), PASS, name, COST).unwrap();
+    let join = |v: &mut Session, w: &mut Https, got: &SignedIn| {
+        v.join_signed_in(w, &at, &pin, &got.code, &got.secret)
+    };
+    // Every sign-in counts against the address that asks.
+    let mut n = 0;
+    let mut elsewhere = || {
+        n += 1;
+        *s.proxy.from.lock().unwrap() = Some(format!("192.0.2.{n}"));
+    };
+
+    // Nothing until the administrator sets it up, and never for strangers.
+    let page = browser(
+        SignIn::start(&at).unwrap().url(),
+        &dir.path().join("j"),
+        true,
+    );
+    assert!(page.contains("doesn't use work accounts"), "{page}");
+    let (ok, said) = s.admin(&["sign-in", "https://accounts.google.com", "x"]);
+    assert!(
+        !ok && said.contains("anyone with a Google account"),
+        "{said}"
+    );
+    let (ok, said) = s.admin(&["sign-in", "entra", "common", "x"]);
+    assert!(!ok && said.contains("tenant is an ID"), "{said}");
+    let said = s.must(&["sign-in", &provider.issuer, CLIENT, "company.example"]);
+    assert!(said.contains(&format!("{at}/v1/sign-in/return")), "{said}");
+    assert!(s.must(&["sign-in"]).contains("Only from: company.example"));
+
+    // In, once, and only with the secret that stayed in the app.
+    let mut a = new("a");
+    let got = sign_in(&s).unwrap();
+    let thief = SignedIn {
+        code: got.code.clone(),
+        secret: "0".repeat(64).into(),
+    };
+    refused(join(&mut a, &mut w, &thief), "code");
+    refused(a.join(&mut w, &at, &pin, &got.code), "code");
+    join(&mut a, &mut w, &got).unwrap();
+    add(&mut a, "Invented Bank");
+    a.sync(&mut w).unwrap();
+    let mut b = new("b");
+    refused(join(&mut b, &mut w, &got), "code");
+    let list = s.must(&["users"]);
+    assert!(
+        list.contains("ada@company.example") && list.contains("work account, last used"),
+        "{list}"
+    );
+
+    // One account, one vault, until the administrator says otherwise.
+    elsewhere();
+    let again = sign_in(&s).unwrap();
+    refused(join(&mut b, &mut w, &again), "linked");
+    // The refusal changed nothing: the code still works for its own person.
+    a.signed_in_again(&mut w, &again.code, &again.secret)
+        .unwrap();
+
+    // A month later, nothing syncs until they sign in. Their other computers
+    // are the same person, so once is enough.
+    let mut a2 = s.pair(&mut a, &dir.path().join("a2"));
+    a2.sync(&mut w).unwrap();
+    let month = "UPDATE users SET signed_in = now() - interval '31 days'; DELETE FROM sessions";
+    s.sql(month);
+    refused(a.sync(&mut w), "sign-in");
+    refused(a2.sync(&mut w), "sign-in");
+    assert!(s.must(&["users"]).contains("must sign in again"));
+    provider.now(|p| p.person = "person-2".into());
+    elsewhere();
+    let other = sign_in(&s).unwrap();
+    refused(
+        a.signed_in_again(&mut w, &other.code, &other.secret),
+        "linked",
+    );
+    provider.now(|p| p.person = "person-1".into());
+    let got = sign_in(&s).unwrap();
+    a.signed_in_again(&mut w, &got.code, &got.secret).unwrap();
+    a.sync(&mut w).unwrap();
+    a2.sync(&mut w).unwrap();
+    // The administrator can choose another stretch of time. A session that's
+    // still open ends with it.
+    s.sql("UPDATE users SET signed_in = now() - interval '3 days'");
+    a.sync(&mut w).unwrap();
+    s.must(&["policy", "sign-in-days", "2"]);
+    refused(a.sync(&mut w), "sign-in");
+    s.must(&["policy", "sign-in-days", "30"]);
+
+    // What the provider mustn't be able to pass off, or strangers get past.
+    elsewhere();
+    let good = provider.says.lock().unwrap().clone();
+    let bad = |change: &dyn Fn(&mut Says), why: &str| {
+        provider.now(|p| change(p));
+        refused(sign_in(&s).map(drop), why);
+        provider.now(|p| *p = good.clone());
+    };
+    bad(&|p| p.forged = true, "sign-in-verification-failed");
+    bad(&|p| p.lasts = -600, "sign-in-verification-failed");
+    bad(
+        &|p| p.audience = "another-app".into(),
+        "sign-in-verification-failed",
+    );
+    bad(
+        &|p| p.nonce = Some("old".into()),
+        "sign-in-verification-failed",
+    );
+    bad(&|p| p.refuses = true, "sign-in-provider-error");
+    bad(
+        &|p| p.email = "eve@elsewhere.example".into(),
+        "sign-in-admission-denied",
+    );
+    bad(&|p| p.verified = false, "sign-in-admission-denied");
+
+    // Finished in another browser than it was begun in, it goes nowhere, and
+    // the right one can still finish.
+    let flow = SignIn::start(&at).unwrap();
+    let (jar, none) = (dir.path().join("jar"), dir.path().join("none"));
+    let to = browser(flow.url(), &jar, false);
+    let back = browser(&to, &jar, false);
+    assert!(
+        back.starts_with(&format!("{at}/v1/sign-in/return?")),
+        "{back}"
+    );
+    let page = browser(&back, &none, true);
+    assert!(page.contains("started somewhere else"), "{page}");
+    let to = browser(&back, &jar, false);
+    assert!(
+        to.starts_with("http://127.0.0.1:") && to.contains("code="),
+        "{to}"
+    );
+    let page = browser(&back, &jar, true);
+    assert!(page.contains("has ended"), "{page}");
+
+    // Someone who lost everything starts over, and the old vault stays shut.
+    let id = s.sql("SELECT encode(id, 'hex') FROM users WHERE work IS NOT NULL");
+    s.must(&["unlink", id.trim()]);
+    refused(a.sync(&mut w), "auth");
+    s.must(&["enable", id.trim()]);
+    refused(a.sync(&mut w), "sign-in");
+    elsewhere();
+    join(&mut b, &mut w, &sign_in(&s).unwrap()).unwrap();
+    b.sync(&mut w).unwrap();
+
+    // It can't be tried without end, and the log tells no tales.
+    elsewhere();
+    for _ in 0..20 {
+        let u = format!("{at}/v1/sign-in?challenge=00&state=00&port=1");
+        assert!(browser(&u, &none, true).contains("Start again"));
+    }
+    let page = browser(SignIn::start(&at).unwrap().url(), &none, true);
+    assert!(page.contains("Too many tries"), "{page}");
+    let log = s.log();
+    for word in [
+        "ada@",
+        "person-1",
+        "code=",
+        "secret-words",
+        "192.0.2",
+        "eyJ",
+    ] {
+        assert!(!log.contains(word), "the log has {word}: {log}");
     }
 }

@@ -1,6 +1,7 @@
 #import "VSAdmin.h"
 #import "VSCheck.h"
 #import "VSNotices.h"
+#import "VSSignIn.h"
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -25,6 +26,14 @@ const char *const VSAdminHelp =
   "  vaultserver devices [ID]   List devices, or one person's\n"
   "  vaultserver disable ID     Stop someone syncing. They keep what they have\n"
   "  vaultserver enable ID      Let them sync again\n"
+  "  vaultserver sign-in entra TENANT CLIENT\n"
+  "  vaultserver sign-in https://PROVIDER CLIENT [DOMAIN...]\n"
+  "                             Let people join with their work account. If the\n"
+  "                             provider gives a secret, put it in the server's\n"
+  "                             environment as VAULTSERVER_SIGN_IN_SECRET\n"
+  "  vaultserver sign-in off    Stop that\n"
+  "  vaultserver unlink ID      Forget someone's work account and stop them syncing,\n"
+  "                             so that they can start over with a new vault\n"
   "  vaultserver policy [NAME NUMBER]\n"
   "                             Show or change the rules\n"
   "  vaultserver backup [FOLDER]\n"
@@ -134,7 +143,8 @@ static int
 users(ALNPg *db)
 {
   NSError *e = nil;
-  NSArray *a = [db executeQuery: @"SELECT u.id, u.label, u.disabled, " WHEN(@"u.joined") @" AS joined,"
+  NSArray *a = [db executeQuery: @"SELECT u.id, u.label, u.disabled, u.work, " VSSignedIn @" AS fresh, "
+    WHEN(@"u.signed_in") @" AS signed_in, " WHEN(@"u.joined") @" AS joined,"
     @" (SELECT count(*) FROM devices d WHERE d.user_id = u.id AND NOT removed) AS devices,"
     @" (SELECT " WHEN(@"max(last_seen)") @" FROM devices d WHERE d.user_id = u.id) AS seen,"
     @" (SELECT count(*) FROM items i JOIN memberships m ON m.vault = i.vault"
@@ -149,10 +159,16 @@ users(ALNPg *db)
   if ([a count] == 0)
     say(@"Nobody has joined yet. Make an invitation with: vaultserver invite");
   for (NSDictionary *u in a)
-    say(@"%@%@\n  joined %@, last seen %@, %@ devices, %@ changes, %@", title(u),
+    {
+      say(@"%@%@\n  joined %@, last seen %@, %@ devices, %@ changes, %@", title(u),
         [u[@"disabled"] boolValue] ? @"  (disabled)" : @"", u[@"joined"],
         u[@"seen"] == [NSNull null] ? @"never" : u[@"seen"], u[@"devices"], u[@"changes"],
         size([u[@"bytes"] longLongValue]));
+      if (u[@"signed_in"] != [NSNull null])
+        say(@"  %@%@", u[@"work"] == [NSNull null] ? @"work account unlinked"
+              : [@"work account, last used " stringByAppendingString: u[@"signed_in"]],
+            [u[@"fresh"] boolValue] ? @"" : @"  (must sign in again)");
+    }
   return 0;
 }
 
@@ -187,7 +203,7 @@ devices(ALNPg *db)
 }
 
 static int
-setDisabled(ALNPg *db, BOOL disabled)
+setDisabled(ALNPg *db, BOOL disabled, BOOL unlink)
 {
   NSString *which = [words() firstObject];
   NSDictionary *u = which == nil ? nil : person(db, which);
@@ -198,18 +214,21 @@ setDisabled(ALNPg *db, BOOL disabled)
   if (u == nil)
     return 1;
   BOOL done = [db withTransaction: ^BOOL(ALNPgConnection *c, NSError **error) {
-    return [c executeCommand: @"UPDATE users SET disabled = $2 WHERE id = $1"
-                  parameters: @[ u[@"id"], @(disabled) ] error: error] == 1
+    return [c executeCommand: @"UPDATE users SET disabled = $2,"
+                            @" work = CASE WHEN $3 THEN NULL ELSE work END WHERE id = $1"
+                  parameters: @[ u[@"id"], @(disabled), @(unlink) ] error: error] == 1
       && [c executeCommand: @"DELETE FROM sessions WHERE device IN"
                             @" (SELECT id FROM devices WHERE user_id = $1)"
                 parameters: @[ u[@"id"] ] error: error] >= 0
       && [c executeCommand: @"INSERT INTO events (what, user_id) VALUES ($2, $1)"
-                parameters: @[ u[@"id"], disabled ? @"disabled" : @"enabled" ] error: error] == 1;
+                parameters: @[ u[@"id"], unlink ? @"unlinked" : disabled ? @"disabled" : @"enabled" ] error: error] == 1;
   } error: &e];
 
   if (!done)
     return failed(@"nothing was changed", e);
-  if (disabled)
+  if (unlink)
+    say(@"%@ can't sync any more, and their work account can be used for a new vault.", title(u));
+  else if (disabled)
     say(@"%@ can't sync any more. That doesn't erase the copies on their devices.", title(u));
   else
     say(@"%@ can sync again.", title(u));
@@ -224,6 +243,7 @@ static const Rule rules[] = {
   { "invitation-days", 7, 1, 90, "how long an invitation can wait to be used" },
   { "backup-days", 30, 1, 3650, "how long nightly backups are kept" },
   { "replaced-days", 90, 90, 36500, "how long the contents of replaced changes are kept" },
+  { "sign-in-days", 30, 1, 3650, "how long a work account can go without signing in again" },
   { "person-megabytes", 1024, 10, 10000000, "how much one person can store, in MB" },
 };
 
@@ -268,6 +288,57 @@ policy(ALNPg *db)
         return 0;
       }
   return fail([NSString stringWithFormat: @"there is no rule called %@. See vaultserver policy", a[0]]);
+}
+
+static int
+signIn(ALNPg *db)
+{
+  NSArray *a = words();
+  NSString *what = [a firstObject], *settings = nil, *problem = nil;
+  NSError *e = nil;
+  NSDictionary *own = [[db executeQuery: @"SELECT address, sign_in FROM server" parameters: @[]
+                                  error: &e] firstObject];
+
+  if (own == nil)
+    return failed(@"run vaultserver setup first", e);
+  if (what == nil)
+    {
+      NSData *d = [own[@"sign_in"] dataUsingEncoding: NSUTF8StringEncoding];
+      NSDictionary *m = [d length] == 0 ? nil : [NSJSONSerialization JSONObjectWithData: d options: 0 error: NULL];
+
+      if (m == nil)
+        say(@"People join by invitation only.");
+      else
+        say(@"People can join with an account at %@.%@", m[@"issuer"],
+            m[@"admission"] == nil ? @"" : [@" Only from: " stringByAppendingString:
+              [m[@"admission"][@"allowedDomains"] componentsJoinedByString: @", "]]);
+      return 0;
+    }
+  if ([what isEqual: @"off"])
+    settings = @"";
+  else if ([a count] < 2 || ([what isEqual: @"entra"] && [a count] != 3))
+    return fail(@"give the provider and the client ID. See vaultserver help");
+  else if ([what isEqual: @"entra"])
+    settings = [VSSignIn settingsForTenant: a[1] client: a[2] problem: &problem];
+  else
+    settings = [VSSignIn settingsForIssuer: what client: a[1]
+      domains: [a subarrayWithRange: NSMakeRange(2, [a count] - 2)] problem: &problem];
+  if (settings == nil)
+    return fail(problem);
+  if ([db executeCommand: @"UPDATE server SET sign_in = $1" parameters: @[ settings ] error: &e] != 1)
+    return failed(@"nothing was changed", e);
+  if ([settings length] == 0)
+    {
+      say(@"People join by invitation only. Those with work accounts can't sign in again,"
+          @" so they stop syncing when their time is up.");
+      return 0;
+    }
+  say(@"Give the provider this address to send people back to:\n  %@",
+      [VSSignIn returnAddress: own[@"address"]]);
+  if (![what isEqual: @"entra"] && [a count] == 2)
+    say(@"Everyone with an account at %@ can join. Name domains after the client ID to limit that.", what);
+  say(@"Then run vaultserver doctor.");
+  return 0;
 }
 
 static int
@@ -516,6 +587,9 @@ restore(ALNPg *db)
   NSDictionary *now = [[has firstObject][@"yes"] boolValue]
     ? [[db executeQuery: @"SELECT id, name, address, pin, restores FROM server" parameters: @[]
                   error: NULL] firstObject] : nil;
+  /* Not there before an upgrade. */
+  NSString *signInNow = now == nil ? nil : [[db executeQuery: @"SELECT sign_in FROM server"
+    parameters: @[] error: NULL] firstObject][@"sign_in"];
 
   if (now != nil && !flag(@"--yes"))
     {
@@ -604,6 +678,9 @@ restore(ALNPg *db)
         return fail(@"the backup couldn't be put back, so nothing was changed");
       if ((status = migrate(db)) != 0)
         return status;
+      /* Who may come in is as it was a moment ago, not as it was then. */
+      if (signInNow != nil)
+        [db executeCommand: @"UPDATE server SET sign_in = $1" parameters: @[ signInNow ] error: NULL];
       say(@"Put back %@.\nEach device now asks its owner to confirm, and sends again what the"
           @" backup lacks.\nInvitations made before don't work any more.", [file lastPathComponent]);
       return 0;
@@ -860,8 +937,8 @@ doctor(ALNPg *db)
       return 1;
     }
   fine(@"The database is up to date.");
-  NSDictionary *server = [[db executeQuery: @"SELECT id, address, pin FROM server" parameters: @[]
-                                     error: NULL] firstObject];
+  NSDictionary *server = [[db executeQuery: @"SELECT id, address, pin, sign_in FROM server"
+                                parameters: @[] error: NULL] firstObject];
 
   if (server == nil)
     {
@@ -869,6 +946,19 @@ doctor(ALNPg *db)
       return 1;
     }
   checkAddress(server);
+  if ([server[@"sign_in"] length] > 0)
+    {
+      NSString *problem = [[[VSSignIn alloc] initWithStore: [[VSStore alloc] initWithDatabase: db]] problem];
+
+      if (problem != nil)
+        fault([NSString stringWithFormat: @"Nobody can sign in with a work account: %@.", problem],
+              @"Check vaultserver sign-in, and that this computer can reach the provider.");
+      else
+        fine(@"The provider of work accounts answers.");
+      if ([server[@"pin"] length] > 0)
+        fault(@"Browsers don't trust the server's own certificate, so work accounts can't be used.",
+              @"Get a certificate from a public authority, and run vaultserver setup without --certificate.");
+    }
 
   /* What the log says of itself. Devices check everything else. */
   NSArray *broken = [db executeQuery: @"SELECT v.id FROM vaults v LEFT JOIN"
@@ -919,12 +1009,14 @@ VSAdminRun(NSString *command, ALNPg *db)
   static const struct { const char *name; int (*run)(ALNPg *); } all[] = {
     { "setup", setUp }, { "invite", invite }, { "users", users }, { "devices", devices },
     { "policy", policy }, { "backup", backup }, { "nightly", nightly }, { "restore", restore },
-    { "upgrade", upgrade }, { "doctor", doctor },
+    { "upgrade", upgrade }, { "doctor", doctor }, { "sign-in", signIn },
   };
 
   umask(077);
   if ([command isEqual: @"disable"] || [command isEqual: @"enable"])
-    return setDisabled(db, [command isEqual: @"disable"]);
+    return setDisabled(db, [command isEqual: @"disable"], NO);
+  if ([command isEqual: @"unlink"])
+    return setDisabled(db, YES, YES);
   for (size_t i = 0; i < sizeof all / sizeof *all; i++)
     if ([command isEqual: @(all[i].name)])
       return all[i].run(db);

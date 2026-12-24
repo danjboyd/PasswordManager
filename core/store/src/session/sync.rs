@@ -530,15 +530,42 @@ impl Session {
         pin: &[u8],
         invitation: &str,
     ) -> Result<()> {
+        self.join_with(wire, address, pin, invitation, None)
+    }
+
+    /// As [`Session::join`], with the code and secret from signing in to a work
+    /// account instead of an invitation.
+    ///
+    /// # Errors
+    /// As [`Session::join`]. [`Error::Refused`] with `linked` if that account
+    /// already goes with another vault on that server.
+    pub fn join_signed_in(
+        &mut self,
+        wire: &mut dyn Wire,
+        address: &str,
+        pin: &[u8],
+        code: &str,
+        secret: &str,
+    ) -> Result<()> {
+        self.join_with(wire, address, pin, code, Some(secret))
+    }
+
+    fn join_with(
+        &mut self,
+        wire: &mut dyn Wire,
+        address: &str,
+        pin: &[u8],
+        code: &str,
+        secret: Option<&str>,
+    ) -> Result<()> {
         if self.link()?.is_some() {
             return Err(Error::Exists);
         }
-        let code = vault_crypto::passphrase::read_short_code(invitation)
-            .map_err(|_| Error::Refused("code".into()))?;
+        let code = short_code(code)?;
         let link = meet(wire, address, pin)?;
         let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
         let message = join_message(&link.id, self.user, *own, code.as_slice());
-        let body = Value::Map(BTreeMap::from([
+        let mut body = BTreeMap::from([
             (1, Value::bytes(code.as_slice())),
             (2, signed_list(&self.own_statements()?)),
             (3, Value::bytes(&own.0)),
@@ -546,9 +573,27 @@ impl Session {
                 4,
                 Value::bytes(&keys.sign.sign(JOIN_LABEL, &message)?.encode()),
             ),
-        ]));
-        call(wire, "POST", "/v1/join", None, Some(body))?;
+        ]);
+        if let Some(s) = secret {
+            body.insert(5, Value::bytes(s.as_bytes()));
+        }
+        call(wire, "POST", "/v1/join", None, Some(Value::Map(body)))?;
         self.set_link(Some(&link))
+    }
+
+    /// Tell the server that this person has just signed in to their work
+    /// account again, which it asks for now and then.
+    ///
+    /// # Errors
+    /// [`Error::Refused`] with `linked` if it was another account.
+    pub fn signed_in_again(&mut self, wire: &mut dyn Wire, code: &str, secret: &str) -> Result<()> {
+        let code = short_code(code)?;
+        let link = self.link()?.ok_or(Error::NoServer)?;
+        let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
+        let proof = Some((code.as_slice(), secret));
+        let token = token_with(wire, &link.id, *own, keys, proof)?;
+        self.token = Some(Token::new(token));
+        Ok(())
     }
 
     /// Connect again after opening this vault with the recovery code, which
@@ -1260,6 +1305,10 @@ impl core::fmt::Debug for Token {
     }
 }
 
+fn short_code(typed: &str) -> Result<vault_crypto::LockedBuf> {
+    vault_crypto::passphrase::read_short_code(typed).map_err(|_| Error::Refused("code".into()))
+}
+
 /// Prove to a server which device this is.
 pub(crate) fn token(
     wire: &mut dyn Wire,
@@ -1267,18 +1316,33 @@ pub(crate) fn token(
     own: DeviceId,
     keys: &DeviceKeys,
 ) -> Result<[u8; 32]> {
+    token_with(wire, server, own, keys, None)
+}
+
+/// As [`token`], perhaps with the code and secret of a work account's sign-in.
+fn token_with(
+    wire: &mut dyn Wire,
+    server: &[u8; 16],
+    own: DeviceId,
+    keys: &DeviceKeys,
+    work: Option<(&[u8], &str)>,
+) -> Result<[u8; 32]> {
     let id = Value::bytes(&own.0);
     let body = Value::Map(BTreeMap::from([(1, id.clone())]));
     let mut m = call(wire, "POST", "/v1/session/challenge", None, Some(body))?;
     let challenge: [u8; 32] = m.array(1).map_err(|_| bad())?;
     let message = session_message(server, &challenge, own);
     let signature = keys.sign.sign(SESSION_LABEL, &message)?.encode();
-    let body = Value::Map(BTreeMap::from([
+    let mut body = BTreeMap::from([
         (1, id),
         (2, Value::bytes(&challenge)),
         (3, Value::bytes(&signature)),
-    ]));
-    let mut m = call(wire, "POST", "/v1/session", None, Some(body))?;
+    ]);
+    if let Some((code, secret)) = work {
+        body.insert(4, Value::bytes(code));
+        body.insert(5, Value::bytes(secret.as_bytes()));
+    }
+    let mut m = call(wire, "POST", "/v1/session", None, Some(Value::Map(body)))?;
     m.array(1).map_err(|_| bad())
 }
 

@@ -219,6 +219,28 @@ each author's own. Nothing is built, and nothing needs it before M3.
 - **A first download holds the vault** until it's all in, so the app can stall while a
   large one arrives. Later changes are small and don't.
 
+## Work accounts (Dec 24, 2026)
+
+In the server and the command. The apps have no screens for it yet.
+
+- **Arlen's provider client, without its accounts.** The spec names Arlen's auth module.
+  The server uses that module's OpenID Connect class, which does the talking and all the
+  checks, but not the rest of the module: its own users, passwords, pages and browser
+  sessions would be a second way in to look after.
+- **The settings are in the database,** set with `vaultserver sign-in`, so a new version
+  doesn't overwrite them. The provider's secret is only ever in the environment.
+- **Nobody lets the whole world in by mistake.** Google needs a domain, and Microsoft a
+  tenant's ID.
+- **Signing in again counts for the person,** not one computer. When a company closes an
+  account, all of its owner's computers stop syncing within 30 days. `vaultserver
+  disable` does it at once.
+- **One account, one person.** Someone who lost their vault for good needs the
+  administrator's `unlink`, which also shuts the old vault out. Otherwise whoever took
+  over an account could quietly take a colleague's place.
+- **A public certificate is needed,** since the person's browser goes to the server too.
+  `doctor` says so.
+- **Not tried:** Entra or any other real provider. The tests use a stand-in.
+
 ## Sharing (Dec 24, 2026)
 
 In the core, the server and the command. The apps have no screens for it yet: the spec

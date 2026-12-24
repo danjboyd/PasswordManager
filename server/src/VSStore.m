@@ -1,6 +1,7 @@
 #import "VSStore.h"
 #import "VSCheck.h"
 #import "VSNotices.h"
+#include <openssl/sha.h>
 
 static const NSUInteger mostBytes = 8 * 1024 * 1024;
 
@@ -185,7 +186,7 @@ announce(ALNPgConnection *c, NSString *what)
 - (NSDictionary *) server: (VSRefusal **)no
 {
   return [self transaction: ^id(ALNPgConnection *c) {
-    NSDictionary *row = [rows(c, @"SELECT id, name, restores FROM server", @[]) firstObject];
+    NSDictionary *row = [rows(c, @"SELECT id, name, restores, sign_in FROM server", @[]) firstObject];
 
     if (row == nil)
       refuse(@"not-set-up", 503);
@@ -221,13 +222,14 @@ invitationHash(NSData *code)
   return VSHash(d);
 }
 
-- (NSString *) invite: (NSString *)label days: (NSInteger)days error: (NSError **)error
+/// A code, and how it's written.
+static NSData *
+makeCode(NSMutableString *text)
 {
   /* 100 bits, as 20 letters: the last 4 bits of 13 bytes are zero. */
   static const char *letters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
   NSMutableData *code = [VSRandom(13) mutableCopy];
   uint8_t *b = [code mutableBytes];
-  NSMutableString *text = [NSMutableString string];
 
   b[12] &= 0xf0;
   for (int i = 0; i < 20; i++)
@@ -239,6 +241,13 @@ invitationHash(NSData *code)
         [text appendString: @"-"];
       [text appendFormat: @"%c", letters[pair >> (11 - bit % 8) & 31]];
     }
+  return code;
+}
+
+- (NSString *) invite: (NSString *)label days: (NSInteger)days error: (NSError **)error
+{
+  NSMutableString *text = [NSMutableString string];
+  NSData *code = makeCode(text);
   NSInteger n = [_database executeCommand:
     @"INSERT INTO invitations (hash, expires, label)"
     @" VALUES ($1, now() + $2 * interval '1 day', $3)"
@@ -251,6 +260,81 @@ invitationHash(NSData *code)
     return nil;
   return [NSString stringWithFormat: @"%@#%@%@%@", own[@"address"], text,
           [own[@"pin"] length] > 0 ? @"." : @"", VSHex(own[@"pin"])];
+}
+
+/* ---- Work accounts ---- */
+
+- (NSDictionary *) signInSettings
+{
+  return [[_database executeQuery: @"SELECT address, sign_in FROM server" parameters: @[]
+                            error: NULL] firstObject];
+}
+
+- (BOOL) keepSignIn: (NSString *)flow state: (NSString *)state browser: (NSData *)browser
+          challenge: (NSString *)challenge appState: (NSString *)appState port: (NSInteger)port
+            refusal: (VSRefusal **)no
+{
+  return [[self transaction: ^id(ALNPgConnection *c) {
+    run(c, @"DELETE FROM sign_ins WHERE expires < now()", @[]);
+    run(c, @"INSERT INTO sign_ins (state, browser, challenge, app_state, port, flow, expires)"
+           @" VALUES ($1, $2, $3, $4, $5, $6, now() + interval '5 minutes')",
+        @[ VSHash([state dataUsingEncoding: NSUTF8StringEncoding]), VSHash(browser), challenge,
+           appState, @(port), flow ]);
+    return @YES;
+  } refusal: no] boolValue];
+}
+
+- (NSDictionary *) takeSignInWithState: (NSString *)state browser: (NSData *)browser
+                               refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    return [rows(c, @"DELETE FROM sign_ins WHERE state = $1 AND browser = $2 AND expires > now()"
+                    @" RETURNING challenge, app_state, port, flow",
+                 @[ VSHash([state dataUsingEncoding: NSUTF8StringEncoding]), VSHash(browser) ])
+             firstObject];
+  } refusal: no];
+}
+
+- (NSString *) codeForWork: (NSString *)work label: (NSString *)label
+                 challenge: (NSString *)challenge refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSMutableString *text = [NSMutableString string];
+
+    run(c, @"DELETE FROM sign_in_codes WHERE expires < now()", @[]);
+    run(c, @"INSERT INTO sign_in_codes (hash, challenge, work, label, expires)"
+           @" VALUES ($1, $2, $3, $4, now() + interval '2 minutes')",
+        @[ invitationHash(makeCode(text)), challenge, work, label ]);
+    return text;
+  } refusal: no];
+}
+
+/// Use a sign-in's code, which only works with the secret its app kept. This is
+/// PKCE: the app gave the SHA-256 of that secret when it began.
+static NSDictionary *
+useCode(ALNPgConnection *c, NSData *code, NSDictionary *m)
+{
+  NSData *verifier = VSBytes(m, 5, 64);
+  NSMutableData *digest = [NSMutableData dataWithLength: 32];
+
+  if (verifier == nil)
+    return nil;
+  SHA256([verifier bytes], [verifier length], [digest mutableBytes]);
+  return [rows(c, @"DELETE FROM sign_in_codes WHERE hash = $1 AND challenge = $2 AND expires > now()"
+                  @" RETURNING work, label", @[ invitationHash(code), VSHex(digest) ]) firstObject];
+}
+
+/// This person has just signed in with that account. An account goes with one
+/// person here, and a person with one account.
+static void
+signedIn(ALNPgConnection *c, NSData *user, NSString *work)
+{
+  if (run(c, @"UPDATE users SET work = $2, signed_in = now() WHERE id = $1"
+             @" AND (work IS NULL OR work = $2)"
+             @" AND NOT EXISTS (SELECT 1 FROM users WHERE work = $2 AND id <> $1)",
+          @[ user, work ]) != 1)
+    refuse(@"linked", 409);
+  note(c, @"signed-in", user, nil);
 }
 
 /* ---- People ---- */
@@ -299,6 +383,15 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
 
     NSString *label = [rows(c, @"DELETE FROM invitations WHERE hash = $1 AND expires > now()"
                                @" RETURNING label", @[ invitationHash(code) ]) firstObject][@"label"];
+    NSString *work = nil;
+
+    if (label == nil)
+      {
+        NSDictionary *account = useCode(c, code, m);
+
+        label = account[@"label"];
+        work = account[@"work"];
+      }
 
     if (label == nil)
       refuse(@"code", 403);
@@ -321,6 +414,8 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
         || ![[all subarrayWithRange: NSMakeRange(0, [had count])] isEqual: had])
       refuse(@"chain", 409);
     storePerson(c, person, all, [had count]);
+    if (work != nil)
+      signedIn(c, person[@1], work);
     note(c, @"joined", person[@1], device);
     return @YES;
   } refusal: no] boolValue];
@@ -407,6 +502,17 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
         || VSCheck(VS_SESSION, @{ @1: serverID(c), @2: challenge, @3: device, @4: signature,
                                   @5: d[@"signing"] }, NULL) == nil)
       refuse(@"auth", 401);
+    if (m[@4] != nil)
+      {
+        NSDictionary *account = useCode(c, need(m, 4, 13), m);
+
+        if (account == nil)
+          refuse(@"code", 403);
+        signedIn(c, d[@"user_id"], account[@"work"]);
+      }
+    /* Only its own device learns this. */
+    if ([rows(c, @"SELECT 1 FROM users u WHERE u.id = $1 AND " VSSignedIn, @[ d[@"user_id"] ]) count] == 0)
+      refuse(@"sign-in", 401);
     NSData *token = VSRandom(32);
 
     run(c, @"DELETE FROM sessions WHERE expires < now()", @[]);
@@ -423,7 +529,8 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
     NSDictionary *r = token == nil ? nil : [rows(c,
         @"SELECT s.device, d.user_id FROM sessions s JOIN devices d ON d.id = s.device"
         @" JOIN users u ON u.id = d.user_id"
-        @" WHERE s.hash = $1 AND s.expires > now() AND NOT d.removed AND NOT u.disabled",
+        @" WHERE s.hash = $1 AND s.expires > now() AND NOT d.removed AND NOT u.disabled"
+        @" AND " VSSignedIn,
         @[ VSHash(token) ]) firstObject];
 
     if (r == nil)

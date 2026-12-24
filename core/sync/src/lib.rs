@@ -1,5 +1,6 @@
 //! Reaches a server over HTTPS. See `format/SERVER.md`, section 1.
 
+pub mod signin;
 mod tls;
 
 use std::io::{BufRead, BufReader, Read};
