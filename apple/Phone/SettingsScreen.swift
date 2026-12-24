@@ -86,7 +86,7 @@ struct SettingsScreen: View {
     }
 
     private func tap(_ title: String, _ under: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { RowView(title: title, under: under) }.buttonStyle(RowPress()).plainRow()
+        Button(action: action) { RowView(title: title, under: under, lines: nil) }.buttonStyle(RowPress()).plainRow()
     }
 
     @ViewBuilder private var faces: some View {

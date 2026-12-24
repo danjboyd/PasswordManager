@@ -44,7 +44,7 @@ struct Tabs: View {
             .background { Look.band.ignoresSafeArea(edges: .bottom) }
             .overlay(alignment: .top) { Look.rule.frame(height: 0.5) }
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in model.vault.userIsHere() })
+        .background(Touches { model.vault.userIsHere() })
     }
 
     @ViewBuilder private func screen(_ p: Place) -> some View {
@@ -122,6 +122,35 @@ struct MessageBar: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16).padding(.top, 8)
+        }
+    }
+}
+
+/// Hears of every touch and takes part in none: a gesture of SwiftUI's own here
+/// stopped the buttons behind a row.
+private struct Touches: UIViewRepresentable {
+    let heard: () -> Void
+
+    func makeUIView(context: Context) -> Ear { Ear() }
+    func updateUIView(_ v: Ear, context: Context) { v.heard = heard }
+
+    final class Ear: UIView, UIGestureRecognizerDelegate {
+        var heard: () -> Void = {}
+        private lazy var listener: UIGestureRecognizer = {
+            let g = UITapGestureRecognizer()
+            g.delegate = self
+            return g
+        }()
+
+        override func willMove(toWindow new: UIWindow?) {
+            super.willMove(toWindow: new)
+            window?.removeGestureRecognizer(listener)
+            new?.addGestureRecognizer(listener)
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            heard()
+            return false
         }
     }
 }

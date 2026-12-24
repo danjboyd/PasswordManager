@@ -350,6 +350,7 @@ struct RowView: View {
     let title: String, under: String
     var kind: VKKind?
     var badge: Badge?
+    var lines: Int? = 2
 
     var body: some View {
         HStack(spacing: 12) {
@@ -360,7 +361,7 @@ struct RowView: View {
                     Text(under).font(Look.text(14, .regular, .footnote)).foregroundStyle(Look.quiet)
                 }
             }
-            .lineLimit(2)
+            .lineLimit(lines)
             Spacer(minLength: 8)
             badge
         }

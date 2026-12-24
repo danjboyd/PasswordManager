@@ -142,7 +142,7 @@ telling(Told done)
 - (NSString *) phNewPassword { return [self generatePassword]; }
 - (void) phSay: (NSString *)words { [self say: words]; }
 
-- (void) phHealth: (void (^)(NSArray *))done
+- (void) phHealth: (void (^)(NSArray<VKRisk *> *))done
 {
   [self checkHealth: ^(NSArray *all, NSError *e) {
     if ([self phOK: all != nil error: e])

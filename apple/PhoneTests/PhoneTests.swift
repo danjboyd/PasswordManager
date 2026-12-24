@@ -97,12 +97,15 @@ final class PhoneTests: XCTestCase {
         picture("8-health")
         tabs.settings.tap()
         picture("9-settings")
-        XCUIDevice.shared.appearance = .dark
-        tabs.vault.tap()
+        app.terminate()
+        app.launchEnvironment["VAULT_FRESH"] = nil
+        app.launchEnvironment["VAULT_DARK"] = "1"
+        app.launch()
+        type("invented passphrase\n", into: app.secureTextFields["secret-0"])
+        XCTAssertTrue(app.buttons["row-Mail"].waitForExistence(timeout: 20))
         picture("10-dark-list")
         app.buttons["row-Mail"].tap()
         picture("11-dark-entry")
-        XCUIDevice.shared.appearance = .light
     }
 
     func testWhatPhonesDo() {
@@ -137,7 +140,8 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy"].waitForExistence(timeout: 5))
         picture("20-swipe-actions")
         app.buttons["Copy"].tap()
-        XCTAssertTrue(app.staticTexts["message"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "identifier == 'message' AND label CONTAINS '30 seconds'"))
+            .firstMatch.waitForExistence(timeout: 5), "copying from behind a row")
         row.press(forDuration: 1)
         XCTAssertTrue(app.buttons["Copy sign-in name"].waitForExistence(timeout: 5))
         picture("21-long-touch")

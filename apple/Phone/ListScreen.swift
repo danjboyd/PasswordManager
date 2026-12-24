@@ -125,7 +125,7 @@ struct ListScreen: View {
                 if vault.showsDeleted {
                     Button("Put back") { _ = vault.putBack(r.key) }
                 } else {
-                    Button("Delete", role: .destructive) { _ = vault.remove(r.key) }
+                    Button("Delete", role: .destructive) { _ = vault.remove(r.key) }.tint(Color(0xA42314, 0xB32D1D))
                     Button("Copy") { _ = vault.copy(field: VKMainSecretOfKind(r.kind), of: r.key) }.tint(Color(0x195D6C, 0x226F80))
                 }
             }

@@ -10,25 +10,30 @@ struct VaultApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                #if DEBUG
-                // The extension's screen, for the tests: iOS starts the real one.
-                if let page = ProcessInfo.processInfo.environment["VAULT_FILL"] { FillTrial(page: page) }
-                #endif
-                if ProcessInfo.processInfo.environment["VAULT_FILL"] != nil {
-                } else if model.isOpen {
-                    Tabs().transition(.identity)
-                } else {
-                    FirstScreen()
-                }
+                first
                 // What the app switcher would keep a picture of.
                 if phase != .active { Cover() }
             }
             .environmentObject(model)
             .tint(Look.focus)
+            .preferredColorScheme(ProcessInfo.processInfo.environment["VAULT_DARK"] == nil ? nil : .dark)
         }
         .onChange(of: phase) { _, now in
             if now == .active { model.vault.tick() }
         }
+    }
+
+    @ViewBuilder private var first: some View {
+        #if DEBUG
+        // The extension's screen, for the tests: iOS starts the real one.
+        if let page = ProcessInfo.processInfo.environment["VAULT_FILL"] { FillTrial(page: page) } else { main }
+        #else
+        main
+        #endif
+    }
+
+    @ViewBuilder private var main: some View {
+        if model.isOpen { Tabs().transition(.identity) } else { FirstScreen() }
     }
 }
 
