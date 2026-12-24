@@ -7,7 +7,7 @@
     clippy::panic
 )]
 
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -279,37 +279,160 @@ fn keepass_in_and_out_judged_by_keepassxc() {
 }
 
 /// Needs the real server; see `core/sync/tests/real_server.rs`.
+/// A real server, with a database of its own.
+struct Serving {
+    child: std::process::Child,
+    dir: String,
+    at: String,
+}
+
+impl Serving {
+    fn start(offset: u32) -> Option<Self> {
+        let Some(script) = std::env::var_os("VAULT_SERVER_TEST") else {
+            eprintln!("SKIPPED: VAULT_SERVER_TEST isn't set");
+            return None;
+        };
+        let port = 19000 + std::process::id() % 900 + offset;
+        let mut child = Command::new(&script)
+            .arg(port.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut dir = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut dir)
+            .unwrap();
+        Some(Self {
+            child,
+            dir: dir.trim().to_owned(),
+            at: format!("http://127.0.0.1:{port}"),
+        })
+    }
+    fn invite(&self) -> String {
+        let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../server/build/vaultserver");
+        let db = format!("host={} user=vault dbname=postgres", self.dir);
+        let o = Command::new(bin)
+            .arg("invite")
+            .env("ARLEN_DATABASE_URL", db)
+            .output()
+            .unwrap();
+        let link = String::from_utf8(o.stdout).unwrap();
+        link.replace("https://localhost", &self.at)
+    }
+    fn stop(&mut self) {
+        if self.child.stdin.take().is_some() {
+            self.child.wait().unwrap();
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+impl Drop for Serving {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 #[test]
-fn two_computers_and_a_server_at_the_command_line() {
-    use std::io::{BufRead, BufReader};
-    let Some(script) = std::env::var_os("VAULT_SERVER_TEST") else {
-        eprintln!("SKIPPED: VAULT_SERVER_TEST isn't set");
+fn sharing_and_company_recovery_at_the_command_line() {
+    let Some(server) = Serving::start(1000) else {
         return;
     };
-    let port = 19000 + std::process::id() % 900;
-    let at = format!("http://127.0.0.1:{port}");
-    let mut server = Command::new(&script)
-        .arg(port.to_string())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut dir = String::new();
-    BufReader::new(server.stdout.take().unwrap())
-        .read_line(&mut dir)
-        .unwrap();
-    let dir = dir.trim();
-    let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../server/build/vaultserver");
-    let invite = Command::new(bin)
-        .arg("invite")
-        .env(
-            "ARLEN_DATABASE_URL",
-            format!("host={dir} user=vault dbname=postgres"),
-        )
-        .output()
-        .unwrap();
-    let invite = String::from_utf8(invite.stdout).unwrap();
-    let invite = invite.replace("https://localhost", &at);
+    let [ann, bo, cy] = [Vault::new(), Vault::new(), Vault::new()];
+    for v in [&ann, &bo, &cy] {
+        v.unlocked(&["join"], &server.invite());
+    }
+    let bos = bo.unlocked(&["me"], "");
+    assert_eq!(bos.trim().len(), 24);
+    ann.unlocked(&["add", "Mine", "--password"], "invented-1\n");
+    ann.unlocked(&["new-vault", "Family"], "");
+    let no = |v: &Vault, args: &[&str], more: &str, want: &str| {
+        let (ok, why) = v.try_it(args, &format!("{PASS}\n{more}"));
+        assert!(!ok && why.contains(want), "{args:?}: {why}");
+    };
+    no(&ann, &["new-vault", "family"], "", "already");
+    no(&ann, &["share", "private", "Bo"], &bos, "yours alone");
+    no(
+        &ann,
+        &["share", "Family", "Bo", "--yes"],
+        "x\n",
+        "whole code",
+    );
+    let wrong = "AAAA-AAAA-AAAA-AAAA-AAAA\n";
+    no(&ann, &["share", "Family", "Bo", "--yes"], wrong, "nobody");
+    ann.unlocked(&["share", "Family", "Bo", "--yes"], &bos);
+    no(&ann, &["add", "Door", "--in", "Famly"], "", "no vault");
+    let door = ["add", "Door", "--in", "Family", "--password"];
+    ann.unlocked(&door, "invented-2\n");
+    ann.unlocked(&["move", "Mine", "Family"], "");
+    ann.unlocked(&["add", "Mail", "--password"], "invented-3\n");
+    ann.unlocked(&["sync"], "");
+    bo.unlocked(&["sync"], "");
+    let list = bo.unlocked(&["list"], "");
+    assert!(list.contains("Door  [Family]") && list.contains("Mine  [Family]"));
+    assert!(!list.contains("Mail"));
+    assert_eq!(bo.unlocked(&["get", "Mine", "--show"], ""), "invented-1\n");
+    no(
+        &bo,
+        &["share", "Family", "Cy", "--yes"],
+        &cy.unlocked(&["me"], ""),
+        "only an owner",
+    );
+    let who = ann.unlocked(&["vaults"], "");
+    assert!(
+        who.contains("Family  2 entries") && who.contains("you: owner"),
+        "{who}"
+    );
+    assert!(
+        who.contains(&format!("Bo ({}): member", bos.trim())),
+        "{who}"
+    );
+    ann.unlocked(&["rename-vault", "Family", "Home"], "");
+    let seen = ann.unlocked(&["unshare", "Home", "Bo"], "");
+    assert!(seen.contains("Door") && seen.contains("Mine"), "{seen}");
+    bo.unlocked(&["sync"], "");
+    assert!(bo.unlocked(&["vaults"], "").contains("no longer in it"));
+
+    // The company's pieces, and what they do when Ann is gone.
+    let begin = ["company-recovery", "start", &server.at];
+    let (ok, said) = ann.try_it(&begin, &server.invite());
+    assert!(ok, "{said}");
+    let part = |what: &str| -> Vec<String> {
+        let rows = said.lines().filter_map(|l| l.strip_prefix(what));
+        rows.map(|l| l.trim().to_owned()).collect()
+    };
+    let (code, pieces) = (&part("Code ")[0], part("Piece "));
+    assert_eq!(pieces.len(), 3);
+    let allow = ["share", "private", "Company", "--recovery", "--yes"];
+    ann.unlocked(&allow, &format!("{code}\n"));
+    assert!(ann.unlocked(&["vaults"], "").contains("company recovery"));
+    let (anns, cys) = (ann.unlocked(&["me"], ""), cy.unlocked(&["me"], ""));
+    let rescue = ["company-recovery", "use", &server.at, "--yes"];
+    let with = |a: &str, b: &str| {
+        let typed = format!("{code}\n{a}\n{b}\n{anns}{cys}");
+        ann.try_it(&rescue, &typed)
+    };
+    let (ok, why) = with(&pieces[1], &pieces[1]);
+    assert!(!ok && why.contains("don't belong together"), "{why}");
+    let (ok, why) = with(&pieces[1], &pieces[0][1..]);
+    assert!(!ok && why.contains("isn't a whole piece"), "{why}");
+    let (ok, said) = with(&pieces[2], &pieces[0]);
+    assert!(ok && said.contains("they are in"), "{said}");
+    cy.unlocked(&["sync"], "");
+    assert_eq!(cy.unlocked(&["get", "Mail", "--show"], ""), "invented-3\n");
+    ann.unlocked(&["sync"], "");
+    let who = ann.unlocked(&["vaults"], "");
+    assert!(who.contains("owner, let in by company recovery"), "{who}");
+}
+
+#[test]
+fn two_computers_and_a_server_at_the_command_line() {
+    let Some(mut server) = Serving::start(0) else {
+        return;
+    };
+    let at = server.at.clone();
+    let invite = server.invite();
 
     let a = Vault::new();
     a.unlocked(&["add", "Mail", "--password"], "invented-1\n");
@@ -389,9 +512,7 @@ fn two_computers_and_a_server_at_the_command_line() {
     assert!(!ok);
 
     // Offline, everything here still works.
-    drop(server.stdin.take());
-    server.wait().unwrap();
-    std::fs::remove_dir_all(dir).unwrap();
+    server.stop();
     a.unlocked(&["add", "Later"], "");
     let (ok, _) = a.try_it(&["sync"], &format!("{PASS}\n"));
     assert!(!ok);

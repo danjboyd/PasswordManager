@@ -62,12 +62,12 @@ VSEncode(id value)
 
 typedef struct { const uint8_t *at, *end; NSUInteger left; } Reader;
 
-/* The Rust check has already refused anything that isn't strict, but every
- * length is still held against what's left. */
+/* The Rust check comes after this one, so nothing here takes a length or a
+ * depth at its word. */
 static id
-take(Reader *r)
+take(Reader *r, unsigned depth)
 {
-  if (r->at >= r->end || r->left == 0)
+  if (r->at >= r->end || r->left == 0 || depth > 12)
     return nil;
   r->left--;
   uint8_t first = *r->at++;
@@ -106,7 +106,7 @@ take(Reader *r)
 
       while (n-- > 0)
         {
-          id v = take(r);
+          id v = take(r, depth + 1);
 
           if (v == nil)
             return nil;
@@ -120,7 +120,7 @@ take(Reader *r)
 
       while (n-- > 0)
         {
-          id key = take(r), v = take(r);
+          id key = take(r, depth + 1), v = take(r, depth + 1);
 
           if (v == nil || ![key isKindOfClass: [NSNumber class]])
             return nil;
@@ -149,12 +149,13 @@ run(VSCheckKind kind, NSData *in, VSVerdict *verdict)
 static id
 decode(NSData *bytes, NSUInteger most)
 {
-  if (bytes == nil || run(VS_VALID, bytes, NULL) == nil)
+  if (bytes == nil)
     return nil;
   Reader r = { [bytes bytes], (const uint8_t *)[bytes bytes] + [bytes length], most };
-  id v = take(&r);
+  id v = take(&r, 0);
 
-  return r.at == r.end ? v : nil;
+  /* This says how large it is, and the Rust check whether it's strict. */
+  return v != nil && r.at == r.end && run(VS_VALID, bytes, NULL) != nil ? v : nil;
 }
 
 id

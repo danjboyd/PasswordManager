@@ -131,4 +131,17 @@ impl DeviceKeys {
         let seeds = derive(code, "vault/recovery-keys/v1", &[], DEVICE_SEEDS_LEN)?;
         Self::from_seeds(seeds.as_slice())
     }
+
+    /// Company recovery's keys, from the 32 random bytes that administrators
+    /// hold in pieces.
+    ///
+    /// # Errors
+    /// If the secret is not 32 bytes.
+    pub fn from_company_secret(secret: &[u8]) -> Result<Self> {
+        if secret.len() != 32 {
+            return Err(crate::Error::InvalidInput);
+        }
+        let seeds = derive(secret, "vault/company-recovery/v1", &[], DEVICE_SEEDS_LEN)?;
+        Self::from_seeds(seeds.as_slice())
+    }
 }

@@ -2182,6 +2182,7 @@ dependencies = [
  "vault-model",
  "vault-store",
  "vault-sync",
+ "vault-verify",
  "zeroize",
 ]
 
@@ -2234,6 +2235,7 @@ dependencies = [
 name = "vault-ffi"
 version = "0.0.1"
 dependencies = [
+ "tempfile",
  "vault-advice",
  "vault-clip",
  "vault-convert",

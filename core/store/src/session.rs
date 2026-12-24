@@ -145,7 +145,7 @@ pub struct Session {
     /// Whether a fault may only mean that something new is on its way.
     patient: bool,
     /// Proof of who we are, for 15 minutes.
-    token: Option<[u8; 32]>,
+    token: Option<sync::Token>,
 }
 
 /// Everything a session keeps open.
@@ -515,7 +515,7 @@ impl Session {
     /// [`Error::Exists`], or if the file can't be written.
     pub fn create(path: &Path, passphrase: &[u8], device_name: &str, cost: Cost) -> Result<Self> {
         let device = DeviceKeys::generate()?;
-        let (signed, log, user_key) = keyring::create_user(&device, device_name)?;
+        let (signed, log, user_key) = keyring::create_user(&device, DeviceType::App, device_name)?;
         let (first, vault, _) = keyring::create_vault(&log, &device, None)?;
         let local = Key32::generate()?;
         let db = Db::create(path, |tx| {
@@ -536,6 +536,7 @@ impl Session {
         device: &DeviceKeys,
         passphrase: &[u8],
         cost: Cost,
+        heads: &[u8],
     ) -> Result<Self> {
         let user_key = keyring::open_user_key(log, device)?;
         let local = Key32::generate()?;
@@ -546,7 +547,9 @@ impl Session {
             }
             store_device(tx, log.id, &local, &device)?;
             store_passphrase(tx, log.id, &user_key, &local, passphrase, cost)?;
-            Ok(())
+            let aad = [SETTING_LABEL, sync::HEADS.as_bytes()].concat();
+            let heads = vault_crypto::seal(local.expose(), &aad, heads)?;
+            tx.set_setting(sync::HEADS, Some(&heads))
         })?;
         Self::load(db, log.id, Some(local), device).map_err(|(_, e)| e)
     }
@@ -586,7 +589,7 @@ impl Session {
     }
 
     #[allow(clippy::result_large_err)]
-    fn load(
+    pub(crate) fn load(
         db: Db,
         user: UserId,
         local: Option<Key32>,
@@ -1121,6 +1124,27 @@ impl Session {
             .collect())
     }
 
+    /// Devices and recovery codes that a device let in, or those did in turn.
+    /// Whoever removes a stolen one should look at these too.
+    #[must_use]
+    pub fn let_in_by(&self, id: DeviceId) -> Vec<DeviceId> {
+        let Ok(p) = self.person() else {
+            return Vec::new();
+        };
+        let from = |mut d: DeviceId| {
+            // Each was let in by an earlier one, but the first by itself.
+            for _ in 0..p.let_in.len() {
+                match p.let_in.get(&d) {
+                    Some(by) if *by == id && d != id => return true,
+                    Some(by) if *by != d => d = *by,
+                    _ => return false,
+                }
+            }
+            false
+        };
+        p.devices.keys().copied().filter(|d| from(*d)).collect()
+    }
+
     /// Which of them this device is. A saved copy is none of them.
     #[must_use]
     pub fn device_id(&self) -> Option<DeviceId> {
@@ -1174,7 +1198,11 @@ impl Session {
         ids: &[DeviceId],
         mut server: Option<&mut dyn sync::Wire>,
     ) -> Result<()> {
+        let known: Vec<DeviceId> = self.person()?.devices.keys().copied().collect();
         let token = self.ready_for_devices(&mut server)?;
+        if self.person()?.devices.keys().any(|d| !known.contains(d)) {
+            return Err(Error::NewDevices);
+        }
         let wire: Option<&mut dyn sync::Wire> = match &mut server {
             Some(w) => Some(&mut **w),
             None => None,

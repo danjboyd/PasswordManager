@@ -97,6 +97,26 @@ connectTo(int bus)
   return c;
 }
 
+static BOOL
+isRunning(DBusConnection *c, const char *name)
+{
+  DBusMessage *m = dbus.message_new_method_call("org.freedesktop.DBus", "/org/freedesktop/DBus",
+    "org.freedesktop.DBus", "NameHasOwner"), *r;
+  uint32_t yes = 0;
+
+  if (m == NULL)
+    return NO;
+  dbus.message_append_args(m, 's', &name, 0);
+  r = dbus.connection_send_with_reply_and_block(c, m, WAIT, NULL);
+  dbus.message_unref(m);
+  if (r == NULL)
+    return NO;
+  if (!dbus.message_get_args(r, NULL, 'b', &yes, 0))
+    yes = 0;
+  dbus.message_unref(r);
+  return yes != 0;
+}
+
 /* The path of our session, or nil. */
 static NSString *
 pathFrom(DBusConnection *c, const char *method, int type, const void *arg)
@@ -254,12 +274,11 @@ saysAway(DBusMessage *m)
   return a;
 }
 
-- (void) canSleep: (BOOL)sleep lock: (BOOL)lock
+- (void) hears: (BOOL *)what now: (BOOL)yes
 {
   @synchronized (self)
     {
-      _sleep = _sleep || sleep;
-      _lock = _lock || lock;
+      *what = yes;
     }
 }
 
@@ -296,7 +315,7 @@ saysAway(DBusMessage *m)
         }
       dbus.connection_flush(c);
       hold = holdSleep(c);
-      [self canSleep: hold >= 0 lock: mine != nil];
+      [self hears: &_sleep now: hold >= 0];
       while (dbus.connection_read_write(c, -1))
         @autoreleasepool
           {
@@ -314,6 +333,8 @@ saysAway(DBusMessage *m)
                     if (hold >= 0)
                       close(hold);
                     hold = on ? -1 : holdSleep(c);
+                    if (!on)
+                      [self hears: &_sleep now: hold >= 0];
                   }
                 else if (dbus.message_is_signal(m, session, "Lock")
                          || (dbus.message_is_signal(m, "org.freedesktop.DBus.Properties",
@@ -322,6 +343,7 @@ saysAway(DBusMessage *m)
                 dbus.message_unref(m);
               }
           }
+      [self hears: &_sleep now: NO];
     }
 }
 
@@ -337,6 +359,10 @@ saysAway(DBusMessage *m)
         dbus.bus_add_match(c, [[NSString stringWithFormat:
           @"type='signal',interface='%s',member='ActiveChanged'", savers[i]] UTF8String], NULL);
       dbus.connection_flush(c);
+      /* Not every desktop has one of these, and only they always say so. */
+      for (size_t i = 0; i < sizeof savers / sizeof *savers; i++)
+        if (isRunning(c, savers[i]))
+          [self hears: &_lock now: YES];
       while (dbus.connection_read_write(c, -1))
         @autoreleasepool
           {
@@ -353,6 +379,7 @@ saysAway(DBusMessage *m)
                 dbus.message_unref(m);
               }
           }
+      [self hears: &_lock now: NO];
     }
 }
 

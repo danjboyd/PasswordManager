@@ -308,12 +308,25 @@ impl Server {
                     return no(404, "not-found");
                 };
                 let items = v.items.iter().skip(after).take(limit);
+                let blind = v.log.members.get(&me) == Some(&vault_verify::Role::Recovery);
+                let show = |i: &Item| match i {
+                    Item::Revision {
+                        header, signature, ..
+                    } if blind => Item::Revision {
+                        header: header.clone(),
+                        signature: signature.clone(),
+                        parts: None,
+                    },
+                    i => i.clone(),
+                };
                 let mut m = vec![
                     (
                         1,
                         Value::Array(
                             items
-                                .map(|(h, i)| Value::Array(vec![Value::bytes(h), i.to_value()]))
+                                .map(|(h, i)| {
+                                    Value::Array(vec![Value::bytes(h), show(i).to_value()])
+                                })
                                 .collect(),
                         ),
                     ),

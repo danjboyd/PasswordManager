@@ -258,7 +258,7 @@ impl Notices {
         // What a notice says doesn't matter: nothing the server says is
         // believed until syncing has checked it.
         let mut changed = false;
-        loop {
+        for _ in 0..100 {
             let mut line = Vec::new();
             let n = (&mut self.0)
                 .take(LONGEST)
@@ -270,6 +270,8 @@ impl Notices {
                 l => changed |= l.starts_with(b"data:"),
             }
         }
+        // Nothing ours says takes this many lines.
+        Err(offline("the server wouldn't stop talking"))
     }
 }
 

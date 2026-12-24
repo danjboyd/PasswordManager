@@ -208,6 +208,10 @@ grouped(NSString *s)
     ? @"The code on paper stops working. Make a new one if you have no other."
     : @"It gets nothing new from now on. It may still hold what it had, so if it’s lost,"
       @" change the passwords that matter."];
+  if ([d.letIn count] > 0)
+    [self.removeComputer setText: [[self.removeComputer text] stringByAppendingFormat:
+      @" It let in “%@”. If you don’t know that one, remove it too.",
+      [d.letIn componentsJoinedByString: @"” and “"]]];
   [self ask: self.removeComputer then: ^{
     [self->_vault removeDevice: d.key done: ^(NSError *error) {
       if ([self check: error == nil error: error])

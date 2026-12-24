@@ -96,6 +96,12 @@ fn post(wire: &mut dyn Wire, token: &[u8; 32], vault: VaultId, item: &Item) -> R
 }
 
 impl Session {
+    /// This person's ID.
+    #[must_use]
+    pub const fn user_id(&self) -> UserId {
+        self.user
+    }
+
     /// This person's code, for others to share vaults with them.
     #[must_use]
     pub fn person_code(&self) -> String {
@@ -188,6 +194,35 @@ impl Session {
         self.change_vault(wire, vault, Edit::Let(&who, role))?;
         drop(list);
         self.set_name(who.id, name)?;
+        self.sync(wire)?;
+        Ok(who.id)
+    }
+
+    /// As company recovery, let someone into a vault as an owner. Everyone in
+    /// it can see that this happened.
+    ///
+    /// # Errors
+    /// [`Error::ReadOnly`] if this isn't company recovery, or not in that
+    /// vault. Otherwise as [`Session::share`].
+    pub fn rescue(&mut self, wire: &mut dyn Wire, vault: VaultId, code: &str) -> Result<UserId> {
+        self.sync(wire)?;
+        if let Some(why) = self.stopped.get(&vault) {
+            return Err(Error::Storage(why.clone()));
+        }
+        let log = &self.vaults.get(&vault).ok_or(Error::NotFound)?.log;
+        if self.left.contains(&vault) || log.members.get(&self.user) != Some(&Role::Recovery) {
+            return Err(Error::ReadOnly);
+        }
+        let members = log.members.clone();
+        let token = self.token_for(wire)?;
+        let (who, _) = find_person(wire, &token, code)?;
+        if members.contains_key(&who.id) {
+            return Err(Error::Exists);
+        }
+        if who.devices.values().all(|d| d.kind == DeviceType::Recovery) {
+            return Err(Error::Refused("role".into()));
+        }
+        self.change_vault(wire, vault, Edit::Recover(&who))?;
         self.sync(wire)?;
         Ok(who.id)
     }

@@ -1,6 +1,7 @@
 //! Everything the apps do to a vault on one device. Nothing above this crate
 //! does cryptography, and nothing below it knows about files.
 
+pub mod company;
 pub mod copy;
 pub mod db;
 pub mod generate;
@@ -48,6 +49,9 @@ pub enum Error {
     Diverged,
     /// This device was removed from the person's list.
     Removed,
+    /// Devices were added to the person's list just before one was to be
+    /// removed. Look at the list again first: the one to remove may have added them.
+    NewDevices,
     /// This vault has no server, or the change needs one that is reachable.
     NoServer,
     /// Cryptography failed for a reason of its own, such as no locked memory.
@@ -88,6 +92,10 @@ impl core::fmt::Display for Error {
                  and import the file there",
             ),
             Self::Removed => f.write_str("this device was removed from your list of devices"),
+            Self::NewDevices => f.write_str(
+                "your list of devices has just grown, so nothing was removed. Look at it again: \
+                 a lost computer may have let others in",
+            ),
             Self::NoServer => f.write_str("this needs a connection to your server"),
             Self::Crypto(why) => write!(f, "{why}"),
         }

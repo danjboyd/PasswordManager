@@ -105,10 +105,14 @@ fn wrap_user_key(
 ///
 /// # Errors
 /// If cryptography fails.
-pub fn create_user(keys: &DeviceKeys, device_name: &str) -> Result<(Signed, UserLog, KemSecret)> {
+pub fn create_user(
+    keys: &DeviceKeys,
+    kind: DeviceType,
+    device_name: &str,
+) -> Result<(Signed, UserLog, KemSecret)> {
     let user_key = KemSecret::generate()?;
     let nonce = rng::array();
-    let device = describe(keys, DeviceType::App, device_name, &user_key)?;
+    let device = describe(keys, kind, device_name, &user_key)?;
     let wrap = wrap_user_key(&nonce, 1, &device, &user_key)?;
     let s = UserStatement {
         number: 1,

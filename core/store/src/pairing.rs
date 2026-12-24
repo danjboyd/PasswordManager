@@ -158,6 +158,7 @@ impl Pairing {
         let count = a.uint(6).map_err(|_| bad())?;
         let last: [u8; 32] = a.array(7).map_err(|_| bad())?;
         let version = a.uint(1).map_err(|_| bad())?;
+        let heads = Value::Array(a.list(8).map_err(|_| bad())?).encode();
         a.done().map_err(|_| bad())?;
         // The other computer must know the same server, by the same certificate.
         if version != 1 || offer != self.offer || server != self.link.id || pin != self.link.pin {
@@ -165,26 +166,22 @@ impl Pairing {
         }
         let device = crate::keyring::device_id(&self.keys)?;
         let token = crate::session::sync::token(wire, &self.link.id, device, &self.keys)?;
-        let list = crate::session::sync::whole_list(wire, &token, user)?;
-        let mut log: Option<UserLog> = None;
         let mut met = false;
-        for (s, sig) in &list {
-            let next = match &log {
-                None => UserLog::start(s, sig),
-                Some(l) => l.after(s, sig),
-            }
-            .map_err(Error::BadServer)?;
-            met |= next.count == count && next.last == last;
-            log = Some(next);
-        }
+        let see = &mut |l: &UserLog| {
+            met |= l.count == count && l.last == last;
+            // A server could make up a list that never ends.
+            met || l.count < count
+        };
+        let (log, list) = crate::session::sync::whole_list(wire, &token, user, see)?;
         // It must be the person who answered, and no older a list than theirs.
-        let log = log
-            .filter(|l| l.id == user && met)
-            .ok_or(Error::BadServer(Fault::Chain))?;
+        if log.id != user || !met {
+            return Err(Error::BadServer(Fault::Chain));
+        }
         if !log.devices.contains_key(&device) {
             return Err(Error::Removed);
         }
-        let mut s = Session::create_paired(path, &log, &list, &self.keys, passphrase, cost()?)?;
+        let mut s =
+            Session::create_paired(path, &log, &list, &self.keys, passphrase, cost()?, &heads)?;
         s.set_link(Some(&self.link))?;
         Ok(Some(s))
     }
@@ -261,6 +258,7 @@ impl Session {
             (5, Value::bytes(&link.pin)),
             (6, Value::Uint(count)),
             (7, Value::bytes(&last)),
+            (8, self.heads()?),
         ]))
         .encode();
         let body = asking.secret.signed(ANSWER, answer)?;

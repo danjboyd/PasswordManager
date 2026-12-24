@@ -112,6 +112,8 @@ extern NSString *const VKVaultDidChangeNotification;
 @interface VKDevice : NSObject
 @property (readonly) NSString *key, *name;
 @property (readonly) BOOL isThis, isRecoveryCode;
+/* The names of those that it let in, itself or through others. */
+@property (readonly) NSArray<NSString *> *letIn;
 @end
 
 /* A new computer that shows a code, before it's let in. */

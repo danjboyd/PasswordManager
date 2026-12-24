@@ -36,3 +36,6 @@ vault-store.workspace = true
 vault-sync.workspace = true
 vault-verify.workspace = true
 zeroize.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

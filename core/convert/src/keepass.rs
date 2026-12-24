@@ -69,43 +69,74 @@ pub fn is(file: &[u8]) -> bool {
 /// The most memory a file may ask for. `KeePassXC` offers 64 MB by default and
 /// up to 1 GB for ordinary use.
 const MOST_MEMORY: u64 = 2 << 30;
+/// The most bytes to pass through in all, which takes minutes.
+const MOST_WORK: u64 = 512 << 30;
+/// The same for files that use AES, whose rounds are far shorter.
+const MOST_ROUNDS: u64 = 4_000_000_000;
 
-/// Take a piece with its length in front.
-fn piece<'a>(b: &mut &'a [u8]) -> Option<&'a [u8]> {
-    let (len, rest) = b.split_first_chunk::<4>()?;
-    let (piece, rest) = rest.split_at_checked(usize::try_from(u32::from_le_bytes(*len)).ok()?)?;
+/// Take a piece with its length in front, in `N` bytes.
+fn piece<'a, const N: usize>(b: &mut &'a [u8]) -> Option<&'a [u8]> {
+    let (len, rest) = b.split_first_chunk::<N>()?;
+    let len = len.iter().rfold(0usize, |n, b| n << 8 | usize::from(*b));
+    let (piece, rest) = rest.split_at_checked(len)?;
     *b = rest;
     Some(piece)
 }
 
-/// The most memory that opening a KDBX 4 file could take. The file says so
-/// itself, before any password is checked. It may say so more than once.
-fn memory(file: &[u8]) -> u64 {
-    let mut most = 0;
-    let Some((start, mut rest)) = file.split_first_chunk::<12>() else {
-        return 0;
-    };
-    // The major version. Older files can't ask for memory.
-    if start[10] != 4 {
-        return 0;
-    }
-    while let Some((&id, after)) = rest.split_first() {
-        rest = after;
-        let Some(field) = piece(&mut rest).filter(|_| id != 0) else {
-            break;
+/// What opening a file could take at most.
+#[derive(Default)]
+struct Cost {
+    memory: u64,
+    passes: u64,
+    rounds: u64,
+}
+
+impl Cost {
+    /// The file says so itself, before any password is checked. It may say so
+    /// more than once.
+    fn of(file: &[u8]) -> Self {
+        let mut c = Self::default();
+        let Some((start, mut rest)) = file.split_first_chunk::<12>() else {
+            return c;
         };
-        let mut d = field.get(2..).filter(|_| id == 11).unwrap_or_default();
-        while let Some((_, after)) = d.split_first() {
-            d = after;
-            let (Some(name), Some(value)) = (piece(&mut d), piece(&mut d)) else {
+        let new = start[10] >= 4;
+        while let Some((&id, after)) = rest.split_first() {
+            rest = after;
+            let field = if new {
+                piece::<4>(&mut rest)
+            } else {
+                piece::<2>(&mut rest)
+            };
+            let Some(field) = field.filter(|_| id != 0) else {
                 break;
             };
-            if let (b"M", Ok(v)) = (name, value.try_into()) {
-                most = most.max(u64::from_le_bytes(v));
+            if !new {
+                if id == 6 {
+                    c.rounds = c.rounds.max(number(field));
+                }
+                continue;
+            }
+            let mut d = field.get(2..).filter(|_| id == 11).unwrap_or_default();
+            while let Some((_, after)) = d.split_first() {
+                d = after;
+                let (Some(name), Some(value)) = (piece::<4>(&mut d), piece::<4>(&mut d)) else {
+                    break;
+                };
+                let most = match name {
+                    b"M" => &mut c.memory,
+                    b"I" => &mut c.passes,
+                    b"R" => &mut c.rounds,
+                    _ => continue,
+                };
+                *most = number(value).max(*most);
             }
         }
+        c
     }
-    most
+}
+
+fn number(b: &[u8]) -> u64 {
+    b.try_into().map_or(0, u64::from_le_bytes)
 }
 
 /// Read a KeePass file. The same file always gives the same entry IDs.
@@ -113,7 +144,13 @@ fn memory(file: &[u8]) -> u64 {
 /// # Errors
 /// [`Error::WrongKey`] or [`Error::Unreadable`].
 pub fn read(file: &[u8], password: &str, key_file: Option<&[u8]>, vault: VaultId) -> Result<Read> {
-    if memory(file) > MOST_MEMORY {
+    let cost = Cost::of(file);
+    if cost.memory.saturating_mul(cost.passes) > MOST_WORK || cost.rounds > MOST_ROUNDS {
+        return Err(Error::Unreadable(
+            "opening it would take far too long. Lower its key settings in KeePass first".into(),
+        ));
+    }
+    if cost.memory > MOST_MEMORY {
         return Err(Error::Unreadable(
             "opening it would take more than 2 GB of memory. Lower that in KeePass first".into(),
         ));

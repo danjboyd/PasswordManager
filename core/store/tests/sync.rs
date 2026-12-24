@@ -861,7 +861,8 @@ fn a_removed_device_cant_sign_for_a_newer_key() {
         DeviceKeys::generate().unwrap(),
         DeviceKeys::generate().unwrap(),
     );
-    let (_, log, user_key) = keyring::create_user(&one, "one").unwrap();
+    let (_, log, user_key) =
+        keyring::create_user(&one, vault_verify::DeviceType::App, "one").unwrap();
     let described = keyring::describe(&two, DeviceType::App, "two", &user_key).unwrap();
     let removed = described.id;
     let (_, log) = keyring::add_device(&log, &one, &user_key, described).unwrap();
@@ -900,4 +901,61 @@ fn a_removed_device_cant_sign_for_a_newer_key() {
         vault.apply(&change(&vault.clone()), &people, true),
         Err(Fault::NotAllowed)
     );
+}
+
+#[test]
+fn a_new_computer_gets_no_less_than_the_one_that_let_it_in_had() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    add(&mut a, "Mail", "one");
+    lab.sync(&mut a);
+    let old = lab.server.borrow().state.vaults.clone();
+    add(&mut a, "Bank", "two");
+    lab.sync(&mut a);
+
+    let mut line = lab.line();
+    let p = Pairing::start(&mut line, "https://test", &[], "B").unwrap();
+    let asking = a.asking(&mut line, p.code()).unwrap();
+    a.accept(&mut line, &asking).unwrap();
+    let mut b = p
+        .finish(&mut line, &lab.path("b"), PASS, COST)
+        .unwrap()
+        .unwrap();
+    // The server shows it an older vault, which would otherwise pass.
+    let new = std::mem::replace(&mut lab.server.borrow_mut().state.vaults, old);
+    let e = b.sync(&mut lab.line());
+    assert!(matches!(e, Err(Error::BadServer(_))), "{e:?}");
+    assert!(b.list().is_empty());
+    lab.server.borrow_mut().state.vaults = new;
+    lab.sync(&mut b);
+    assert_eq!(picture(&a), picture(&b));
+}
+
+#[test]
+fn a_lost_computer_cant_hide_what_it_let_in() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mut lost = lab.pair(&mut a, "Lost");
+    lab.sync(&mut a);
+    // The thief lets one in, and that one another.
+    let mut friend = lab.pair(&mut lost, "Friend");
+    let other = lab.pair(&mut friend, "Other");
+    let (lost, friend, other) = (lost.device_id(), friend.device_id(), other.device_id());
+    let [lost, friend, other] = [lost, friend, other].map(Option::unwrap);
+
+    let e = a.remove_devices(&[lost], Some(&mut lab.line()));
+    assert!(matches!(e, Err(Error::NewDevices)), "{e:?}");
+    assert_eq!(a.devices().unwrap().len(), 4);
+    let mut found = a.let_in_by(lost);
+    found.sort();
+    let mut both = vec![friend, other];
+    both.sort();
+    assert_eq!(found, both);
+    assert_eq!(a.let_in_by(friend), [other]);
+    assert!(a.let_in_by(other).is_empty());
+    assert_eq!(a.let_in_by(a.device_id().unwrap()).len(), 3);
+    a.remove_devices(&[lost, friend, other], Some(&mut lab.line()))
+        .unwrap();
+    lab.sync(&mut a);
+    assert_eq!(a.devices().unwrap().len(), 1);
 }

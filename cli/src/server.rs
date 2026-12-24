@@ -24,12 +24,12 @@ pub fn wire(line: &mut Option<Https>) -> Option<&mut dyn Wire> {
     line.as_mut().map(|l| l as &mut dyn Wire)
 }
 
-fn need(s: &Session) -> Result<Https, Failure> {
+pub fn need(s: &Session) -> Result<Https, Failure> {
     line(s)?.ok_or_else(|| "this vault has no server yet. Connect it with: vault join".into())
 }
 
 /// Read something that isn't a password but shouldn't be in an argument.
-fn asked(prompt: &str) -> Result<zeroize::Zeroizing<String>, Failure> {
+pub fn asked(prompt: &str) -> Result<zeroize::Zeroizing<String>, Failure> {
     let b = ask::secret(prompt)?;
     Ok(zeroize::Zeroizing::new(
         core::str::from_utf8(b.as_slice())?.trim().to_owned(),
@@ -53,15 +53,9 @@ pub fn join(s: &mut Session) -> Outcome {
     sync(s, false)
 }
 
-/// Connect a vault again that was brought back with the recovery code.
-pub fn reconnect(s: &mut Session, a: &Args, words: &[String]) -> Outcome {
-    if let Some(l) = s.link()? {
-        return Err(format!("this vault already uses {}", l.address).into());
-    }
-    let at = words
-        .first()
-        .ok_or("which server? Give its address, as shown by your other computers")?;
-    let (mut w, pin) = Https::meet(&vault_sync::address(at)?)?;
+/// Connect to a server that no invitation or computer has vouched for.
+pub fn meet(at: &str, yes: bool) -> Result<(Https, Vec<u8>), Failure> {
+    let (w, pin) = Https::meet(&vault_sync::address(at)?)?;
     if !pin.is_empty() {
         // Nothing else vouches for this certificate, so a person must.
         let print: String = pin.iter().map(|b| format!("{b:02X}")).collect();
@@ -71,10 +65,22 @@ pub fn reconnect(s: &mut Session, a: &Args, words: &[String]) -> Outcome {
         );
         eprintln!("  {print}");
         eprintln!("It should match the end of any invitation from its administrator.");
-        if !a.yes && !ask::yes("Is it the right one?")? {
+        if !yes && !ask::yes("Is it the right one?")? {
             return Err("not connected".into());
         }
     }
+    Ok((w, pin))
+}
+
+/// Connect a vault again that was brought back with the recovery code.
+pub fn reconnect(s: &mut Session, a: &Args, words: &[String]) -> Outcome {
+    if let Some(l) = s.link()? {
+        return Err(format!("this vault already uses {}", l.address).into());
+    }
+    let at = words
+        .first()
+        .ok_or("which server? Give its address, as shown by your other computers")?;
+    let (mut w, pin) = meet(at, a.yes)?;
     let typed = asked("Recovery code")?;
     let code = vault_store::session::read_recovery_code(&typed)?;
     let at = w.address().to_owned();
@@ -227,8 +233,15 @@ pub fn remove(s: &mut Session, words: &[String]) -> Outcome {
         return Err("this is that computer. Remove it from another one".into());
     }
     let mut line = line(s)?;
+    let others = s.let_in_by(id);
     s.remove_devices(&[id], wire(&mut line))?;
     println!("“{name}” is shut out of everything written from now on.");
     println!("It may still hold what it had, so change the passwords that matter.");
+    for (d, n) in s.devices()?.iter().filter(|(d, _)| others.contains(&d.id)) {
+        println!(
+            "It let in “{n}” ({}). If you don't know that one, remove it too.",
+            short(d.id)
+        );
+    }
     Ok(())
 }

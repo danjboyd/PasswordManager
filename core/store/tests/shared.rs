@@ -304,3 +304,88 @@ fn a_vault_made_offline_survives_a_removed_computer() {
     assert_eq!(password(&ann, e), "h");
     assert_eq!(COST, vault_crypto::passphrase::Cost::MINIMUM);
 }
+
+#[test]
+fn two_administrators_get_a_vault_back() {
+    use vault_store::company;
+    let lab = Lab::new();
+    let mut line = lab.line();
+    let code = lab.server.borrow_mut().invite();
+    let (rescuer, pieces) = company::start(&mut line, "https://test", &[], &code, 3).unwrap();
+    let who = rescuer.person_code();
+    assert_eq!(pieces.len(), 3);
+    drop(rescuer);
+
+    let mut ann = lab.person("ann", "Ann");
+    let mail = add(&mut ann, "Mail", "secret-1");
+    lab.sync(&mut ann);
+    let private = ann.default_vault().unwrap();
+    let family = ann.new_vault("Team").unwrap();
+    // Their role is no good for anyone else, and no other role for them.
+    let e = ann.share(&mut line, private, &who, Role::Member, "Company");
+    assert!(e.is_err());
+    let mut bo = lab.person("bo", "Bo");
+    let e = ann.share(&mut line, private, &bo.person_code(), Role::Recovery, "Bo");
+    assert!(matches!(e, Err(Error::Refused(c)) if c == "role"));
+    ann.share(&mut line, private, &who, Role::Recovery, "Company")
+        .unwrap();
+    set(&mut ann, mail, "secret-2");
+    lab.sync(&mut ann);
+    // New entries still go to the private vault, which Ann can see has a guest.
+    assert_eq!(ann.default_vault().unwrap(), private);
+    let of = |s: &Session, v| s.vaults().into_iter().find(|i| i.id == v).unwrap();
+    assert_eq!(of(&ann, private).members.len(), 2);
+
+    // One piece isn't enough, nor is one twice, and a slip shows at once.
+    let read = |i: usize| company::read_piece(&pieces[i]).unwrap();
+    let mut slip = pieces[0].to_string();
+    slip.replace_range(7..8, if &slip[7..8] == "7" { "8" } else { "7" });
+    assert!(matches!(company::read_piece(&slip), Err(Error::WrongKey)));
+    for p in [vec![read(0)], vec![read(0), read(0)]] {
+        let e = company::open(&mut line, "https://test", &[], &who, &p);
+        assert!(matches!(e, Err(Error::WrongKey)));
+    }
+    // Any two are. They reach only what it was let into, and read nothing.
+    for (a, b) in [(0, 1), (2, 0)] {
+        let p = [read(a), read(b)];
+        let s = company::open(&mut line, "https://test", &[], &who, &p).unwrap();
+        let all: Vec<_> = s.vaults().iter().map(|v| v.id).collect();
+        assert_eq!(all, [private]);
+        assert!(s.list().is_empty());
+    }
+    let p = [read(1), read(2)];
+    let mut s = company::open(&mut line, "https://test", &[], &who, &p).unwrap();
+    assert!(s.rescue(&mut line, family, &bo.person_code()).is_err());
+    s.rescue(&mut line, private, &bo.person_code()).unwrap();
+    assert!(matches!(
+        s.rescue(&mut line, private, &bo.person_code()),
+        Err(Error::Exists)
+    ));
+    // It can do nothing else there.
+    assert!(s.unshare(&mut line, private, ann.user_id()).is_err());
+    let e = s.add(private, |e| e.set_text(vault_model::field::TITLE, "x"));
+    assert!(e.is_err());
+    drop(s);
+
+    lab.sync(&mut bo);
+    assert_eq!(password(&bo, mail), "secret-2");
+    // Bo's own entries don't start going there.
+    assert_ne!(bo.default_vault().unwrap(), private);
+    // Ann sees that it was used, and on whom.
+    lab.sync(&mut ann);
+    let used: Vec<_> = of(&ann, private)
+        .members
+        .into_iter()
+        .filter(|m| m.recovered)
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(used, [bo.user_id()]);
+    // Shut out, it's of no more use.
+    let guest = of(&ann, private).members;
+    let guest = guest.iter().find(|m| m.role == Role::Recovery).unwrap().id;
+    ann.unshare(&mut line, private, guest).unwrap();
+    let p = [read(0), read(1)];
+    let mut s = company::open(&mut line, "https://test", &[], &who, &p).unwrap();
+    let cy = lab.person("cy", "Cy");
+    assert!(s.rescue(&mut line, private, &cy.person_code()).is_err());
+}

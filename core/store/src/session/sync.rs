@@ -7,19 +7,31 @@ use vault_model::cbor::Fields;
 use vault_verify::session::{JOIN_LABEL, SESSION_LABEL, join_message, session_message};
 use vault_verify::vault::VAULT_LABEL;
 use vault_verify::{Hash, Role, Shelf, StatementType, UserStatement, VaultStatement, append};
+use zeroize::Zeroizing;
 
 /// Most items in one request.
 pub const PAGE: usize = 100;
 const PAGE_BYTES: usize = 8 * 1024 * 1024;
 const LINK: &str = "server";
+/// Until the first sync: how far each vault went when this device was let in.
+pub(super) const HEADS: &str = "heads";
+/// More changes to one person's devices than anyone makes in a lifetime.
+const MOST_DEVICE_CHANGES: u64 = 100_000;
 
 /// A server's answer.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Reply {
     /// The HTTP status.
     pub status: u16,
     /// CBOR.
     pub body: Vec<u8>,
+}
+
+impl core::fmt::Debug for Reply {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        // Not the body, which can hold a token.
+        write!(f, "Reply {}", self.status)
+    }
 }
 
 /// A way to reach a server.
@@ -523,12 +535,7 @@ impl Session {
         }
         let code = vault_crypto::passphrase::read_short_code(invitation)
             .map_err(|_| Error::Refused("code".into()))?;
-        let mut m = call(wire, "GET", "/v1/server", None, None)?;
-        let link = Link {
-            address: address.to_owned(),
-            id: m.array(2).map_err(|_| bad())?,
-            pin: pin.to_vec(),
-        };
+        let link = meet(wire, address, pin)?;
         let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
         let message = join_message(&link.id, self.user, *own, code.as_slice());
         let body = Value::Map(BTreeMap::from([
@@ -573,14 +580,10 @@ impl Session {
         if !self.person()?.devices.contains_key(&recovery_id) {
             return Err(Error::WrongKey);
         }
-        let mut m = call(wire, "GET", "/v1/server", None, None)?;
-        let link = Link {
-            address: address.to_owned(),
-            id: m.array(2).map_err(|_| bad())?,
-            pin: pin.to_vec(),
-        };
+        let link = meet(wire, address, pin)?;
         let pass = token(wire, &link.id, recovery_id, &recovery)?;
-        let theirs = whole_list(wire, &pass, self.user)?;
+        let enough = &mut |l: &UserLog| l.count < MOST_DEVICE_CHANGES;
+        let (_, theirs) = whole_list(wire, &pass, self.user, enough)?;
         let had = theirs.len();
         let (log, list) = self.join_lists(theirs, &recovery)?;
         let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
@@ -598,7 +601,7 @@ impl Session {
         let own_token = token(wire, &link.id, *own, keys)?;
         let fetched = self.pull_as(wire, &own_token, confirmed, Some((log, list)))?;
         self.set_link(Some(&link))?;
-        self.token = Some(own_token);
+        self.token = Some(Token::new(own_token));
         let mut done = self.sync(wire)?;
         done.fetched = done.fetched.saturating_add(fetched);
         Ok(done)
@@ -658,13 +661,13 @@ impl Session {
 
     /// Prove to the server which device this is, for 15 minutes.
     fn sign_in(&mut self, wire: &mut dyn Wire) -> Result<[u8; 32]> {
-        if let Some(t) = self.token {
-            return Ok(t);
+        if let Some(t) = &self.token {
+            return Ok(*t.0);
         }
         let link = self.link()?.ok_or(Error::NoServer)?;
         let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
         let token = token(wire, &link.id, *own, keys)?;
-        self.token = Some(token);
+        self.token = Some(Token::new(token));
         Ok(token)
     }
 
@@ -735,6 +738,10 @@ impl Session {
         confirmed: bool,
         list: Option<(UserLog, Vec<Signed>)>,
     ) -> Result<usize> {
+        let heads = match self.setting(HEADS)? {
+            Some(v) => Value::decode(&Blob::from(v.as_slice()))?,
+            None => Value::Null,
+        };
         let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
         let local = self.local.as_ref().ok_or(Error::ReadOnly)?;
         let tx = self.db.begin()?;
@@ -884,6 +891,22 @@ impl Session {
             if e.merged.is_none() {
                 tx.drop_contents(Some((e.vault, *id)), u64::from(u32::MAX))?;
             }
+        }
+        // What the device that let this one in had, the server must have too.
+        for v in heads.as_array().unwrap_or_default() {
+            let [id, n, hash] = v.as_array().ok_or(Fault::Malformed)? else {
+                return Err(Fault::Malformed.into());
+            };
+            let id = VaultId::try_from(id.as_bytes().ok_or(Fault::Malformed)?)?;
+            let n = n.as_uint().ok_or(Fault::Malformed)?;
+            if !stopped.contains_key(&id)
+                && tx.hash_at(id, n)?.as_ref().map(|h| &h[..]) != hash.as_bytes()
+            {
+                return Err(Error::BadServer(Fault::LogHash));
+            }
+        }
+        if heads != Value::Null {
+            tx.set_setting(HEADS, None)?;
         }
         tx.commit()?;
         self.set_state(state);
@@ -1063,10 +1086,25 @@ impl Session {
         Ok((p.id, p.count, p.last))
     }
 
+    /// How far each vault goes, as `[[vault, number, log hash], …]`.
+    pub(crate) fn heads(&self) -> Result<Value> {
+        let mut all = Vec::new();
+        for (id, v) in &self.vaults {
+            if v.log.number > 0 && !self.left.contains(id) {
+                all.push(Value::Array(vec![
+                    Value::bytes(&id.0),
+                    Value::Uint(v.log.number),
+                    Value::bytes(&v.log.hash),
+                ]));
+            }
+        }
+        Ok(Value::Array(all))
+    }
+
     /// The session token, if there is one. It may have run out.
     #[must_use]
-    pub const fn token(&self) -> Option<[u8; 32]> {
-        self.token
+    pub fn token(&self) -> Option<[u8; 32]> {
+        self.token.as_ref().map(|t| *t.0)
     }
 
     /// A session token, for requests made outside [`Session::sync`].
@@ -1084,6 +1122,18 @@ pub(super) fn follow(
     token: &[u8; 32],
     path: &str,
     have: Option<&UserLog>,
+) -> Result<(UserLog, Vec<Signed>)> {
+    follow_with(wire, token, path, have, &mut |l| {
+        l.count < MOST_DEVICE_CHANGES
+    })
+}
+
+fn follow_with(
+    wire: &mut dyn Wire,
+    token: &[u8; 32],
+    path: &str,
+    have: Option<&UserLog>,
+    see: &mut dyn FnMut(&UserLog) -> bool,
 ) -> Result<(UserLog, Vec<Signed>)> {
     let mut log = have.cloned();
     let mut new = Vec::new();
@@ -1103,10 +1153,14 @@ pub(super) fn follow(
         }
         let count = m.uint(2).map_err(|_| bad())?;
         for signed in read_signed(&mut m, 1)? {
-            log = Some(blamed(match &log {
+            let next = blamed(match &log {
                 Some(l) => l.after(&signed.0, &signed.1),
                 None => UserLog::start(&signed.0, &signed.1),
-            })?);
+            })?;
+            if !see(&next) {
+                return Err(Error::BadServer(Fault::Chain));
+            }
+            log = Some(next);
             new.push(signed);
         }
         match log {
@@ -1169,26 +1223,40 @@ fn is_strict(tx: &Tx<'_>, id: VaultId, people: &People, user: UserId) -> bool {
     read_log(tx, id, people, true).map_or(true, |log| log.creator.is_none() || is_alone(&log, user))
 }
 
-/// Every statement the server has about a person, not yet checked.
+/// A person's whole list of devices. `see` is shown each step, and says whether
+/// to go on.
 pub(crate) fn whole_list(
     wire: &mut dyn Wire,
     token: &[u8; 32],
     user: UserId,
-) -> Result<Vec<Signed>> {
-    let mut list = Vec::new();
-    loop {
-        let path = format!("/v1/users/{}/log?after={}", hex(&user.0), list.len());
-        let mut m = call(wire, "GET", &path, Some(token), None)?;
-        let count = m.uint(2).map_err(|_| bad())?;
-        let page = read_signed(&mut m, 1)?;
-        let empty = page.is_empty();
-        list.extend(page);
-        if list.len() as u64 >= count {
-            return Ok(list);
-        }
-        if empty {
-            return Err(bad());
-        }
+    see: &mut dyn FnMut(&UserLog) -> bool,
+) -> Result<(UserLog, Vec<Signed>)> {
+    let path = format!("/v1/users/{}/log", hex(&user.0));
+    follow_with(wire, token, &path, None, see)
+}
+
+/// Ask a server who it is.
+pub(crate) fn meet(wire: &mut dyn Wire, address: &str, pin: &[u8]) -> Result<Link> {
+    let mut m = call(wire, "GET", "/v1/server", None, None)?;
+    Ok(Link {
+        address: address.to_owned(),
+        id: m.array(2).map_err(|_| bad())?,
+        pin: pin.to_vec(),
+    })
+}
+
+/// A session token, which is never printed and is wiped when dropped.
+pub(super) struct Token(Zeroizing<[u8; 32]>);
+
+impl Token {
+    fn new(t: [u8; 32]) -> Self {
+        Self(Zeroizing::new(t))
+    }
+}
+
+impl core::fmt::Debug for Token {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Token")
     }
 }
 

@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
 
 /// Nesting deeper than this is refused.
 pub const MAX_DEPTH: usize = 12;
+/// Most values in one piece of data. A byte can stand for a whole [`Value`], so
+/// without this a file or a server could ask for forty times its size.
+pub const MAX_VALUES: usize = 4_000_000;
 
 /// One value.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -141,7 +144,11 @@ impl Value {
     /// # Errors
     /// As [`Value::decode`].
     pub fn decode_prefix(src: &Blob) -> Result<(Self, usize)> {
-        let mut r = Reader { src, at: 0 };
+        let mut r = Reader {
+            src,
+            at: 0,
+            left: MAX_VALUES,
+        };
         let v = r.value(0)?;
         Ok((v, r.at))
     }
@@ -210,6 +217,7 @@ fn head(out: &mut impl Sink, major: u8, n: u64) {
 struct Reader<'a> {
     src: &'a Blob,
     at: usize,
+    left: usize,
 }
 
 impl Reader<'_> {
@@ -259,6 +267,7 @@ impl Reader<'_> {
         if depth > MAX_DEPTH {
             return Err(Error::Encoding);
         }
+        self.left = self.left.checked_sub(1).ok_or(Error::Encoding)?;
         let (major, info, n) = self.head()?;
         match major {
             0 => Ok(Value::Uint(n)),
@@ -446,5 +455,17 @@ mod tests {
             assert!(dec(bad).is_err(), "{bad:02x?}");
         }
         assert!(dec(&[0x81; 100]).is_err(), "too deep");
+    }
+
+    #[test]
+    fn few_bytes_cant_become_much_memory() {
+        let list = |n: u32| {
+            let mut b = vec![0x9a];
+            b.extend(n.to_be_bytes());
+            b.resize(5 + n as usize, 0xf6);
+            Value::decode(&Blob::from(b)).is_ok()
+        };
+        assert!(list(1_000_000));
+        assert!(!list(MAX_VALUES as u32));
     }
 }

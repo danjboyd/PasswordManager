@@ -51,8 +51,10 @@ typedef enum VaultStatus {
   VAULT_REMOVED = 19,      /* this device was removed from the list */
   VAULT_NO_SERVER = 20,    /* this needs a reachable server */
   VAULT_LOCKED = 22,       /* the session was freed meanwhile */
-  VAULT_DIVERGED = 21      /* a device was removed here while the server's list
+  VAULT_DIVERGED = 21,     /* a device was removed here while the server's list
                               changed too, so the two can't be joined */
+  VAULT_NEW_DEVICES = 23   /* the list grew just before a removal, so nothing
+                              was removed; look at it again */
 } VaultStatus;
 
 typedef struct VaultBytes {
@@ -114,6 +116,10 @@ VaultStatus vault_restore_copy(const char *path, const char *copy,
 /* Lock: wipe every key and close the file. It never waits: if another thread
  * is in the middle of something, that happens as soon as it's done. */
 void vault_session_free(VaultSession *session);
+/* The same, keeping one setting on the way out. It doesn't wait either, so
+ * nobody hears whether that worked. */
+void vault_session_free_keeping(VaultSession *session, const char *name,
+                                VaultBytes value);
 
 VaultStatus vault_set_passphrase(VaultSession *session, VaultBytes passphrase);
 VaultStatus vault_is_passphrase(const VaultSession *session,
@@ -239,7 +245,8 @@ VaultStatus vault_unsent(const VaultSession *session, size_t *out);
 
 /* A second handle on a session, for the thread that talks to the server. It
  * doesn't keep the session open: once that's freed, calls return VAULT_LOCKED.
- * What follows can take minutes when a network is bad. Only one thread may use
+ * What follows can take minutes when a network is bad, but gives up with
+ * VAULT_OFFLINE when it has the session and another thread needs it. Only one thread may use
  * each VaultServer. */
 typedef struct VaultServer VaultServer;
 VaultStatus vault_server_new(const VaultSession *session, VaultServer **out);
@@ -290,6 +297,9 @@ VaultStatus vault_devices(const VaultSession *session, VaultDevices **out);
 size_t vault_devices_count(const VaultDevices *devices);
 VaultStatus vault_devices_row(const VaultDevices *devices, size_t index,
                               VaultDevice *out);
+/* Whether the one at `by` let in the one at `index`, itself or through others.
+ * Someone who removes a stolen computer should look at those too. */
+bool vault_devices_let_in(const VaultDevices *devices, size_t by, size_t index);
 void vault_devices_free(VaultDevices *devices);
 
 /* These two work without a server too, but if there is one it must answer. */

@@ -239,6 +239,8 @@ pub struct UserLog {
     /// Devices that once could, and the number of the user key made when each
     /// was removed. Their old changes still count.
     pub removed: BTreeMap<DeviceId, (Device, u64)>,
+    /// Which device let each one in.
+    pub let_in: BTreeMap<DeviceId, DeviceId>,
     /// The user key's number.
     pub key_number: u64,
     /// The user key's public half.
@@ -263,6 +265,7 @@ impl UserLog {
             nonce: s.nonce,
             devices: BTreeMap::new(),
             removed: BTreeMap::new(),
+            let_in: BTreeMap::new(),
             key_number: 0,
             key_public: Vec::new(),
             wraps: BTreeMap::new(),
@@ -325,6 +328,7 @@ impl UserLog {
             }
         }
         for d in &s.added {
+            next.let_in.insert(d.id, s.author);
             if next.removed.contains_key(&d.id) || next.devices.insert(d.id, d.clone()).is_some() {
                 return Err(Fault::NotAllowed);
             }

@@ -142,6 +142,8 @@ words(VaultStatus s)
       case VAULT_REMOVED: return @"This computer was removed from the vault’s list of devices.";
       case VAULT_NO_SERVER: return @"This needs a server that can be reached.";
       case VAULT_DIVERGED: return @"A computer was removed here while the list on the server also changed, so they can’t be joined. Export this vault, pair this computer as a new one, and import the file there.";
+      case VAULT_NEW_DEVICES: return @"Your list of computers has just grown, so nothing was"
+        @" removed. Look at it again: a lost computer may have let others in.";
       case VAULT_LOCKED: return @"The vault was locked before that was done.";
       case VAULT_BUG: return @"Something went wrong inside Vault. Lock it and unlock it again.";
     }
@@ -486,6 +488,7 @@ tidySite(NSString *s)
 @interface VKDevice ()
 @property (readwrite) NSString *key, *name;
 @property (readwrite) BOOL isThis, isRecoveryCode;
+@property (readwrite, copy) NSArray<NSString *> *letIn;
 @end
 @implementation VKDevice
 @end
@@ -533,6 +536,7 @@ static const NSUInteger undoMost = 50;
   NSDate *_lastSeen;
   NSInteger _secondsLeft;     /* shown when under a minute */
   VKSync *_sync;
+  BOOL _locksNext;            /* asked to lock while it was being opened */
   NSUInteger _working;        /* things asked of the server */
   NSUInteger _unsent;
   NSString *_address;         /* the server's, or nil */
@@ -635,9 +639,16 @@ static const NSUInteger undoMost = 50;
 - (void) opened: (NSArray *)result
 {
   NSError *error = nil;
+  VaultStatus s = (VaultStatus)[result[0] intValue];
+  BOOL locks = _locksNext;
 
-  _isBusy = NO;
-  if (check((VaultStatus)[result[0] intValue], &error))
+  _isBusy = _locksNext = NO;
+  if (s == VAULT_OK && locks)
+    {
+      vault_session_free([result[1] pointerValue]);
+      s = VAULT_LOCKED;
+    }
+  if (check(s, &error))
     {
       VaultText *kept = NULL;
 
@@ -656,6 +667,9 @@ static const NSUInteger undoMost = 50;
     }
   ((VKDone)result[2])(error);
   [self changed];
+  if (s == VAULT_LOCKED)
+    [[NSNotificationCenter defaultCenter] postNotificationName: VKVaultDidLockNotification
+                                                        object: self];
 }
 
 - (NSString *) deviceName
@@ -712,15 +726,18 @@ static const NSUInteger undoMost = 50;
 
 - (void) lock
 {
+  /* It's being opened, and locks as soon as it is. */
+  if (_isBusy)
+    _locksNext = YES;
   if (_session == NULL)
     return;
-  /* Whatever is being asked of the server has the vault, and could keep it for
-   * minutes. The draft was put away before that began. */
-  if (_working == 0)
-    [self keepDraft];
   [_sync stop];
   _sync = nil;
-  vault_session_free(_session);
+  /* Never wait here: something else may have the vault. */
+  (void)withBytes([_draft isTouched] ? [_draft archived] : @"", ^(VaultBytes b) {
+    vault_session_free_keeping(self->_session, [draftKey UTF8String], b);
+    return VAULT_OK;
+  });
   _session = NULL;
   [self forget];
   [[NSNotificationCenter defaultCenter] postNotificationName: VKVaultDidLockNotification
@@ -1740,6 +1757,16 @@ serverError(VaultStatus s, NSString *reason)
       k.name = string(d.name);
       k.isThis = d.is_this;
       k.isRecoveryCode = d.is_recovery_code;
+      NSMutableArray *names = [NSMutableArray array];
+
+      for (size_t j = 0; j < vault_devices_count(all); j++)
+        {
+          VaultDevice o;
+
+          if (vault_devices_let_in(all, i, j) && vault_devices_row(all, j, &o) == VAULT_OK)
+            [names addObject: string(o.name)];
+        }
+      k.letIn = names;
       [a addObject: k];
     }
   vault_devices_free(all);

@@ -8,7 +8,8 @@ use core::ffi::{CStr, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::{Duration, Instant};
 use vault_convert::{csv, keepass, save};
 use vault_crypto::passphrase::Cost;
 use vault_model::entry::Editor;
@@ -46,6 +47,7 @@ pub enum VaultStatus {
     NoServer = 20,
     Diverged = 21,
     Locked = 22,
+    NewDevices = 23,
 }
 
 type Outcome<T = ()> = Result<T, VaultStatus>;
@@ -71,6 +73,7 @@ impl From<vault_store::Error> for VaultStatus {
             E::Removed => Self::Removed,
             E::Diverged => Self::Diverged,
             E::NoServer => Self::NoServer,
+            E::NewDevices => Self::NewDevices,
         }
     }
 }
@@ -99,6 +102,10 @@ impl From<std::io::Error> for VaultStatus {
             _ => Self::Storage,
         }
     }
+}
+
+fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Run a call, turning a panic into a status.
@@ -301,32 +308,84 @@ pub unsafe extern "C" fn vault_generate(out: *mut *mut VaultText) -> VaultStatus
 struct Shared {
     session: Mutex<Option<Session>>,
     closing: AtomicBool,
+    /// A setting to keep just before it's wiped.
+    last: Mutex<Option<(String, Zeroizing<Vec<u8>>)>>,
+    /// Who's waiting for it, and since when.
+    waiting: Mutex<(usize, Option<Instant>)>,
 }
 
-struct Open<'a>(MutexGuard<'a, Option<Session>>);
+struct Open<'a> {
+    shared: &'a Shared,
+    session: Option<MutexGuard<'a, Option<Session>>>,
+}
+
+impl Drop for Open<'_> {
+    fn drop(&mut self) {
+        // Give it back first: whoever locks it meanwhile either gets it, or
+        // has said so by the time we look.
+        self.session = None;
+        if self.shared.closing.load(Ordering::SeqCst) {
+            self.shared.wipe();
+        }
+    }
+}
+
+/// How long someone may wait for a session that itself waits for a server.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 impl Shared {
     /// Wait for whoever has it, unless it's being locked.
     fn open(&self) -> Outcome<Open<'_>> {
-        // A panic while it was held may have left it half changed.
-        let mut s = self.session.lock().map_err(|_| VaultStatus::Bug)?;
-        if self.closing.load(Ordering::SeqCst) {
-            *s = None;
+        {
+            let mut w = held(&self.waiting);
+            w.0 = w.0.saturating_add(1);
+            w.1.get_or_insert_with(Instant::now);
         }
-        if s.is_none() {
+        let s = self.session.lock();
+        {
+            let mut w = held(&self.waiting);
+            w.0 = w.0.saturating_sub(1);
+            w.1 = (w.0 > 0).then(Instant::now);
+        }
+        // A panic while it was held may have left it half changed.
+        let s = Open {
+            shared: self,
+            session: Some(s.map_err(|_| VaultStatus::Bug)?),
+        };
+        if self.closing.load(Ordering::SeqCst) || s.session.as_ref().is_none_or(|s| s.is_none()) {
             return Err(VaultStatus::Locked);
         }
-        Ok(Open(s))
+        Ok(s)
+    }
+
+    /// Whether whoever has the session should stop waiting for a server.
+    fn is_wanted(&self) -> bool {
+        self.closing.load(Ordering::SeqCst)
+            || held(&self.waiting)
+                .1
+                .is_some_and(|t| t.elapsed() > PATIENCE)
     }
 
     /// Wipe it now, or as soon as whoever has it is done.
     fn close(&self) {
         self.closing.store(true, Ordering::SeqCst);
-        match self.session.try_lock() {
-            Ok(mut s) => *s = None,
-            Err(TryLockError::Poisoned(s)) => *s.into_inner() = None,
-            Err(TryLockError::WouldBlock) => {}
+        self.wipe();
+    }
+
+    fn wipe(&self) {
+        let mut s = match self.session.try_lock() {
+            Ok(s) => s,
+            Err(TryLockError::Poisoned(s)) => {
+                *s.into_inner() = None;
+                return;
+            }
+            Err(TryLockError::WouldBlock) => return,
+        };
+        if let (Some(s), Some((name, value))) = (s.as_mut(), held(&self.last).take()) {
+            // Nobody is left to tell.
+            let _ = s.set_setting(&name, &value);
         }
+        *s = None;
     }
 }
 
@@ -335,18 +394,18 @@ impl Shared {
 impl core::ops::Deref for Open<'_> {
     type Target = Session;
     fn deref(&self) -> &Session {
-        match &*self.0 {
-            Some(s) => s,
-            None => unreachable!(),
+        match self.session.as_deref() {
+            Some(Some(s)) => s,
+            _ => unreachable!(),
         }
     }
 }
 #[allow(clippy::unreachable)]
 impl core::ops::DerefMut for Open<'_> {
     fn deref_mut(&mut self) -> &mut Session {
-        match &mut *self.0 {
-            Some(s) => s,
-            None => unreachable!(),
+        match self.session.as_deref_mut() {
+            Some(Some(s)) => s,
+            _ => unreachable!(),
         }
     }
 }
@@ -360,6 +419,8 @@ impl VaultSession {
         Self(Arc::new(Shared {
             session: Mutex::new(Some(s)),
             closing: AtomicBool::new(false),
+            last: Mutex::new(None),
+            waiting: Mutex::new((0, None)),
         }))
     }
 }
@@ -449,6 +510,22 @@ pub unsafe extern "C" fn vault_restore_copy(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_session_free(session: *mut VaultSession) {
+    // SAFETY: vault.h's contract.
+    unsafe { free(session) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_session_free_keeping(
+    session: *mut VaultSession,
+    name: *const c_char,
+    value: VaultBytes,
+) {
+    let _ = call(|| {
+        // SAFETY: vault.h's contract.
+        let (s, name, value) = unsafe { (object(session)?, string(name)?, value.get()?) };
+        *held(&s.0.last) = Some((name.to_owned(), Zeroizing::new(value.to_vec())));
+        Ok(())
+    });
     // SAFETY: vault.h's contract.
     unsafe { free(session) }
 }
@@ -1055,9 +1132,10 @@ pub unsafe extern "C" fn vault_import(
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let s = &mut *object(session)?.0.open()?;
+            // Reading a file can take minutes, so nothing else waits for that.
+            let shared = &object(session)?.0;
+            let vault = shared.open()?.default_vault()?;
             let file = Zeroizing::new(std::fs::read(string(path)?)?);
-            let vault = s.default_vault()?;
             let read = if keepass::is(&file) {
                 let key = if key_file.is_null() {
                     None
@@ -1068,7 +1146,7 @@ pub unsafe extern "C" fn vault_import(
             } else {
                 csv::read(&file, vault)?
             };
-            let done = read.import(s)?;
+            let done = read.import(&mut *shared.open()?)?;
             Ok(VaultReport {
                 added: done.added,
                 already: done.already,

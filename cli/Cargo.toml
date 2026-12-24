@@ -18,6 +18,7 @@ vault-crypto.workspace = true
 vault-model.workspace = true
 vault-store.workspace = true
 vault-sync.workspace = true
+vault-verify.workspace = true
 lexopt = "0.3"
 rustix = { version = "1", features = ["fs", "process", "termios"] }
 zeroize.workspace = true

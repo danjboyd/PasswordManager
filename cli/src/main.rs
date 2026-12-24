@@ -2,6 +2,7 @@
 
 mod ask;
 mod server;
+mod shared;
 
 use lexopt::prelude::*;
 use std::io::{self, Write};
@@ -50,6 +51,26 @@ To use the same vault on several computers, through a server of your own:
   vault devices                List computers and recovery codes
   vault remove-device NAME     Shut one out. Change the passwords it knew
 
+To share with other people on that server:
+  vault me                     Show your code. Others need it to share with you
+  vault vaults                 List your vaults and who is in them
+  vault new-vault NAME         Make a vault to share. Your own stays private
+  vault share VAULT PERSON     Let someone in, by any name you like for them.
+                               Asks for their code. --owner lets them share too
+  vault unshare VAULT PERSON   Shut someone out, and list what they could see
+  vault rename-vault VAULT NAME
+  vault move ENTRY VAULT       Move an entry. My own vault is called private
+
+For companies, so that a vault outlives someone's passphrase:
+  vault company-recovery start ADDRESS
+                               Make recovery pieces, of which any two work.
+                               Asks for an invitation. --pieces N makes N, not 3
+  vault share VAULT PERSON --recovery
+                               Allow it for a vault, with the code on the pieces
+  vault company-recovery use ADDRESS
+                               With two pieces, let someone into those vaults
+
+For add: --in VAULT puts it in a shared vault.
 For add and edit:
   --username TEXT   --site TEXT (repeat for more)   --category TEXT
   --kind login|wifi|card|note   --network TEXT   --title TEXT (edit)
@@ -112,6 +133,9 @@ struct Args {
     help: bool,
     restored: bool,
     yes: bool,
+    within: Option<String>,
+    owner: bool,
+    pieces: Option<u8>,
 }
 
 fn args() -> Result<Args, Failure> {
@@ -139,6 +163,9 @@ fn args() -> Result<Args, Failure> {
             Long("generate") => a.generate = true,
             Long("server-was-restored") => a.restored = true,
             Long("yes") => a.yes = true,
+            Long("in") => a.within = Some(p.value()?.string()?),
+            Long("owner") => a.owner = true,
+            Long("pieces") => a.pieces = Some(p.value()?.parse()?),
             _ => return Err(arg.unexpected().into()),
         }
     }
@@ -263,17 +290,18 @@ fn line(s: &Summary) -> String {
         s.text(field::CATEGORY),
     ]);
     parts.retain(|p| !p.is_empty());
-    // Other people's text must not reach the terminal as commands to it.
-    parts
-        .join("  ·  ")
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
+    plain(&parts.join("  ·  "))
+}
+
+/// Other people's text must not reach the terminal as commands to it.
+fn plain(text: &str) -> String {
+    text.replace(char::is_control, " ")
 }
 
 fn list(s: &Session, a: &Args, words: &[String]) -> Outcome {
     let rows = if a.deleted { s.deleted() } else { s.list() };
     let want: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    let names = shared::labels(s);
     let mut out = io::stdout().lock();
     for l in rows {
         if want.iter().all(|w| matches(l.summary, w)) {
@@ -282,7 +310,8 @@ fn list(s: &Session, a: &Args, words: &[String]) -> Outcome {
             } else {
                 ""
             };
-            writeln!(out, "{}  {}{choice}", short(l.id), line(l.summary))?;
+            let within = names.get(&l.vault).map_or("", String::as_str);
+            writeln!(out, "{}  {}{within}{choice}", short(l.id), line(l.summary))?;
         }
     }
     if !s.unreadable().is_empty() {
@@ -291,6 +320,7 @@ fn list(s: &Session, a: &Args, words: &[String]) -> Outcome {
             s.unreadable().len()
         );
     }
+    shared::warn(s);
     Ok(())
 }
 
@@ -418,8 +448,12 @@ fn add(s: &mut Session, mut a: Args) -> Outcome {
         Kind::Card if !a.ask.contains(&field::CARD_NUMBER) => a.ask.insert(0, field::CARD_NUMBER),
         _ => {}
     }
+    // A wrong name should be found before anything is typed.
+    let vault = match &a.within {
+        Some(name) => shared::pick(s, name)?.id,
+        None => s.default_vault()?,
+    };
     let secrets = asked(&a)?;
-    let vault = s.default_vault()?;
     let made = a.generate;
     let done = s.add(vault, |e| apply(&a, e, secrets))?;
     println!("Added {}.", short(done.entry));
@@ -653,6 +687,14 @@ fn run() -> Outcome {
         "pair" => server::pair(&a, rest),
         "allow" => server::allow(&mut unlock(&a)?, a.yes),
         "devices" => server::devices(&unlock(&a)?),
+        "me" => shared::me(&unlock(&a)?),
+        "vaults" => shared::vaults(&unlock(&a)?),
+        "new-vault" => shared::new(&mut unlock(&a)?, rest),
+        "share" => shared::share(&mut unlock(&a)?, &a, rest),
+        "unshare" => shared::unshare(&mut unlock(&a)?, rest),
+        "rename-vault" => shared::rename(&mut unlock(&a)?, rest),
+        "move" => shared::move_entry(&mut unlock(&a)?, rest),
+        "company-recovery" => shared::company(&a, rest),
         "remove-device" => server::remove(&mut unlock(&a)?, rest),
         other => Err(format!("there is no command called {other}. See vault --help").into()),
     }

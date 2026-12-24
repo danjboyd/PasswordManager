@@ -1,12 +1,12 @@
 //! The part that talks to a server, from any thread.
 
 use super::*;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, mpsc};
 use vault_model::DeviceId;
 use vault_store::Error;
 use vault_store::pairing::{Asking, Pairing};
 use vault_store::session::relay::{Relay, Step};
-use vault_store::session::sync::{Synced, Wire};
+use vault_store::session::sync::{Reply, Synced, Wire};
 use vault_sync::{Https, Invitation, Notices};
 use vault_verify::DeviceType;
 
@@ -38,8 +38,41 @@ impl From<Synced> for VaultSynced {
     }
 }
 
-fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
+/// A connection for whoever holds a session: it stops waiting for the server
+/// once `enough` says so. A server that answers slowly, or never, can't keep a
+/// vault from being locked.
+struct Patient<F: Fn() -> bool, W = Https> {
+    line: W,
+    enough: F,
+}
+
+impl<F: Fn() -> bool, W: Wire + Clone + Send + 'static> Wire for Patient<F, W> {
+    fn send(
+        &mut self,
+        method: &str,
+        path: &str,
+        token: Option<&[u8; 32]>,
+        body: Option<&Value>,
+    ) -> vault_store::Result<Reply> {
+        let (tell, told) = mpsc::channel();
+        let mut line = self.line.clone();
+        let (method, path) = (method.to_owned(), path.to_owned());
+        let (token, body) = (token.copied().map(Zeroizing::new), body.cloned());
+        // What's left behind has the token and sealed data, and ends by itself.
+        let _ = std::thread::Builder::new()
+            .spawn(move || {
+                let r = line.send(&method, &path, token.as_deref(), body.as_ref());
+                let _ = tell.send(r);
+            })
+            .map_err(|e| Error::Offline(e.to_string()))?;
+        loop {
+            match told.recv_timeout(Duration::from_millis(50)) {
+                Ok(r) => return r,
+                Err(mpsc::RecvTimeoutError::Timeout) if !(self.enough)() => {}
+                Err(_) => return Err(Error::Offline("the server took too long".into())),
+            }
+        }
+    }
 }
 
 impl VaultServer {
@@ -52,6 +85,14 @@ impl VaultServer {
         let line = Https::new(&link.address, &link.pin)?;
         *held(&self.line) = Some(line.clone());
         Ok(line)
+    }
+
+    /// The same, for use while holding the session.
+    fn patient<W>(&self, line: W) -> Patient<impl Fn() -> bool + '_, W> {
+        Patient {
+            line,
+            enough: || self.session.is_wanted(),
+        }
     }
 
     /// Remember why, since a status can't say.
@@ -80,9 +121,13 @@ impl VaultServer {
                 }
                 Ok(Step::Done(d)) => break Ok(d),
                 Ok(Step::Large) if confirmed => {
+                    let mut line = self.patient(line.clone());
                     break self.session.open()?.sync_restored(&mut line);
                 }
-                Ok(Step::Large) => break self.session.open()?.sync(&mut line),
+                Ok(Step::Large) => {
+                    let mut line = self.patient(line.clone());
+                    break self.session.open()?.sync(&mut line);
+                }
                 Err(e) => break Err(e),
             }
         };
@@ -159,7 +204,7 @@ pub unsafe extern "C" fn vault_server_join(
         // SAFETY: vault.h's contract.
         let (server, text) = unsafe { (object(server)?, invitation.text()?) };
         let i = Invitation::read(text).map_err(|_| VaultStatus::BadArgument)?;
-        let mut w = Https::new(&i.address, &i.pin)?;
+        let mut w = server.patient(Https::new(&i.address, &i.pin)?);
         let mut s = server.session.open()?;
         server.told(s.join(&mut w, &i.address, &i.pin, &i.code))
     })
@@ -219,7 +264,7 @@ pub unsafe extern "C" fn vault_server_reconnect(
             )
         };
         let at = vault_sync::address(at).map_err(|_| VaultStatus::BadArgument)?;
-        let mut w = Https::new(&at, &pin)?;
+        let mut w = server.patient(Https::new(&at, &pin)?);
         let mut s = server.session.open()?;
         let r = s.reconnect(&mut w, &at, &pin, code.as_slice(), was_restored);
         if let Err(Error::Restored(n)) = r {
@@ -278,7 +323,16 @@ pub unsafe extern "C" fn vault_listener_free(listener: *mut VaultListener) {
 
 /// The computers and recovery codes that can open a vault.
 #[derive(Debug)]
-pub struct VaultDevices(Vec<(DeviceId, String, bool, bool)>);
+pub struct VaultDevices(Vec<Row>);
+
+#[derive(Debug)]
+struct Row {
+    id: DeviceId,
+    name: String,
+    is_this: bool,
+    is_code: bool,
+    let_in: Vec<DeviceId>,
+}
 
 /// As in `vault.h`.
 #[repr(C)]
@@ -300,9 +354,12 @@ pub unsafe extern "C" fn vault_devices(
         give(out, || {
             let s = object(session)?.0.open()?;
             let own = s.device_id();
-            let all = s.devices()?.into_iter().map(|(d, name)| {
-                let code = d.kind == DeviceType::Recovery;
-                (d.id, name, Some(d.id) == own, code)
+            let all = s.devices()?.into_iter().map(|(d, name)| Row {
+                id: d.id,
+                name,
+                is_this: Some(d.id) == own,
+                is_code: d.kind == DeviceType::Recovery,
+                let_in: s.let_in_by(d.id),
             });
             Ok(VaultDevices(all.collect()))
         })
@@ -324,17 +381,29 @@ pub unsafe extern "C" fn vault_devices_row(
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         let row = object(devices)?.0.get(index).ok_or(VaultStatus::NotFound)?;
-        let (id, name, is_this, is_recovery_code) = row;
         put(
             out,
             VaultDevice {
-                id: VaultId { bytes: id.0 },
-                is_this: *is_this,
-                is_recovery_code: *is_recovery_code,
-                name: VaultBytes::of(name.as_bytes()),
+                id: VaultId { bytes: row.id.0 },
+                is_this: row.is_this,
+                is_recovery_code: row.is_code,
+                name: VaultBytes::of(row.name.as_bytes()),
             },
         );
         Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_devices_let_in(
+    devices: *const VaultDevices,
+    by: usize,
+    index: usize,
+) -> bool {
+    // SAFETY: vault.h's contract.
+    ask(false, || unsafe {
+        let all = &object(devices).ok()?.0;
+        Some(all.get(by)?.let_in.contains(&all.get(index)?.id))
     })
 }
 
@@ -351,7 +420,7 @@ fn with_line<T>(
     f: impl FnOnce(&mut Session, Option<&mut dyn Wire>) -> vault_store::Result<T>,
 ) -> Outcome<T> {
     let mut line = match server.line() {
-        Ok(l) => Some(l),
+        Ok(l) => Some(server.patient(l)),
         Err(VaultStatus::NoServer) => None,
         Err(e) => return Err(e),
     };
@@ -400,7 +469,7 @@ pub unsafe extern "C" fn vault_server_asking(
     call(|| unsafe {
         give(out, || {
             let (server, code) = (object(server)?, code.text()?);
-            let mut line = server.line()?;
+            let mut line = server.patient(server.line()?);
             let r = server.session.open()?.asking(&mut line, code);
             Ok(VaultAsking(server.told(r)?))
         })
@@ -425,7 +494,7 @@ pub unsafe extern "C" fn vault_server_accept(
     call(|| {
         // SAFETY: vault.h's contract.
         let (server, asking) = unsafe { (object(server)?, object(asking)?) };
-        let mut line = server.line()?;
+        let mut line = server.patient(server.line()?);
         let r = server.session.open()?.accept(&mut line, &asking.0);
         server.told(r).map(drop)
     })
@@ -436,6 +505,9 @@ pub unsafe extern "C" fn vault_asking_free(asking: *mut VaultAsking) {
     // SAFETY: vault.h's contract.
     unsafe { free(asking) }
 }
+
+/// How long a new computer fetches before it shows what it has.
+const FIRST_SYNC: Duration = Duration::from_secs(30);
 
 /// This computer, waiting for one that has the vault.
 #[derive(Debug)]
@@ -501,7 +573,11 @@ pub unsafe extern "C" fn vault_pairing_finish(
                 return Err(VaultStatus::NotFound);
             };
             // The vault is here now. What it couldn't fetch comes later.
-            let _ = s.sync(&mut *line);
+            let end = Instant::now().checked_add(FIRST_SYNC);
+            let _ = s.sync(&mut Patient {
+                line: line.clone(),
+                enough: || end.is_none_or(|e| Instant::now() > e),
+            });
             Ok(VaultSession::new(s))
         })
     });
@@ -648,4 +724,80 @@ pub unsafe extern "C" fn vault_server_change_passphrase(
         }
         Ok(s.set_passphrase(new, cost)?)
     })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    /// A server that takes a request and never answers.
+    #[derive(Clone)]
+    struct Silent(mpsc::Sender<()>);
+
+    impl Wire for Silent {
+        fn send(
+            &mut self,
+            _: &str,
+            _: &str,
+            _: Option<&[u8; 32]>,
+            _: Option<&Value>,
+        ) -> vault_store::Result<Reply> {
+            self.0.send(()).unwrap();
+            std::thread::sleep(Duration::from_secs(60));
+            Err(Error::Offline("at last".into()))
+        }
+    }
+
+    /// Something that has the session while it waits for that server.
+    fn stuck(path: &Path) -> (VaultSession, std::thread::JoinHandle<bool>) {
+        let s = Session::create(path, b"invented", "Test", Cost::MINIMUM).unwrap();
+        let s = VaultSession::new(s);
+        let server = VaultServer {
+            session: s.0.clone(),
+            line: Mutex::new(None),
+            reason: Mutex::new(None),
+        };
+        let (tell, asked) = mpsc::channel();
+        let t = std::thread::spawn(move || {
+            let mut line = server.patient(Silent(tell));
+            let _s = server.session.open().unwrap();
+            let r = line.send("GET", "/v1/vaults", None, None);
+            matches!(r, Err(Error::Offline(_)))
+        });
+        asked.recv_timeout(Duration::from_secs(5)).unwrap();
+        (s, t)
+    }
+
+    #[test]
+    fn locking_waits_for_nobody() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v");
+        let (s, busy) = stuck(&path);
+        let shared = s.0.clone();
+        let start = Instant::now();
+        let draft = VaultBytes::of(b"half an entry");
+        // SAFETY: this is the only pointer to it, and both texts outlive the call.
+        unsafe {
+            vault_session_free_keeping(Box::into_raw(Box::new(s)), c"draft".as_ptr(), draft);
+        }
+        assert!(start.elapsed() < Duration::from_millis(40));
+        assert!(busy.join().unwrap());
+        assert!(start.elapsed() < Duration::from_millis(500));
+        // Nothing is left of it, and the draft is in the file.
+        assert!(held(&shared.session).is_none());
+        let s = Locked::open(&path).unwrap().unlock(b"invented");
+        let kept = s.map_err(|(_, e)| e).unwrap().setting("draft").unwrap();
+        assert_eq!(kept.unwrap().as_slice(), b"half an entry");
+    }
+
+    #[test]
+    fn a_silent_server_doesnt_keep_the_vault_from_its_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let (s, busy) = stuck(&dir.path().join("v"));
+        let start = Instant::now();
+        assert!(s.0.open().unwrap().list().is_empty());
+        assert!(start.elapsed() < Duration::from_secs(4));
+        assert!(busy.join().unwrap());
+    }
 }
