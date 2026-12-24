@@ -494,10 +494,15 @@ static const NSUInteger undoMost = 50;
 
 + (NSString *) defaultPath
 {
+#ifdef __APPLE__
+  NSString *data = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
+    NSUserDomainMask, YES) firstObject];
+#else
   NSString *data = [[[NSProcessInfo processInfo] environment] objectForKey: @"XDG_DATA_HOME"];
 
   if (![data isAbsolutePath])
     data = [NSHomeDirectory() stringByAppendingPathComponent: @".local/share"];
+#endif
   return [data stringByAppendingPathComponent: @"Vault/Vault.db"];
 }
 
@@ -583,7 +588,7 @@ static const NSUInteger undoMost = 50;
 
 - (NSString *) deviceName
 {
-  return [[NSProcessInfo processInfo] hostName] ?: @"";
+  return _deviceName ?: [[NSProcessInfo processInfo] hostName] ?: @"";
 }
 
 - (BOOL) makeFolder
@@ -1232,7 +1237,8 @@ setField(VaultEdit *edit, VKField f, NSString *text)
 {
   if (b.length == 0)
     return VKCheck(VAULT_NOT_FOUND, error);
-  if (!VKCheck(vault_copy([_tool fileSystemRepresentation], b), error))
+  if (!VKCheck(_copier != nil ? (_copier(VKText(b)) ? VAULT_OK : VAULT_NO_CLIPBOARD)
+              : vault_copy([_tool fileSystemRepresentation], b), error))
     return NO;
   [self say: [NSString stringWithFormat:
     @"%@ copied. It leaves the clipboard in 30 seconds.", name]];

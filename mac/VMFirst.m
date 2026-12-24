@@ -1,0 +1,514 @@
+#import "VMMain.h"
+#import "VMLook.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+
+typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
+
+@implementation VMFirst
+{
+  VKVault *_vault;
+  void (^_opened)(void);
+  NSStackView *_column;
+  NSTextField *_pass, *_again, *_server, *_code, *_problem, *_strength;
+  NSButton *_go, *_back;
+  VMWay _way;
+  NSString *_copy;
+  NSURL *_page;
+  BOOL _waits, _stops;
+}
+
+- (instancetype) initWithVault: (VKVault *)vault opened: (void (^)(void))opened
+{
+  if ((self = [super initWithNibName: nil bundle: nil]) != nil)
+    {
+      _vault = vault;
+      _opened = [opened copy];
+    }
+  return self;
+}
+
+- (void) loadView
+{
+  NSView *v = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 900, 600)];
+
+  _column = [NSStackView new];
+  [_column setOrientation: NSUserInterfaceLayoutOrientationVertical];
+  [_column setAlignment: NSLayoutAttributeLeading];
+  [_column setSpacing: 8];
+  [_column setTranslatesAutoresizingMaskIntoConstraints: NO];
+  [v addSubview: _column];
+  [NSLayoutConstraint activateConstraints: @[
+    [[_column centerXAnchor] constraintEqualToAnchor: [v centerXAnchor]],
+    [[_column centerYAnchor] constraintEqualToAnchor: [v centerYAnchor]],
+    [[_column widthAnchor] constraintEqualToConstant: 380],
+  ]];
+  [self setView: v];
+}
+
+/* ---- Pieces ---- */
+
+- (void) clear: (NSString *)title text: (NSString *)text
+{
+  (void)[self view];
+  for (NSTextField *f in [self fields])
+    [f setStringValue: @""];
+  _pass = _again = _server = _code = _strength = nil;
+  _go = _back = nil;
+  for (NSView *v in [[_column arrangedSubviews] copy])
+    [v removeFromSuperview];
+  [self add: VMLabel(title, VMFont(26, NSFontWeightMedium), [NSColor labelColor]) after: 6];
+  if ([text length] > 0)
+    [self add: VMWords(text) after: 18];
+  _problem = VMWords(@"");
+}
+
+- (void) add: (NSView *)v after: (CGFloat)gap
+{
+  [_column addArrangedSubview: v];
+  [[[v widthAnchor] constraintLessThanOrEqualToConstant: 380] setActive: YES];
+  [_column setCustomSpacing: gap afterView: v];
+}
+
+- (NSTextField *) field: (NSString *)label secret: (BOOL)secret
+{
+  NSTextField *f = secret ? [NSSecureTextField new] : [NSTextField new];
+
+  [f setAccessibilityLabel: label];
+  [f setControlSize: NSControlSizeLarge];
+  [f setDelegate: self];
+  [self add: VMLabel(label, [NSFont systemFontOfSize: 12], [NSColor secondaryLabelColor]) after: 4];
+  [self add: f after: 12];
+  [[[f widthAnchor] constraintEqualToConstant: 380] setActive: YES];
+  return f;
+}
+
+- (NSArray<NSTextField *> *) fields
+{
+  NSMutableArray *a = [NSMutableArray array];
+
+  for (NSTextField *f in @[_code ?: [NSNull null], _server ?: [NSNull null], _pass ?: [NSNull null],
+                           _again ?: [NSNull null]])
+    if ((id)f != [NSNull null])
+      [a addObject: f];
+  return a;
+}
+
+- (void) go: (NSString *)title action: (SEL)action back: (BOOL)back
+{
+  NSStackView *row = [NSStackView new];
+
+  _go = VMButton(title, self, action);
+  [_go setControlSize: NSControlSizeLarge];
+  [_go setKeyEquivalent: @"\r"];
+  if (back)
+    {
+      _back = VMButton(@"Back", self, @selector(back:));
+      [_back setControlSize: NSControlSizeLarge];
+      [_back setKeyEquivalent: @"\e"];
+      [row addArrangedSubview: _back];
+    }
+  [row addArrangedSubview: _go];
+  [self add: _problem after: 10];
+  [self add: row after: 0];
+}
+
+- (void) busy: (BOOL)busy saying: (NSString *)words
+{
+  [_problem setStringValue: words];
+  for (NSControl *c in [self fields])
+    [c setEnabled: !busy];
+  [_go setEnabled: !busy];
+  [_back setEnabled: !busy];
+}
+
+- (void) say: (NSString *)words at: (NSTextField *)field
+{
+  [self busy: NO saying: words];
+  [[[self view] window] makeFirstResponder: field];
+  if ([words length] > 0)
+    NSAccessibilityPostNotificationWithUserInfo([[self view] window],
+      NSAccessibilityAnnouncementRequestedNotification,
+      @{ NSAccessibilityAnnouncementKey: words,
+         NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh) });
+}
+
+/* ---- Screens ---- */
+
+- (void) show
+{
+  if ([_vault exists])
+    {
+      [self clear: @"Vault is locked" text: @""];
+      _pass = [self field: @"Passphrase" secret: YES];
+      [self go: @"Unlock" action: @selector(unlock:) back: NO];
+      [[[self view] window] makeFirstResponder: _pass];
+      return;
+    }
+  [self clear: @"Welcome to Vault"
+         text: @"Your passwords stay on this Mac, encrypted. No account and no server are needed."];
+  [self way: @"Start" action: @selector(start:) main: YES];
+  [self way: @"Join another computer of yours…" action: @selector(join:) main: NO];
+  [self way: @"Restore a saved copy…" action: @selector(useCopy:) main: NO];
+  [self way: @"I lost my computers…" action: @selector(recover:) main: NO];
+}
+
+- (void) way: (NSString *)title action: (SEL)action main: (BOOL)main
+{
+  NSButton *b = VMButton(title, self, action);
+
+  [b setControlSize: NSControlSizeLarge];
+  if (main)
+    [b setKeyEquivalent: @"\r"];
+  [self add: b after: main ? 18 : 8];
+}
+
+- (void) start: (id)sender { (void)sender; [self askFor: VMStart]; }
+- (void) join: (id)sender { (void)sender; [self askFor: VMJoin]; }
+- (void) recover: (id)sender { (void)sender; [self askFor: VMRecover]; }
+
+- (void) useCopy: (id)sender
+{
+  NSOpenPanel *p = [NSOpenPanel openPanel];
+
+  (void)sender;
+  [p setAllowedContentTypes: @[[UTType typeWithFilenameExtension: @"vaultcopy"]]];
+  [p beginSheetModalForWindow: [[self view] window] completionHandler: ^(NSModalResponse r) {
+    if (r != NSModalResponseOK)
+      return;
+    self->_copy = [[p URL] path];
+    [self askFor: VMCopy];
+  }];
+}
+
+- (void) askFor: (VMWay)way
+{
+  static NSString *const titles[] = { @"Choose a passphrase", @"Join your other computer",
+    @"Restore a saved copy", @"Get everything back" };
+  static NSString *const texts[] = {
+    @"It opens the vault on this Mac. Four or more unrelated words are easy to remember and hard to guess.",
+    @"Your other computer shows the server’s address in its settings. The passphrase is for this Mac only.",
+    @"Type the recovery code you wrote down, then choose the passphrase this Mac’s vault will open with.",
+    @"Type your server’s address and the recovery code you wrote down. Then choose a passphrase for this Mac." };
+  static NSString *const goes[] = { @"Make the vault", @"Show the code", @"Restore", @"Get it back" };
+
+  _way = way;
+  [self clear: titles[way] text: texts[way]];
+  if (way == VMCopy || way == VMRecover)
+    _code = [self field: @"Recovery code" secret: NO];
+  if (way == VMJoin || way == VMRecover)
+    _server = [self field: @"Server’s address" secret: NO];
+  _pass = [self field: @"Passphrase" secret: YES];
+  _strength = VMWords(@"");
+  [_column setCustomSpacing: 4 afterView: _pass];
+  [self add: _strength after: 8];
+  _again = [self field: @"The same again" secret: YES];
+  [self go: goes[way] action: @selector(make:) back: YES];
+  [[[self view] window] makeFirstResponder: [[self fields] firstObject]];
+}
+
+- (void) controlTextDidChange: (NSNotification *)n
+{
+  if ([n object] == _pass)
+    [_strength setStringValue: [VKVault strengthText: [_pass stringValue]]];
+}
+
+/* Return goes on to the next empty field before it presses the button. */
+- (BOOL) control: (NSControl *)c textView: (NSTextView *)t doCommandBySelector: (SEL)a
+{
+  (void)c; (void)t;
+  if (a != @selector(insertNewline:))
+    return NO;
+  for (NSTextField *f in [self fields])
+    if (f != c && [[f stringValue] length] == 0)
+      {
+        [[[self view] window] makeFirstResponder: f];
+        return YES;
+      }
+  [_go performClick: nil];
+  return YES;
+}
+
+- (void) back: (id)sender
+{
+  (void)sender;
+  if (_waits)
+    {
+      _stops = YES;
+      [_back setEnabled: NO];
+      [_problem setStringValue: @"Stopping…"];
+      [_vault stopPairing];
+    }
+  else if (![_vault isBusy])
+    [self show];
+}
+
+/* ---- Opening ---- */
+
+- (void) open
+{
+  for (NSTextField *f in [self fields])
+    [f setStringValue: @""];
+  _opened();
+}
+
+- (void) unlock: (id)sender
+{
+  (void)sender;
+  if ([[_pass stringValue] length] == 0 || [_vault isBusy])
+    return;
+  [self busy: YES saying: @"Unlocking…"];
+  [_vault unlockWithPassphrase: [_pass stringValue] done: ^(NSError *error) {
+    if (error == nil)
+      {
+        [self open];
+        return;
+      }
+    [self->_pass setStringValue: @""];
+    [self say: [error localizedDescription] at: self->_pass];
+  }];
+}
+
+- (void) make: (id)sender
+{
+  NSString *p = [_pass stringValue];
+  VKDone done = ^(NSError *error) {
+    if (error != nil)
+      [self say: [error localizedDescription] at: self->_code ?: self->_pass];
+    else
+      [self open];
+  };
+
+  (void)sender;
+  if ([_vault isBusy])
+    return;
+  if ([p length] == 0)
+    {
+      [self say: @"Type a passphrase first." at: _pass];
+      return;
+    }
+  if (![p isEqualToString: [_again stringValue]])
+    {
+      [_again setStringValue: @""];
+      [self say: @"The two don’t match. Type it again." at: _again];
+      return;
+    }
+  switch (_way)
+    {
+    case VMStart:
+      [self busy: YES saying: @"Making your vault…"];
+      [_vault createWithPassphrase: p done: ^(NSError *error) {
+        if (error != nil)
+          done(error);
+        else
+          [self offerWaysBack];
+      }];
+      break;
+    case VMCopy:
+      [self busy: YES saying: @"Restoring your passwords…"];
+      [_vault restoreCopy: _copy recoveryCode: [_code stringValue] passphrase: p done: done];
+      break;
+    case VMJoin:
+      [self busy: YES saying: @"Reaching the server…"];
+      [self joinWith: p];
+      break;
+    case VMRecover:
+      [self busy: YES saying: @"Reaching the server…"];
+      [self recoverWith: p];
+      break;
+    }
+}
+
+- (void) joinWith: (NSString *)p
+{
+  NSString *address = [_server stringValue];
+
+  [_vault pairWithServer: address passphrase: p showCode: ^(NSString *code) {
+    NSTextField *l;
+
+    self->_waits = YES;
+    self->_stops = NO;
+    [self clear: @"Type this on your other computer"
+           text: @"In its settings, choose Let a computer in. The code works once, for 10 minutes."];
+    l = VMLabel(code, [NSFont monospacedSystemFontOfSize: 20 weight: NSFontWeightMedium], [NSColor labelColor]);
+    [l setLineBreakMode: NSLineBreakByWordWrapping];
+    [l setMaximumNumberOfLines: 0];
+    [l setAccessibilityLabel: @"Code"];
+    [self add: l after: 18];
+    [self go: @"Waiting…" action: NULL back: YES];
+    [self->_go setHidden: YES];
+    [self->_back setTitle: @"Stop"];
+  } done: ^(NSError *error) {
+    BOOL waited = self->_waits;
+
+    self->_waits = NO;
+    if (error == nil)
+      {
+        [self open];
+        return;
+      }
+    if (waited)
+      {
+        [self askFor: VMJoin];
+        [self->_server setStringValue: address];
+      }
+    [self say: waited && self->_stops ? @"" : [error localizedDescription] at: self->_server];
+  }];
+}
+
+- (void) recoverWith: (NSString *)p
+{
+  NSString *address = [_server stringValue], *code = [_code stringValue];
+  void (^go)(NSString *) = ^(NSString *print) {
+    [self busy: YES saying: @"Fetching your passwords…"];
+    [self->_vault recoverFromServer: address fingerprint: print recoveryCode: code passphrase: p
+                               open: ^(NSString *url) {
+      NSURL *u = [NSURL URLWithString: url];
+
+      [self busy: YES saying: @"Waiting for you to sign in, in your browser…"];
+      if (u == nil || ![[NSWorkspace sharedWorkspace] openURL: u])
+        [self->_vault stopSignIn];
+    } done: ^(NSError *error) {
+      if (error != nil)
+        {
+          [self say: [error localizedDescription] at: self->_code];
+          return;
+        }
+      [self open];
+      [self->_vault say: @"Everything is back. Now remove the computers you lost, in Settings."];
+    }];
+  };
+
+  [_vault meetServer: address done: ^(NSString *print, NSError *error) {
+    NSAlert *a;
+
+    if (print == nil)
+      {
+        [self say: [error localizedDescription] at: self->_server];
+        return;
+      }
+    if ([print length] == 0)
+      {
+        go(print);
+        return;
+      }
+    a = [NSAlert new];
+    [a setMessageText: @"Is this your server?"];
+    [a setInformativeText: [@"Its certificate is its own, so compare it. An invitation from its"
+      @" administrator ends with this:\n\n" stringByAppendingString: print]];
+    [a addButtonWithTitle: @"They match"];
+    [a addButtonWithTitle: @"Cancel"];
+    [a beginSheetModalForWindow: [[self view] window] completionHandler: ^(NSModalResponse r) {
+      if (r == NSAlertFirstButtonReturn)
+        go(print);
+      else
+        [self busy: NO saying: @""];
+    }];
+  }];
+}
+
+/* Right after starting. Both can wait: the window's foot keeps a reminder. */
+- (void) offerWaysBack
+{
+  [self clear: @"If you forget the passphrase"
+         text: @"Nobody can reset it. A recovery code on paper brings everything back, with a server or"
+    @" with a saved copy. Both are in Settings too, under Recovery."];
+  [self way: @"Make a recovery code" action: @selector(makeCode:) main: NO];
+  [self way: @"Save a copy in a folder…" action: @selector(saveCopy:) main: NO];
+  [self go: @"Go to my passwords" action: @selector(finish:) back: NO];
+}
+
+- (void) finish: (id)sender { (void)sender; [self open]; }
+
+- (void) makeCode: (NSButton *)b
+{
+  [b setEnabled: NO];
+  VMShowNewCode([[self view] window], [_vault mainServer], ^(NSString *problem) {
+    [b setEnabled: [problem length] > 0];
+    [self->_problem setStringValue: problem];
+  });
+}
+
+- (void) saveCopy: (id)sender
+{
+  (void)sender;
+  VMSaveCopy([[self view] window], _vault, ^(NSString *words) {
+    [self->_problem setStringValue: words];
+  });
+}
+
+@end
+
+/* ---- Shared with Settings ---- */
+
+void
+VMShowNewCode(NSWindow *window, VKServer *server, void (^done)(NSString *problem))
+{
+  [server addRecoveryCode: ^(NSString *code, NSError *error) {
+    NSAlert *a = [NSAlert new];
+    NSTextField *l;
+
+    if (code == nil)
+      {
+        done([error localizedDescription] ?: @"That didn’t work.");
+        return;
+      }
+    l = VMLabel(code, [NSFont monospacedSystemFontOfSize: 15 weight: NSFontWeightMedium], [NSColor labelColor]);
+    [l setLineBreakMode: NSLineBreakByWordWrapping];
+    [l setMaximumNumberOfLines: 0];
+    [l setPreferredMaxLayoutWidth: 300];
+    [l setAccessibilityLabel: @"Recovery code"];
+    [l setFrameSize: [l fittingSize]];
+    [a setMessageText: @"Your recovery code"];
+    [a setInformativeText: @"Write it down or print it, and keep it away from this Mac. Whoever has it"
+      @" and your server or a saved copy can read everything. It isn’t shown again."];
+    [a setAccessoryView: l];
+    [a addButtonWithTitle: @"I wrote it down"];
+    [a addButtonWithTitle: @"Print…"];
+    [a beginSheetModalForWindow: window completionHandler: ^(NSModalResponse r) {
+      if (r == NSAlertSecondButtonReturn)
+        VMPrintCode(code);
+      [l setStringValue: @""];
+      done(@"");
+    }];
+  }];
+}
+
+void
+VMPrintCode(NSString *code)
+{
+  NSTextView *t = [[NSTextView alloc] initWithFrame: NSMakeRect(0, 0, 450, 600)];
+
+  [t setString: [NSString stringWithFormat: @"Vault recovery code\n\n%@\n\nKeep this paper safe. It opens"
+    @" your vault together with your server or a saved copy.", code]];
+  [t setFont: [NSFont monospacedSystemFontOfSize: 14 weight: NSFontWeightRegular]];
+  /* The job's title is seen by others in the printer's queue. */
+  {
+    NSPrintOperation *op = [NSPrintOperation printOperationWithView: t];
+
+    [op setJobTitle: @"Vault"];
+    [op runOperation];
+  }
+}
+
+void
+VMSaveCopy(NSWindow *window, VKVault *vault, void (^done)(NSString *words))
+{
+  NSOpenPanel *p = [NSOpenPanel openPanel];
+
+  [p setCanChooseFiles: NO];
+  [p setCanChooseDirectories: YES];
+  [p setCanCreateDirectories: YES];
+  [p setPrompt: @"Save here"];
+  [p setMessage: @"The copy is encrypted. Your recovery code opens it."];
+  [p beginSheetModalForWindow: window completionHandler: ^(NSModalResponse r) {
+    NSError *error = nil;
+
+    if (r != NSModalResponseOK || ![vault isUnlocked])
+      return;
+    if ([vault writeCopyTo: [[[p URL] path] stringByAppendingPathComponent: @"Passwords.vaultcopy"]
+                     error: &error])
+      done([vault message]);
+    else
+      done([error localizedDescription] ?: @"That didn’t work.");
+  }];
+}

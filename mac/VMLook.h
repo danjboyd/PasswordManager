@@ -1,0 +1,35 @@
+/* Cromatica inside the content: its colours, its letters, the tile before an
+ * entry and the plane behind its title. The rest is the Mac's own. */
+#import <AppKit/AppKit.h>
+#import "VKVault.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+/* The colour of a kind of entry. */
+NSColor *VMKindColor(VKKind kind);
+NSColor *VMPetrol(void);
+NSColor *VMSaffron(void);
+/* Cromatica Sans in this size, or the system's if the app lacks it. */
+NSFont *VMFont(CGFloat size, NSFontWeight weight);
+
+/* A small tile in the kind's colour with its sign. */
+@interface VMTile : NSView
+@property (nonatomic) VKKind kind;
+@end
+
+/* The entry's name on its kind's colour, with the kit's one curve. */
+@interface VMPlane : NSView
+@property (nonatomic) VKKind kind;
+@property (nonatomic, copy) NSString *title;
+@property (nonatomic, copy, nullable) void (^clicked)(void);
+@end
+
+/* Text that isn't edited. */
+NSTextField *VMLabel(NSString *text, NSFont *font, NSColor *color);
+/* The same, on as many lines as it needs. */
+NSTextField *VMWords(NSString *text);
+/* A round button with one of the system's symbols. */
+NSButton *VMSymbolButton(NSString *symbol, NSString *says, id target, SEL action, NSInteger tag);
+NSButton *VMButton(NSString *title, id _Nullable target, SEL _Nullable action);
+
+NS_ASSUME_NONNULL_END

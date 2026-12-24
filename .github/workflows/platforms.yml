@@ -1,9 +1,9 @@
-# The core, the command and VaultKit on every system the apps are for. Branches
-# called try/... run it too, for work on systems this project has no machine for.
+# The core, the command and VaultKit on every system the apps are for. The branch
+# try/platforms runs it too, for work on systems this project has no machine for.
 name: platforms
 on:
   push:
-    branches: [main, 'try/**']
+    branches: [main, try/platforms]
   pull_request:
 permissions:
   contents: read

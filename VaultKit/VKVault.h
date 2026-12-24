@@ -237,6 +237,11 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (instancetype) initWithPath: (NSString *)path vaultTool: (NSString *)tool;
 /* Where a vault is kept unless the user says otherwise. */
 + (NSString *) defaultPath;
+/* What this one is called on others. The computer's own name at first. */
+@property (copy, nonatomic) NSString *deviceName;
+/* For a system where no `vault` command can hold what's copied, as on a phone:
+ * this copies it instead, and sees to it that it goes away in 30 seconds. */
+@property (copy, nonatomic, nullable) BOOL (^copier)(NSString *secret);
 
 @property (readonly) NSString *path;
 @property (readonly) BOOL exists;            /* there's a file to unlock */

@@ -1,0 +1,29 @@
+# The Mac and iPhone apps, with pictures of their screens. The branch try/apple
+# runs it too.
+name: apple
+on:
+  push:
+    branches: [main, try/apple]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - run: make -C mac
+      - run: make -C mac pictures
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-pictures
+          path: mac/build/pictures
+          if-no-files-found: ignore
