@@ -212,8 +212,17 @@ Statements are signed with the label `vault/vault/v1`:
 - The author of any statement but the first MUST belong to an owner. Removing a
   member MUST raise the key number.
 - A revision MUST use the key number in force at its place in the log.
-- After a **restored** statement, a device accepts new numbers for changes it
-  already holds. Without one, a log hash that differs stops syncing.
+- A **restored** statement's key 11 MUST be the number and log hash just before
+  it. After it, a device accepts new numbers for changes it already holds. Without
+  one, a log hash that differs stops syncing. It isn't the "previous statement"
+  of any other, so statements the server lost still fit when they're sent again.
+- If the server lost a whole vault, its create statement goes back first, and the
+  restored statement follows it.
+- A header's keys 10 and 11 MUST be a number below the revision's own and the log hash
+  at that number.
+- A device that was removed still counts for changes it had not yet sent, but only
+  while the vault's keys are sealed to a user key older than the one its removal
+  made. Removing a device therefore also makes new vault keys, in the same request.
 
 **A queued change under an old key.** If the server refuses a change because the
 key number moved on, its author first fetches the log and checks the change isn't

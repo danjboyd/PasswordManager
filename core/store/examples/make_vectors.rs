@@ -132,7 +132,7 @@ fn saved_copy() -> (Vec<u8>, Json) {
     .unwrap();
     s.edit(mail, |e| e.set_text(field::CATEGORY, "Home"))
         .unwrap();
-    let code = s.add_recovery_code().unwrap();
+    let code = s.add_recovery_code(None).unwrap();
     for (title, forever) in [("In recently deleted", false), ("Gone forever", true)] {
         let id = s
             .add(v, |e| {

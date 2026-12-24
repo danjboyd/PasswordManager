@@ -1,0 +1,61 @@
+/* Everything the server does to its database. Each method that changes
+ * something is one transaction: all of it happens or none of it. */
+#import <Foundation/Foundation.h>
+#import "ArlenServer.h"
+
+/// A refusal: a code for the reply, and its HTTP status.
+@interface VSRefusal : NSObject
+@property (readonly) NSString *code;
+@property (readonly) NSInteger status;
++ (instancetype) code: (NSString *)code status: (NSInteger)status;
+@end
+
+/// Who is asking.
+@interface VSCaller : NSObject
+@property NSData *device;
+@property NSData *user;
+@end
+
+@interface VSStore : NSObject
+
+- (instancetype) initWithDatabase: (ALNPg *)database;
+@property (readonly) ALNPg *database;
+
+/// The server's row: id, name, restores.
+- (NSDictionary *) server: (VSRefusal **)no;
+
+- (BOOL) join: (NSDictionary *)request refusal: (VSRefusal **)no;
+- (NSData *) challengeForDevice: (NSData *)device refusal: (VSRefusal **)no;
+- (NSData *) openSession: (NSDictionary *)request refusal: (VSRefusal **)no;
+- (VSCaller *) callerForToken: (NSData *)token refusal: (VSRefusal **)no;
+
+- (NSDictionary *) statementsOf: (NSData *)user after: (long long)after
+                          limit: (long long)limit refusal: (VSRefusal **)no;
+/// Add statements to a person, and the vault keys that go with them.
+- (BOOL) addStatements: (NSArray *)statements vaultItems: (NSArray *)items
+                caller: (VSCaller *)caller refusal: (VSRefusal **)no;
+
+- (NSArray *) vaultsOf: (NSData *)user refusal: (VSRefusal **)no;
+- (NSDictionary *) logOf: (NSData *)vault after: (long long)after limit: (long long)limit
+                  caller: (VSCaller *)caller refusal: (VSRefusal **)no;
+/// Returns what the reply holds: 1 the places, 2 a code if it stopped early.
+- (NSDictionary *) addItems: (NSArray *)items toVault: (NSData *)vault
+                     caller: (VSCaller *)caller refusal: (VSRefusal **)no;
+
+- (BOOL) offer: (NSDictionary *)request pairing: (NSData *)pairing refusal: (VSRefusal **)no;
+- (NSDictionary *) pairing: (NSData *)pairing refusal: (VSRefusal **)no;
+- (BOOL) answer: (NSDictionary *)request pairing: (NSData *)pairing refusal: (VSRefusal **)no;
+
+/// Count one more use of something, and refuse if that's more than `most` in
+/// this stretch of `seconds`.
+- (BOOL) allow: (NSString *)what from: (NSString *)who most: (long long)most
+       seconds: (long long)seconds refusal: (VSRefusal **)no;
+
+/// For the administrator's command.
+/// Name the server, or change its address and certificate.
+- (BOOL) setUpWithName: (NSString *)name address: (NSString *)address pin: (NSData *)pin
+                 error: (NSError **)error;
+/// Returns the invitation to give to someone. It works once.
+- (NSString *) inviteForDays: (NSInteger)days error: (NSError **)error;
+
+@end

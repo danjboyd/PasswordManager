@@ -64,7 +64,7 @@ The owner also accepted these five additions to the spec:
 | Trellis | commit 44ab34e4, the newest one published |
 | gnustep-packager | v0.1.20 |
 | Performance Dashboard | v0.1.16 |
-| Cromatica | To be pinned once its repo is public (LGPL-2.1-or-later) |
+| Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) at d2eb21e6, which has the three fixes this app needed |
 
 Set `GNUSTEP_CONFIG_FILE` to the toolchain's own `GNUstep.conf` when running an
 app. Without it, GNUstep can't find its display backend. The AppImage needs the
@@ -163,3 +163,27 @@ each author's own. Nothing is built, and nothing needs it before M3.
   is a Trellis file in `desktop/Screens`.
 - **Only web addresses open.** A site that isn't http or https has no open button,
   because an imported file could name anything.
+
+## Sync and the server (Dec 23, 2026)
+
+- **One set of checks.** The server calls `core/verify` through `server/check`, the
+  same Rust that devices use. The Arlen part stores, orders and answers.
+- **One request for a vault's log.** The spec's separate requests for revisions and
+  statements are one, `POST /vaults/{id}/log`, because their order matters.
+- **Pairing needs no invitation,** since a device already in the vault vouches for it.
+- **One kind of code.** Pairing uses a 100-bit code whether it's typed or, later, shown
+  as a QR code.
+- **A new device connects before it can check a self-signed certificate.** The answer
+  from the other device names the right one, so a false one is caught.
+- **A removed device's unsent changes** stop counting as soon as the vault has new
+  keys. FORMAT.md section 7 has the rule.
+- **Restoring a backup** needs an owner's word on one device. Every device then sends
+  again what the server lost.
+- **Only a person's own vaults** are fetched until sharing exists.
+- **The network client** is `ureq` over `rustls` with aws-lc-rs. It's in `core/sync`, so
+  the rest of the core still has no network code.
+- **Known gap:** opening a vault with its recovery code while offline adds to the
+  person's list. If the server's list also changed meanwhile, syncing stops with a
+  fault and nothing resolves it yet.
+- **Not built yet:** instant notices, the administrator's other commands, and
+  installing. Until notices exist, syncing happens when asked.

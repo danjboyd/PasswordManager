@@ -1,7 +1,9 @@
 //! An open vault file: listing, reading, changing, undoing and checking.
 
+pub mod sync;
+
 use crate::copy::{Copy, CopyKey, CopyVault, PassphraseBox, seal_user_key};
-use crate::db::{Db, Tx};
+use crate::db::{Db, Reads, Tx};
 use crate::keyring::{self, Signed, VaultKeys};
 use crate::{Error, Result, now, seal};
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,7 +16,7 @@ use vault_model::merge::{Merged, merge, merge_summaries};
 use vault_model::{
     Blob, DeviceId, Entry, EntryId, RevisionId, Summary, UserId, Value, VaultId, field,
 };
-use vault_verify::vault::{Judge, People};
+use vault_verify::vault::People;
 use vault_verify::{Device, DeviceType, Fault, Header, Item, UserLog, VaultLog};
 
 /// Deleted entries stay in Recently deleted this long.
@@ -132,13 +134,88 @@ pub struct Session {
     vaults: BTreeMap<VaultId, VaultState>,
     entries: BTreeMap<EntryId, EntryState>,
     unreadable: Vec<EntryId>,
+    /// Proof of who we are, for 15 minutes.
+    token: Option<[u8; 32]>,
+}
+
+/// Everything a session keeps open.
+struct State {
+    people: People,
+    vaults: BTreeMap<VaultId, VaultState>,
+    entries: BTreeMap<EntryId, EntryState>,
+    unreadable: Vec<EntryId>,
+}
+
+/// Where a vault's log stands: with the changes not yet sent, or without them.
+fn read_log(db: &impl Reads, id: VaultId, people: &People, unsent: bool) -> Result<VaultLog> {
+    let mut log = VaultLog::empty(id);
+    for row in db.statements(id)? {
+        if unsent || row.number.is_some() {
+            log.apply(&row.item, people, false)?;
+        }
+    }
+    (log.number, log.hash) = db.log_end(id)?;
+    for bytes in db.last_headers(id, unsent)? {
+        let h = Header::decode(&bytes)?;
+        log.chains.insert(h.author, (h.count, Header::hash(&bytes)));
+    }
+    Ok(log)
+}
+
+impl State {
+    fn read(db: &impl Reads, user: UserId, user_key: &KemSecret) -> Result<Self> {
+        let mut s = Self {
+            people: load_people(db)?,
+            vaults: BTreeMap::new(),
+            entries: BTreeMap::new(),
+            unreadable: Vec::new(),
+        };
+        for id in db.vaults()? {
+            s.read_vault(db, id, user, user_key)?;
+        }
+        Ok(s)
+    }
+
+    fn read_vault(
+        &mut self,
+        db: &impl Reads,
+        id: VaultId,
+        user: UserId,
+        user_key: &KemSecret,
+    ) -> Result<()> {
+        let log = read_log(db, id, &self.people, true)?;
+        let keys = keyring::open_vault_keys(&log, user, user_key)?;
+        let mut heads: BTreeMap<EntryId, Vec<Head>> = BTreeMap::new();
+        for (header, summary) in db.heads(id)? {
+            let header = Header::decode(&header)?;
+            let opened = keys
+                .get(header.key_number)
+                .ok_or(Error::Damaged(Fault::KeyNumber))
+                .and_then(|key| seal::open_summary(&header, key, &summary));
+            match opened {
+                Ok(summary) => heads
+                    .entry(header.entry)
+                    .or_default()
+                    .push(Head { header, summary }),
+                // One broken entry mustn't hide the others. `check` names it.
+                Err(_) => self.unreadable.push(header.entry),
+            }
+        }
+        for (entry, heads) in heads {
+            if !self.unreadable.contains(&entry) {
+                self.entries.insert(entry, EntryState::new(id, heads));
+            }
+        }
+        self.vaults.insert(id, VaultState { log, keys });
+        Ok(())
+    }
 }
 
 fn context(label: &[u8], user: UserId) -> Vec<u8> {
     [label, &user.0].concat()
 }
 
-fn load_people(db: &Db) -> Result<People> {
+fn load_people(db: &impl Reads) -> Result<People> {
     let mut lists: BTreeMap<UserId, Vec<Signed>> = BTreeMap::new();
     for (user, s, sig) in db.user_items()? {
         lists.entry(UserId(user)).or_default().push((s, sig));
@@ -193,6 +270,22 @@ fn store_passphrase(
     };
     tx.set_meta("copy", &copy.to_value().encode())?;
     Ok(slot)
+}
+
+/// The box that opens a saved copy holds the user key, so it follows a new one.
+fn reseal_copy(tx: &Tx<'_>, local: &Key32, user: UserId, user_key: &KemSecret) -> Result<()> {
+    let Some(v) = tx.meta("copy")? else {
+        return Ok(());
+    };
+    let old = PassphraseBox::from_value(&Value::decode(&Blob::from(v))?)?;
+    let aad = [SETTING_LABEL, STRETCHED.as_bytes()].concat();
+    let kept = tx.setting(STRETCHED)?.ok_or(Error::NotAVault)?;
+    let stretched = vault_crypto::open(local.expose(), &aad, &kept)?;
+    let copy = PassphraseBox {
+        sealed: seal_user_key(stretched.as_slice(), user, user_key)?,
+        ..old
+    };
+    tx.set_meta("copy", &copy.to_value().encode())
 }
 
 fn store_device(tx: &Tx<'_>, user: UserId, local: &Key32, device: &DeviceKeys) -> Result<()> {
@@ -325,11 +418,11 @@ fn fill(tx: &Tx<'_>, copy: &Copy, log: &UserLog) -> Result<()> {
     for v in &copy.vaults {
         let mut state = VaultLog::empty(v.id);
         for item in &v.log {
-            state.apply(item, &people, Judge::History, true)?;
+            state.apply(item, &people, true)?;
             tx.add_item(v.id, item, Some((state.number, state.hash)))?;
         }
         for item in &v.unsent {
-            state.apply(item, &people, Judge::History, false)?;
+            state.apply(item, &people, false)?;
             tx.add_item(v.id, item, None)?;
         }
     }
@@ -350,7 +443,31 @@ impl Session {
             store_user_item(tx, &log, &signed)?;
             store_device(tx, log.id, &local, &device)?;
             store_passphrase(tx, log.id, &user_key, &local, passphrase, cost)?;
-            tx.add_item(vault, &first, None)
+            tx.add_item(vault, &first, None).map(drop)
+        })?;
+        Self::load(db, log.id, Some(local), device).map_err(|(_, e)| e)
+    }
+
+    /// Start a file on a device that was just added to a person. It has no
+    /// vaults until it syncs.
+    pub(crate) fn create_paired(
+        path: &Path,
+        log: &UserLog,
+        statements: &[Signed],
+        device: &DeviceKeys,
+        passphrase: &[u8],
+        cost: Cost,
+    ) -> Result<Self> {
+        let user_key = keyring::open_user_key(log, device)?;
+        let local = Key32::generate()?;
+        let device = DeviceKeys::from_seeds(device.to_seeds()?.as_slice())?;
+        let db = Db::create(path, |tx| {
+            for (n, (s, sig)) in (1u64..).zip(statements) {
+                tx.add_user_item(&log.id.0, n, s, sig)?;
+            }
+            store_device(tx, log.id, &local, &device)?;
+            store_passphrase(tx, log.id, &user_key, &local, passphrase, cost)?;
+            Ok(())
         })?;
         Self::load(db, log.id, Some(local), device).map_err(|(_, e)| e)
     }
@@ -430,6 +547,7 @@ impl Session {
             vaults: BTreeMap::new(),
             entries: BTreeMap::new(),
             unreadable: Vec::new(),
+            token: None,
         };
         match s.reload() {
             Ok(()) => Ok(s),
@@ -439,50 +557,16 @@ impl Session {
 
     /// Read everything from the file again.
     fn reload(&mut self) -> Result<()> {
-        self.people = load_people(&self.db)?;
-        self.vaults.clear();
-        self.entries.clear();
-        self.unreadable.clear();
-        for id in self.db.vaults()? {
-            self.load_vault(id)?;
-        }
+        let state = State::read(&self.db, self.user, &self.user_key)?;
+        self.set_state(state);
         Ok(())
     }
 
-    fn load_vault(&mut self, id: VaultId) -> Result<()> {
-        let mut log = VaultLog::empty(id);
-        for row in self.db.statements(id)? {
-            log.apply(&row.item, &self.people, Judge::History, false)?;
-        }
-        (log.number, log.hash) = self.db.log_end(id)?;
-        for bytes in self.db.last_headers(id)? {
-            let h = Header::decode(&bytes)?;
-            log.chains.insert(h.author, (h.count, Header::hash(&bytes)));
-        }
-        let keys = keyring::open_vault_keys(&log, self.user, &self.user_key)?;
-        let mut heads: BTreeMap<EntryId, Vec<Head>> = BTreeMap::new();
-        for (header, summary) in self.db.heads(id)? {
-            let header = Header::decode(&header)?;
-            let opened = keys
-                .get(header.key_number)
-                .ok_or(Error::Damaged(Fault::KeyNumber))
-                .and_then(|key| seal::open_summary(&header, key, &summary));
-            match opened {
-                Ok(summary) => heads
-                    .entry(header.entry)
-                    .or_default()
-                    .push(Head { header, summary }),
-                // One broken entry mustn't hide the others. `check` names it.
-                Err(_) => self.unreadable.push(header.entry),
-            }
-        }
-        for (entry, heads) in heads {
-            if !self.unreadable.contains(&entry) {
-                self.entries.insert(entry, EntryState::new(id, heads));
-            }
-        }
-        self.vaults.insert(id, VaultState { log, keys });
-        Ok(())
+    fn set_state(&mut self, state: State) {
+        self.people = state.people;
+        self.vaults = state.vaults;
+        self.entries = state.entries;
+        self.unreadable = state.unreadable;
     }
 
     /// Lock: wipe every key and everything opened, and keep the file.
@@ -812,7 +896,7 @@ impl Session {
             };
             let item = seal::seal_revision(header, &entry, key, &keys.sign)?;
             // Check our own work exactly as another device would.
-            log.apply(&item, &self.people, Judge::New, false)?;
+            log.apply(&item, &self.people, false)?;
             let Item::Revision { header, .. } = &item else {
                 return Err(Fault::Malformed.into());
             };
@@ -948,6 +1032,12 @@ impl Session {
             .collect())
     }
 
+    /// Which of them this device is. A saved copy is none of them.
+    #[must_use]
+    pub fn device_id(&self) -> Option<DeviceId> {
+        self.device.as_ref().map(|(id, _)| *id)
+    }
+
     /// Whether there is a recovery code.
     #[must_use]
     pub fn has_recovery_code(&self) -> bool {
@@ -958,8 +1048,13 @@ impl Session {
     /// Make a recovery code to print. It isn't stored anywhere.
     ///
     /// # Errors
-    /// [`Error::ReadOnly`], or if it can't be written.
-    pub fn add_recovery_code(&mut self) -> Result<zeroize::Zeroizing<String>> {
+    /// [`Error::ReadOnly`], if it can't be written, or [`Error::NoServer`] if
+    /// this vault has a server and it can't be told.
+    pub fn add_recovery_code(
+        &mut self,
+        mut server: Option<&mut dyn sync::Wire>,
+    ) -> Result<zeroize::Zeroizing<String>> {
+        let token = self.ready_for_devices(&mut server)?;
         let (_, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
         let mut code = vault_crypto::locked(RECOVERY_LEN)?;
         rng::fill(code.as_mut_slice());
@@ -971,6 +1066,9 @@ impl Session {
             &self.user_key,
         )?;
         let (signed, log) = keyring::add_device(self.person()?, keys, &self.user_key, device)?;
+        if let Some((wire, token)) = server.zip(token) {
+            self.post_devices(wire, &token, &signed, &[])?;
+        }
         let tx = self.db.begin()?;
         store_user_item(&tx, &log, &signed)?;
         tx.commit()?;
@@ -982,8 +1080,34 @@ impl Session {
     /// nothing written afterwards can be opened with the removed ones.
     ///
     /// # Errors
-    /// [`Error::ReadOnly`], or if it can't be written.
-    pub fn remove_devices(&mut self, ids: &[DeviceId]) -> Result<()> {
+    /// As [`Session::add_recovery_code`].
+    pub fn remove_devices(
+        &mut self,
+        ids: &[DeviceId],
+        mut server: Option<&mut dyn sync::Wire>,
+    ) -> Result<()> {
+        let token = self.ready_for_devices(&mut server)?;
+        let wire: Option<&mut dyn sync::Wire> = match &mut server {
+            Some(w) => Some(&mut **w),
+            None => None,
+        };
+        let done = self.try_remove(ids, wire.zip(token));
+        if done.is_err() {
+            // Forget the keys it made.
+            self.reload()?;
+        }
+        done?;
+        match (server, token) {
+            (Some(wire), Some(_)) => self.sync(wire).map(drop),
+            _ => Ok(()),
+        }
+    }
+
+    fn try_remove(
+        &mut self,
+        ids: &[DeviceId],
+        server: Option<(&mut dyn sync::Wire, [u8; 32])>,
+    ) -> Result<()> {
         let (own, keys) = self.device.as_ref().ok_or(Error::ReadOnly)?;
         let local = self.local.as_ref().ok_or(Error::ReadOnly)?;
         if ids.contains(own) {
@@ -997,32 +1121,19 @@ impl Session {
             // Only an owner may change keys; other vaults' owners must do theirs.
             if state.log.members.get(&self.user) == Some(&vault_verify::Role::Owner) {
                 let item = keyring::new_vault_key(&state.log, &mut state.keys, &people, keys)?;
-                state.log.apply(&item, &people, Judge::New, false)?;
+                state.log.apply(&item, &people, false)?;
                 statements.push((*id, item));
             }
         }
-        // The saved-copy box holds the old user key.
-        let copy = match self.db.meta("copy")? {
-            Some(v) => {
-                let old = PassphraseBox::from_value(&Value::decode(&Blob::from(v))?)?;
-                let aad = [SETTING_LABEL, STRETCHED.as_bytes()].concat();
-                let kept = self.db.setting(STRETCHED)?.ok_or(Error::NotAVault)?;
-                let stretched = vault_crypto::open(local.expose(), &aad, &kept)?;
-                Some(PassphraseBox {
-                    sealed: seal_user_key(stretched.as_slice(), self.user, &user_key)?,
-                    ..old
-                })
-            }
-            None => None,
-        };
+        if let Some((wire, token)) = server {
+            self.post_devices(wire, &token, &signed, &statements)?;
+        }
         let tx = self.db.begin()?;
         store_user_item(&tx, &log, &signed)?;
         for (vault, item) in &statements {
             tx.add_item(*vault, item, None)?;
         }
-        if let Some(c) = copy {
-            tx.set_meta("copy", &c.to_value().encode())?;
-        }
+        reseal_copy(&tx, local, self.user, &user_key)?;
         tx.commit()?;
         self.people = people;
         self.user_key = user_key;
@@ -1104,12 +1215,7 @@ impl Session {
                 let place = row
                     .number
                     .map_or_else(|| "a change not yet sent".into(), |n| format!("change {n}"));
-                if let Err(e) = log.apply(
-                    &row.item,
-                    &self.people,
-                    Judge::History,
-                    row.number.is_some(),
-                ) {
+                if let Err(e) = log.apply(&row.item, &self.people, row.number.is_some()) {
                     r.problems.push(format!("Vault {id}, {place}: {e}."));
                     break;
                 }
@@ -1163,6 +1269,10 @@ fn open_parts(h: &Header, state: &VaultState, summary: &[u8], secrets: &[u8]) ->
         .keys
         .get(h.key_number)
         .ok_or(Error::Damaged(Fault::KeyNumber))?;
+    open_with(h, key, summary, secrets)
+}
+
+fn open_with(h: &Header, key: &[u8], summary: &[u8], secrets: &[u8]) -> Result<Entry> {
     vault_verify::item::check_parts(h, summary, secrets)?;
     let summary = seal::open_summary(h, key, summary)?;
     let secrets = seal::open_secrets(h, key, &summary.seen, secrets)?;

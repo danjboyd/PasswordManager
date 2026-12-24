@@ -17,6 +17,10 @@ impl From<rusqlite::Error> for Error {
             Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => {
                 Self::InUse
             }
+            // Two changes with one ID, one number or one place in a chain.
+            Some(rusqlite::ErrorCode::ConstraintViolation) => {
+                Self::Damaged(vault_verify::Fault::Chain)
+            }
             Some(rusqlite::ErrorCode::NotADatabase) => Self::NotAVault,
             // SQLite's own words name tables and codes, never contents.
             _ => Self::Storage(e.to_string()),
@@ -125,6 +129,10 @@ impl Db {
              CREATE INDEX unsent ON items (vault) WHERE number IS NULL;
              CREATE UNIQUE INDEX chains ON items (vault, author, count) WHERE revision IS NOT NULL;
              CREATE INDEX entries ON items (entry);
+             CREATE TABLE originals (
+                revision BLOB PRIMARY KEY, replacement BLOB NOT NULL,
+                body BLOB NOT NULL, signature BLOB NOT NULL,
+                summary BLOB, secrets BLOB) WITHOUT ROWID;
              PRAGMA application_id = {APPLICATION_ID};
              PRAGMA user_version = {SCHEMA};"
         ))?;
@@ -177,14 +185,22 @@ impl Db {
     pub fn begin(&mut self) -> Result<Tx<'_>> {
         Ok(Tx(self.0.transaction()?))
     }
+}
+
+/// Reading, both outside a transaction and inside one, where it sees the
+/// changes made so far.
+pub trait Reads {
+    /// The connection.
+    #[doc(hidden)]
+    fn c(&self) -> &Connection;
 
     /// A value this program needs before unlocking.
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn meta(&self, key: &str) -> Result<Option<Vec<u8>>> {
+    fn meta(&self, key: &str) -> Result<Option<Vec<u8>>> {
         Ok(self
-            .0
+            .c()
             .query_row("SELECT value FROM meta WHERE key = ?1", [key], |r| r.get(0))
             .optional()?)
     }
@@ -193,9 +209,9 @@ impl Db {
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn setting(&self, key: &str) -> Result<Option<Vec<u8>>> {
+    fn setting(&self, key: &str) -> Result<Option<Vec<u8>>> {
         Ok(self
-            .0
+            .c()
             .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| {
                 r.get(0)
             })
@@ -206,9 +222,9 @@ impl Db {
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn user_items(&self) -> Result<Vec<UserItem>> {
+    fn user_items(&self) -> Result<Vec<UserItem>> {
         let mut q = self
-            .0
+            .c()
             .prepare("SELECT user, statement, signature FROM user_items ORDER BY user, number")?;
         let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -218,16 +234,17 @@ impl Db {
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn vaults(&self) -> Result<Vec<VaultId>> {
+    fn vaults(&self) -> Result<Vec<VaultId>> {
         let mut q = self
-            .0
+            .c()
             .prepare("SELECT vault FROM items GROUP BY vault ORDER BY min(id)")?;
         let rows = q.query_map([], |r| r.get(0).map(VaultId))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    #[doc(hidden)]
     fn items(&self, filter: &str, vault: VaultId) -> Result<Vec<Row>> {
-        let mut q = self.0.prepare(&format!(
+        let mut q = self.c().prepare(&format!(
             "SELECT id, number, revision IS NULL, body, signature, summary, secrets
              FROM items WHERE vault = ?1 AND {filter} ORDER BY number IS NULL, number, id"
         ))?;
@@ -259,7 +276,7 @@ impl Db {
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn all(&self, vault: VaultId) -> Result<Vec<Row>> {
+    fn all(&self, vault: VaultId) -> Result<Vec<Row>> {
         self.items("1", vault)
     }
 
@@ -267,7 +284,7 @@ impl Db {
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn statements(&self, vault: VaultId) -> Result<Vec<Row>> {
+    fn statements(&self, vault: VaultId) -> Result<Vec<Row>> {
         self.items("revision IS NULL", vault)
     }
 
@@ -275,7 +292,7 @@ impl Db {
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn unsent(&self, vault: VaultId) -> Result<Vec<Row>> {
+    fn unsent(&self, vault: VaultId) -> Result<Vec<Row>> {
         self.items("number IS NULL", vault)
     }
 
@@ -283,10 +300,10 @@ impl Db {
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn heads(&self, vault: VaultId) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
-        let mut q = self
-            .0
-            .prepare("SELECT body, summary FROM items WHERE vault = ?1 AND head = 1")?;
+    fn heads(&self, vault: VaultId) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        let mut q = self.c().prepare(
+            "SELECT body, coalesce(summary, x'') FROM items WHERE vault = ?1 AND head = 1",
+        )?;
         let rows = q.query_map([vault.0], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -296,8 +313,8 @@ impl Db {
     /// # Errors
     /// [`Error::NotFound`].
     #[allow(clippy::type_complexity)]
-    pub fn revision(&self, id: RevisionId) -> Result<(Vec<u8>, Option<(Vec<u8>, Vec<u8>)>)> {
-        self.0
+    fn revision(&self, id: RevisionId) -> Result<(Vec<u8>, Option<(Vec<u8>, Vec<u8>)>)> {
+        self.c()
             .query_row(
                 "SELECT body, summary, secrets FROM items WHERE revision = ?1",
                 [id.0],
@@ -310,16 +327,18 @@ impl Db {
             .ok_or(Error::NotFound)
     }
 
-    /// The last header of each device in a vault: `(header)`.
+    /// The last header of each device in a vault, counting changes not yet sent
+    /// or only those with a number.
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn last_headers(&self, vault: VaultId) -> Result<Vec<Vec<u8>>> {
-        let mut q = self.0.prepare(
+    fn last_headers(&self, vault: VaultId, unsent: bool) -> Result<Vec<Vec<u8>>> {
+        let mut q = self.c().prepare(
             "SELECT body, max(count) FROM items
-             WHERE vault = ?1 AND revision IS NOT NULL GROUP BY author",
+             WHERE vault = ?1 AND revision IS NOT NULL AND (?2 OR number IS NOT NULL)
+             GROUP BY author",
         )?;
-        let rows = q.query_map([vault.0], |r| r.get(0))?;
+        let rows = q.query_map(params![vault.0, unsent], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -327,9 +346,9 @@ impl Db {
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn log_end(&self, vault: VaultId) -> Result<(u64, Hash)> {
+    fn log_end(&self, vault: VaultId) -> Result<(u64, Hash)> {
         let end: Option<(i64, Hash)> = self
-            .0
+            .c()
             .query_row(
                 "SELECT number, log_hash FROM items
                  WHERE vault = ?1 AND number IS NOT NULL ORDER BY number DESC LIMIT 1",
@@ -343,15 +362,61 @@ impl Db {
         })
     }
 
+    /// The log hash at a number, if this device has it. At 0 it's 32 zeros.
+    ///
+    /// # Errors
+    /// If SQLite fails.
+    fn hash_at(&self, vault: VaultId, n: u64) -> Result<Option<Hash>> {
+        if n == 0 {
+            return Ok(Some(vault_verify::NO_HASH));
+        }
+        Ok(self
+            .c()
+            .query_row(
+                "SELECT log_hash FROM items WHERE vault = ?1 AND number = ?2",
+                params![vault.0, number(n)?],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// The entry a numbered revision belongs to.
+    ///
+    /// # Errors
+    /// If SQLite fails.
+    fn entry_of(&self, vault: VaultId, revision: RevisionId) -> Result<Option<EntryId>> {
+        Ok(self
+            .c()
+            .query_row(
+                "SELECT entry FROM items
+                 WHERE revision = ?1 AND vault = ?2 AND number IS NOT NULL",
+                params![revision.0, vault.0],
+                |r| r.get(0).map(EntryId),
+            )
+            .optional()?)
+    }
+
     /// Whether SQLite finds its own file sound.
     ///
     /// # Errors
     /// If SQLite fails.
-    pub fn is_sound(&self) -> Result<bool> {
+    fn is_sound(&self) -> Result<bool> {
         let s: String = self
-            .0
+            .c()
             .query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
         Ok(s == "ok")
+    }
+}
+
+impl Reads for Db {
+    fn c(&self) -> &Connection {
+        &self.0
+    }
+}
+
+impl Reads for Tx<'_> {
+    fn c(&self) -> &Connection {
+        &self.0
     }
 }
 
@@ -428,7 +493,7 @@ impl Tx<'_> {
     ///
     /// # Errors
     /// If it names a revision to replace that isn't here, or SQLite fails.
-    pub fn add_item(&self, vault: VaultId, item: &Item, place: Option<(u64, Hash)>) -> Result<()> {
+    pub fn add_item(&self, vault: VaultId, item: &Item, place: Option<(u64, Hash)>) -> Result<i64> {
         let time = number(crate::now())?;
         let (n, hash) = match place {
             Some((n, h)) => (Some(number(n)?), Some(h)),
@@ -474,7 +539,26 @@ impl Tx<'_> {
                 )?;
             }
         }
-        Ok(())
+        Ok(self.0.last_insert_rowid())
+    }
+
+    /// An unsent item of ours that is exactly this one.
+    ///
+    /// # Errors
+    /// If SQLite fails.
+    pub fn find(&self, vault: VaultId, item: &Item) -> Result<Option<i64>> {
+        let body = match item {
+            Item::Revision { header, .. } => header,
+            Item::Statement { statement, .. } => statement,
+        };
+        Ok(self
+            .0
+            .query_row(
+                "SELECT id FROM items WHERE vault = ?1 AND number IS NULL AND body = ?2",
+                params![vault.0, body],
+                |r| r.get(0),
+            )
+            .optional()?)
     }
 
     fn replace(&self, entry: EntryId, parents: &[RevisionId]) -> Result<()> {
@@ -503,7 +587,8 @@ impl Tx<'_> {
         )?)
     }
 
-    /// The server has given an unsent item its place in the log.
+    /// The server has given an unsent item its place in the log. If it stood in
+    /// for a change made under an old key, the original goes now.
     ///
     /// # Errors
     /// If SQLite fails.
@@ -512,6 +597,73 @@ impl Tx<'_> {
             "UPDATE items SET number = ?2, log_hash = ?3 WHERE id = ?1",
             params![id, number(n)?, hash],
         )?;
+        self.0.execute(
+            "DELETE FROM originals WHERE replacement = (SELECT revision FROM items WHERE id = ?1)",
+            [id],
+        )?;
+        Ok(())
+    }
+
+    /// Put a change in place of an unsent one that the server refused because
+    /// the vault key moved on. The original is kept aside.
+    ///
+    /// # Errors
+    /// If SQLite fails.
+    pub fn rewrite(&self, id: i64, item: &Item) -> Result<()> {
+        let Item::Revision {
+            header,
+            signature,
+            parts,
+        } = item
+        else {
+            return Err(vault_verify::Fault::Malformed.into());
+        };
+        let h = Header::decode(header)?;
+        let (summary, secrets) = parts.as_ref().map(|(a, b)| (a, b)).unzip();
+        // If the replacement is itself replaced, the first original stays.
+        let first = self.0.execute(
+            "UPDATE originals SET replacement = ?2
+             WHERE replacement = (SELECT revision FROM items WHERE id = ?1)",
+            params![id, h.revision.0],
+        )?;
+        if first == 0 {
+            self.0.execute(
+                "INSERT INTO originals (revision, replacement, body, signature, summary, secrets)
+                 SELECT revision, ?2, body, signature, summary, secrets FROM items WHERE id = ?1",
+                params![id, h.revision.0],
+            )?;
+        }
+        self.0.execute(
+            "UPDATE items SET revision = ?2, body = ?3, signature = ?4, summary = ?5, secrets = ?6
+             WHERE id = ?1",
+            params![id, h.revision.0, header, signature, summary, secrets],
+        )?;
+        Ok(())
+    }
+
+    /// Take back the numbers after `n`, because a restored server lost them.
+    /// Those items wait to be sent again, ahead of anything newer.
+    ///
+    /// # Errors
+    /// If SQLite fails.
+    pub fn unplace(&self, vault: VaultId, n: u64) -> Result<()> {
+        let mut rows = self.items("(number IS NULL OR number > 0)", vault)?;
+        rows.retain(|r| r.number.is_none_or(|m| m > n));
+        self.reorder(&rows.iter().map(|r| r.id).collect::<Vec<_>>())
+    }
+
+    /// Make these items unsent, in this order.
+    ///
+    /// # Errors
+    /// If SQLite fails.
+    pub fn reorder(&self, ids: &[i64]) -> Result<()> {
+        for id in ids {
+            self.0.execute(
+                "UPDATE items SET number = NULL, log_hash = NULL,
+                                  id = (SELECT max(id) + 1 FROM items) WHERE id = ?1",
+                [id],
+            )?;
+        }
         Ok(())
     }
 }

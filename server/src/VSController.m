@@ -1,0 +1,295 @@
+/* The interface in format/SERVER.md. Each method reads a request, asks the
+ * store, and replies in CBOR. */
+#import "VSController.h"
+#import "VSCheck.h"
+
+static VSStore *store;
+
+/// One route.
+typedef struct { const char *method, *path, *action; NSUInteger body; } Route;
+
+static const Route routes[] = {
+  { "GET", "/v1/server", "server", 0 },
+  { "POST", "/v1/join", "join", 4 << 20 },
+  { "POST", "/v1/session/challenge", "challenge", 1024 },
+  { "POST", "/v1/session", "session", 16384 },
+  { "GET", "/v1/users/:id/log", "userLog", 0 },
+  { "POST", "/v1/users/:id/log", "addUserLog", 4 << 20 },
+  { "GET", "/v1/vaults", "vaults", 0 },
+  { "GET", "/v1/vaults/:id/log", "vaultLog", 0 },
+  { "POST", "/v1/vaults/:id/log", "addVaultLog", 24 << 20 },
+  { "POST", "/v1/pairings/:id", "offer", 16384 },
+  { "GET", "/v1/pairings/:id", "pairing", 0 },
+  { "PUT", "/v1/pairings/:id", "answer", 16384 },
+};
+
+@implementation VSController
+{
+  VSRefusal *_no;
+}
+
++ (void) setStore: (VSStore *)s
+{
+  store = s;
+}
+
++ (void) addRoutesTo: (ALNApplication *)app
+{
+  for (size_t i = 0; i < sizeof routes / sizeof *routes; i++)
+    {
+      ALNRoute *r = [app registerRouteMethod: @(routes[i].method) path: @(routes[i].path)
+                                        name: @(routes[i].action) controllerClass: self
+                                      action: @(routes[i].action)];
+
+      if (routes[i].body > 0)
+        r.maxBodyBytes = routes[i].body;
+    }
+}
+
+/* ---- Reading and replying ---- */
+
+- (id) reply: (NSDictionary *)m
+{
+  if (m == nil)
+    {
+      NSString *request = VSHex(VSRandom(8));
+
+      m = @{ @1: _no.code ?: @"internal", @2: request };
+      [self setStatus: _no.status > 0 ? _no.status : 500];
+    }
+  [self.context.response setHeader: @"Cache-Control" value: @"no-store"];
+  [self renderData: VSEncode(m) contentType: @"application/cbor"];
+  return nil;
+}
+
+- (id) refuse: (NSString *)code status: (NSInteger)status
+{
+  _no = [VSRefusal code: code status: status];
+  return [self reply: nil];
+}
+
+- (NSDictionary *) body
+{
+  id m = VSDecode(self.context.request.body);
+
+  if ([m isKindOfClass: [NSDictionary class]])
+    return m;
+  _no = [VSRefusal code: @"malformed" status: 400];
+  return nil;
+}
+
+- (NSData *) idOfLength: (NSUInteger)length
+{
+  NSData *d = VSUnhex([self stringParamForName: @"id"], length);
+
+  if (d == nil)
+    _no = [VSRefusal code: @"not-found" status: 404];
+  return d;
+}
+
+- (long long) number: (NSString *)name or: (long long)otherwise most: (long long)most
+{
+  NSString *s = [self.context.request queryValueForName: name];
+
+  if ([s length] == 0)
+    return otherwise;
+  return MIN(MAX([s longLongValue], 0), most);
+}
+
+- (VSCaller *) caller
+{
+  NSString *h = [self.context.request headerValueForName: @"authorization"];
+  NSData *token = [h hasPrefix: @"Bearer "] ? VSUnhex([h substringFromIndex: 7], 32) : nil;
+  VSRefusal *no = nil;
+  VSCaller *who = [store callerForToken: token refusal: &no];
+
+  _no = no;
+  return who;
+}
+
+/// Things anyone may ask are limited by address.
+- (BOOL) allow: (NSString *)what most: (long long)most
+{
+  VSRefusal *no = nil;
+  BOOL ok = [store allow: what from: self.context.request.effectiveRemoteAddress ?: @""
+                    most: most seconds: 600 refusal: &no];
+
+  _no = no;
+  return ok;
+}
+
+/* ---- Routes ---- */
+
+- (id) server: (ALNContext *)ctx
+{
+  (void)ctx;
+  VSRefusal *no = nil;
+  NSDictionary *s = [store server: &no];
+
+  _no = no;
+  return [self reply: s == nil ? nil
+    : @{ @1: @1, @2: s[@"id"], @3: s[@"name"], @4: s[@"restores"] }];
+}
+
+- (id) join: (ALNContext *)ctx
+{
+  (void)ctx;
+  NSDictionary *m = [self allow: @"join" most: 20] ? [self body] : nil;
+  VSRefusal *no = _no;
+  BOOL ok = m != nil && [store join: m refusal: &no];
+
+  _no = no;
+  return [self reply: ok ? @{} : nil];
+}
+
+- (id) challenge: (ALNContext *)ctx
+{
+  (void)ctx;
+  NSDictionary *m = [self allow: @"session" most: 600] ? [self body] : nil;
+  NSData *device = VSBytes(m, 1, 16);
+
+  if (m == nil)
+    return [self reply: nil];
+  if (device == nil)
+    return [self refuse: @"malformed" status: 400];
+  VSRefusal *no = nil;
+  NSData *challenge = [store challengeForDevice: device refusal: &no];
+
+  _no = no;
+  return [self reply: challenge == nil ? nil : @{ @1: challenge }];
+}
+
+- (id) session: (ALNContext *)ctx
+{
+  (void)ctx;
+  NSDictionary *m = [self body];
+  VSRefusal *no = _no;
+  NSData *token = m == nil ? nil : [store openSession: m refusal: &no];
+
+  _no = no;
+  return [self reply: token == nil ? nil : @{ @1: token, @2: @900 }];
+}
+
+- (id) userLog: (ALNContext *)ctx
+{
+  (void)ctx;
+  VSCaller *who = [self caller];
+  NSData *user = who == nil ? nil : [self idOfLength: 32];
+
+  if (user == nil)
+    return [self reply: nil];
+  if (![user isEqual: who.user])
+    return [self refuse: @"not-found" status: 404];
+  VSRefusal *no = nil;
+  NSDictionary *m = [store statementsOf: user after: [self number: @"after" or: 0 most: INT64_MAX]
+                                  limit: [self number: @"limit" or: 1000 most: 1000]
+                                refusal: &no];
+
+  _no = no;
+  return [self reply: m];
+}
+
+- (id) addUserLog: (ALNContext *)ctx
+{
+  (void)ctx;
+  VSCaller *who = [self caller];
+  NSData *user = who == nil ? nil : [self idOfLength: 32];
+  NSDictionary *m = user == nil ? nil : [self body];
+
+  if (m == nil)
+    return [self reply: nil];
+  if (![user isEqual: who.user])
+    return [self refuse: @"not-found" status: 404];
+  NSArray *statements = VSList(m, 1), *items = VSList(m, 2);
+
+  if (statements == nil || items == nil)
+    return [self refuse: @"malformed" status: 400];
+  VSRefusal *no = nil;
+  BOOL ok = [store addStatements: statements vaultItems: items caller: who refusal: &no];
+
+  _no = no;
+  return [self reply: ok ? @{} : nil];
+}
+
+- (id) vaults: (ALNContext *)ctx
+{
+  (void)ctx;
+  VSCaller *who = [self caller];
+  VSRefusal *no = _no;
+  NSArray *a = who == nil ? nil : [store vaultsOf: who.user refusal: &no];
+
+  _no = no;
+  return [self reply: a == nil ? nil : @{ @1: a }];
+}
+
+- (id) vaultLog: (ALNContext *)ctx
+{
+  (void)ctx;
+  VSCaller *who = [self caller];
+  NSData *vault = who == nil ? nil : [self idOfLength: 16];
+  VSRefusal *no = _no;
+  NSDictionary *m = vault == nil ? nil
+    : [store logOf: vault after: [self number: @"after" or: 0 most: INT64_MAX]
+             limit: [self number: @"limit" or: 100 most: 100] caller: who refusal: &no];
+
+  _no = no;
+  return [self reply: m];
+}
+
+- (id) addVaultLog: (ALNContext *)ctx
+{
+  (void)ctx;
+  VSCaller *who = [self caller];
+  NSData *vault = who == nil ? nil : [self idOfLength: 16];
+  NSDictionary *m = vault == nil ? nil : [self body];
+
+  if (m == nil)
+    return [self reply: nil];
+  NSArray *items = VSList(m, 1);
+
+  if ([items count] == 0)
+    return [self refuse: @"malformed" status: 400];
+  VSRefusal *no = nil;
+  NSDictionary *done = [store addItems: items toVault: vault caller: who refusal: &no];
+
+  _no = no;
+  return [self reply: done];
+}
+
+- (id) offer: (ALNContext *)ctx
+{
+  (void)ctx;
+  NSData *pairing = [self allow: @"pair" most: 20] ? [self idOfLength: 16] : nil;
+  NSDictionary *m = pairing == nil ? nil : [self body];
+  VSRefusal *no = _no;
+  BOOL ok = m != nil && [store offer: m pairing: pairing refusal: &no];
+
+  _no = no;
+  return [self reply: ok ? @{} : nil];
+}
+
+- (id) pairing: (ALNContext *)ctx
+{
+  (void)ctx;
+  NSData *pairing = [self allow: @"look" most: 1200] ? [self idOfLength: 16] : nil;
+  VSRefusal *no = _no;
+  NSDictionary *m = pairing == nil ? nil : [store pairing: pairing refusal: &no];
+
+  _no = no;
+  return [self reply: m];
+}
+
+- (id) answer: (ALNContext *)ctx
+{
+  (void)ctx;
+  VSCaller *who = [self caller];
+  NSData *pairing = who == nil ? nil : [self idOfLength: 16];
+  NSDictionary *m = pairing == nil ? nil : [self body];
+  VSRefusal *no = _no;
+  BOOL ok = m != nil && [store answer: m pairing: pairing refusal: &no];
+
+  _no = no;
+  return [self reply: ok ? @{} : nil];
+}
+
+@end

@@ -6,10 +6,12 @@ pub mod db;
 pub mod generate;
 pub mod keyring;
 pub mod onetime;
+pub mod pairing;
 pub mod seal;
 pub mod session;
 
 pub use session::{Draft, Listed, Locked, Session, Undo};
+pub use vault_verify::Fault;
 
 /// Why something couldn't be done.
 #[derive(Debug)]
@@ -32,6 +34,19 @@ pub enum Error {
     TooLarge,
     /// The disk or database failed.
     Storage(String),
+    /// The server couldn't be reached. Says why.
+    Offline(String),
+    /// The server broke the rules, so nothing it sent was kept.
+    BadServer(vault_verify::Fault),
+    /// The server refused. Holds its code, such as `auth` or `not-found`.
+    Refused(String),
+    /// The server has less than before, as after a restored backup. An owner
+    /// must confirm that. Holds how many changes it has lost.
+    Restored(u64),
+    /// This device was removed from the person's list.
+    Removed,
+    /// This vault has no server, or the change needs one that is reachable.
+    NoServer,
     /// Cryptography failed for a reason of its own, such as no locked memory.
     Crypto(vault_crypto::Error),
 }
@@ -50,6 +65,18 @@ impl core::fmt::Display for Error {
             Self::Damaged(why) => write!(f, "this vault is damaged: {why}"),
             Self::TooLarge => f.write_str("an entry can't be larger than 64 KiB"),
             Self::Storage(why) => write!(f, "the vault file couldn't be read or written: {why}"),
+            Self::Offline(why) => write!(f, "the server couldn't be reached: {why}"),
+            Self::BadServer(why) => write!(
+                f,
+                "the server sent something wrong, so syncing stopped: {why}"
+            ),
+            Self::Refused(code) => write!(f, "the server refused: {code}"),
+            Self::Restored(n) => write!(
+                f,
+                "the server is missing {n} changes it had before, as after a restored backup"
+            ),
+            Self::Removed => f.write_str("this device was removed from your list of devices"),
+            Self::NoServer => f.write_str("this needs a connection to your server"),
             Self::Crypto(why) => write!(f, "{why}"),
         }
     }

@@ -1,0 +1,127 @@
+# The Vault server, version 1
+
+How a device and a server talk. The server stores and numbers what devices sign,
+and checks it with the same code they use (`core/verify`), but it can open none
+of it. [FORMAT.md](FORMAT.md) defines the items, statements and hashes named here.
+
+## 1. Requests
+
+- HTTPS, under `/v1`. Bodies both ways are CBOR maps in the strict form of FORMAT.md
+  section 2, with type `application/cbor`. IDs in paths are lowercase hexadecimal.
+- A device trusts either the usual certificate authorities, or, when the invitation
+  names one, the single certificate with that SHA-256 fingerprint and no other. A
+  pinned certificate's name and dates don't matter.
+- Redirects aren't followed.
+- Every reply that isn't status 200 holds `1` a code and `2` a request ID.
+
+| Status | Codes |
+| --- | --- |
+| 400 | `malformed` |
+| 401 | `auth`: no session, or it ended, or the device was removed |
+| 403 | `code`: the invitation is wrong, used or expired |
+| 404 | `not-found` |
+| 409 | `forged` `not-allowed` `chain` `log-hash` `key-number` |
+| 413 | `too-large` |
+| 429 | `busy` |
+| 503 | `unavailable` `not-set-up` |
+
+A device that isn't a member gets the same reply for a vault as for one that
+doesn't exist.
+
+## 2. Joining and signing in
+
+`GET /server` gives `1` protocol version, 1; `2` the server's ID, 16 random bytes;
+`3` its name; `4` how often it was restored.
+
+**An invitation** is `https://address#CODE`, or `https://address#CODE.FINGERPRINT` for
+a server with its own certificate. The code is 20 letters of Crockford's base 32,
+100 bits, read as 13 bytes whose last 4 bits are zero. It works once. The server
+keeps only `H("vault/invitation/v1" || code)`.
+
+`POST /join`: `1` the code, `2` all of the person's statements as
+`[[statement, signature], …]`, `3` a device's ID, `4` its signature with label
+`vault/join/v1` over
+`server ID || user ID || device ID || H("vault/invitation/v1" || code)`.
+
+**A session** lasts 15 minutes.
+
+1. `POST /session/challenge` with `1` a device ID gives `1` 32 random bytes, good
+   once and for 2 minutes. An unknown device gets one too.
+2. `POST /session` with `1` the device ID, `2` the challenge and `3` a signature with
+   label `vault/session/v1` over `server ID || challenge || device ID` gives `1` a
+   32-byte token and `2` its life in seconds.
+
+Later requests carry `Authorization: Bearer` and the token in hexadecimal. The
+server keeps only its hash. Because signatures name the server, one server can't
+use a challenge from another.
+
+## 3. Logs
+
+`GET /users/{user}/log?after=n&limit=k` gives `1` statements after number `n`, `2` how
+many there are, and `3` the hash of statement `n`, left out if there is none.
+
+`POST /users/{user}/log` takes `1` new statements and `2` `[[vault ID, item], …]`: the
+new vault keys that removing a device needs. The server stores all of it or none.
+
+`GET /vaults` gives `1` the IDs of the person's vaults.
+
+`GET /vaults/{vault}/log?after=n&limit=k` gives `1` `[[log hash, item], …]` in order,
+`2` the last number, and `3` the log hash at `n`, left out if there is none. A page
+holds at most 100 items and stops after about 8 MB.
+
+`POST /vaults/{vault}/log` takes `1` items in order and gives `1` `[[number, log hash], …]`
+for those stored and, if it stopped before the end, `2` the code for the first one it
+refused. An item the server already has keeps its number, so sending twice is safe.
+The first item of a new vault must be its create statement.
+
+The server locks the vault, checks, numbers, stores and commits in one transaction.
+For each revision it checks the header, the signature, that the author's device
+belongs to a member, the author's chain and count, the parents, the key number and
+the log hash the author last saw. A revision may come without its contents only if a
+later one in the same request replaces it.
+
+**What a device does.** It fetches and checks everything after its last number before
+it sends. All of one fetch is checked before any of it is kept. If the log hash at
+its last number differs, or the server has fewer items than before:
+
+- if the next item from where the logs still agree is a **restored** statement naming
+  exactly that place, the device accepts new numbers from there and sends again what
+  the server lost;
+- if the server simply has less, it asks an owner, who may sign that statement;
+- otherwise it stops syncing. The vault on the device keeps working.
+
+## 4. Pairing
+
+The new device makes a code like an invitation's and shows it. The person types it
+into a device that has the vault. Every key here is `KDF(code, label, length)`.
+
+1. The new device sends `POST /pairings/{ID}`: `1` an offer, `2`
+   `HMAC-SHA-512(key, offer)`. The ID is `KDF(code, "vault/pairing-id/v1", 16)`; the
+   HMAC key has label `vault/pairing-offer/v1` and 64 bytes.
+2. The other device fetches it with `GET`, checks the HMAC, shows the name and asks.
+   Then it adds the device to the person's list, and sends `PUT` with `1` an answer and
+   `2` its HMAC, with label `vault/pairing-answer/v1`.
+3. The new device polls `GET`, which now also holds `3` the answer and `4` its HMAC. It
+   signs in, fetches the person's statements and checks them against the answer.
+
+| Offer | | Answer | |
+| --- | --- | --- | --- |
+| `1` | Version, 1 | `1` | Version, 1 |
+| `2` | Public signing key | `2` | User ID |
+| `3` | Public opening key | `3` | `H(offer)` |
+| `4` | Name, sealed with `KDF(code, "vault/pairing-name/v1", 32)` and the device ID | `4` | Server ID |
+| `5` | Server ID | `5` | Certificate fingerprint, or empty |
+| | | `6` `7` | Number and hash of the person's last statement |
+
+A pairing expires in 10 minutes and takes one answer. The server never sees the
+code. A new device may connect to a server whose certificate it can't check, because
+the answer names the right one: if they differ, pairing fails and nothing was given
+away but the sealed offer.
+
+## 5. What the server keeps
+
+- Invitations, challenges and tokens only as hashes.
+- For rate limits, a hash of the address, the kind of request and the time slot, until
+  that slot ends.
+- For the administrator: who joined and whose devices changed, by ID.
+- Its log holds no bodies, tokens, codes or addresses.

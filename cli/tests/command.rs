@@ -277,3 +277,85 @@ fn keepass_in_and_out_judged_by_keepassxc() {
         "second\nfirst\n"
     );
 }
+
+/// Needs the real server; see `core/sync/tests/real_server.rs`.
+#[test]
+fn two_computers_and_a_server_at_the_command_line() {
+    use std::io::{BufRead, BufReader};
+    let Some(script) = std::env::var_os("VAULT_SERVER_TEST") else {
+        eprintln!("SKIPPED: VAULT_SERVER_TEST isn't set");
+        return;
+    };
+    let port = 19000 + std::process::id() % 900;
+    let at = format!("http://127.0.0.1:{port}");
+    let mut server = Command::new(&script)
+        .arg(port.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut dir = String::new();
+    BufReader::new(server.stdout.take().unwrap())
+        .read_line(&mut dir)
+        .unwrap();
+    let dir = dir.trim();
+    let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../server/build/vaultserver");
+    let invite = Command::new(bin)
+        .arg("invite")
+        .env(
+            "ARLEN_DATABASE_URL",
+            format!("host={dir} user=vault dbname=postgres"),
+        )
+        .output()
+        .unwrap();
+    let invite = String::from_utf8(invite.stdout).unwrap();
+    let invite = invite.replace("https://localhost", &at);
+
+    let a = Vault::new();
+    a.unlocked(&["add", "Mail", "--password"], "invented-1\n");
+    assert!(a.unlocked(&["join"], &invite).contains("Sent 2"));
+    let (ok, why) = a.try_it(&["join"], &format!("{PASS}\n{invite}"));
+    assert!(!ok && why.contains("already uses"), "{why}");
+
+    // The new computer shows a code, and the first one types it.
+    let b = tempfile::tempdir().unwrap();
+    let mut pair = Command::new(env!("CARGO_BIN_EXE_vault"))
+        .args(["pair", &at])
+        .env("VAULT_FILE", b.path().join("v.db"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    pair.stdin
+        .take()
+        .unwrap()
+        .write_all(format!("{PASS}\n").as_bytes())
+        .unwrap();
+    let mut out = BufReader::new(pair.stdout.take().unwrap()).lines();
+    let code = out.next().unwrap().unwrap();
+    let (ok, why) = a.try_it(&["allow"], &format!("{PASS}\nAAAA-AAAA-AAAA-AAAA-AAAA\n"));
+    assert!(!ok && why.contains("no computer is waiting"), "{why}");
+    a.unlocked(&["allow", "--yes"], &format!("{code}\n"));
+    assert_eq!(out.next().unwrap().unwrap(), "This computer has 1 entries.");
+    assert!(pair.wait().unwrap().success());
+    let b = Vault(b);
+    assert_eq!(b.unlocked(&["get", "Mail", "--show"], ""), "invented-1\n");
+    b.unlocked(&["add", "Bank", "--password"], "invented-2\n");
+    assert!(
+        b.unlocked(&["devices"], "")
+            .contains("Waiting to be sent: 1")
+    );
+    b.unlocked(&["sync"], "");
+    a.unlocked(&["sync"], "");
+    assert_eq!(a.unlocked(&["get", "Bank", "--show"], ""), "invented-2\n");
+    a.unlocked(&["recovery-code"], "");
+
+    // Offline, everything here still works.
+    drop(server.stdin.take());
+    server.wait().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    a.unlocked(&["add", "Later"], "");
+    let (ok, _) = a.try_it(&["sync"], &format!("{PASS}\n"));
+    assert!(!ok);
+    assert!(a.unlocked(&["list"], "").contains("Later"));
+}

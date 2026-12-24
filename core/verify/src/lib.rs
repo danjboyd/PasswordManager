@@ -1,10 +1,13 @@
 //! Checks that need no secret: signatures, hash chains and membership. The
 //! apps and the server run the same code. See `format/FORMAT.md`, 5 to 8.
 
+pub mod append;
 pub mod item;
 pub mod people;
+pub mod session;
 pub mod vault;
 
+pub use append::{Shelf, append};
 pub use item::{Header, Item};
 pub use people::{Device, DeviceType, UserLog, UserStatement};
 pub use vault::{Role, StatementType, VaultLog, VaultStatement};

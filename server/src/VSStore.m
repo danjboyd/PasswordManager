@@ -1,0 +1,683 @@
+#import "VSStore.h"
+#import "VSCheck.h"
+
+static const NSUInteger mostBytes = 8 * 1024 * 1024;
+
+@implementation VSRefusal
++ (instancetype) code: (NSString *)code status: (NSInteger)status
+{
+  VSRefusal *r = [self new];
+
+  r->_code = code;
+  r->_status = status;
+  return r;
+}
+@end
+
+@implementation VSCaller
+@end
+
+/// Raised inside a transaction to undo it and refuse.
+@interface VSStop : NSException
+@end
+@implementation VSStop
+@end
+
+static void
+refuse(NSString *code, NSInteger status)
+{
+  @throw [[VSStop alloc] initWithName: @"VSStop" reason: code
+                             userInfo: @{ @"no": [VSRefusal code: code status: status] }];
+}
+
+static id
+some(id v)
+{
+  return v == nil || v == [NSNull null] ? nil : v;
+}
+
+/// `'\x…'::bytea` for each, to use inside IN (…). They're all our own hex.
+static NSString *
+literals(NSArray *values)
+{
+  NSMutableArray *a = [NSMutableArray array];
+
+  for (NSData *d in values)
+    [a addObject: [NSString stringWithFormat: @"'\\x%@'::bytea", VSHex(d)]];
+  return [a componentsJoinedByString: @","];
+}
+
+@interface VSStore ()
+@property (readwrite) ALNPg *database;
+@end
+
+@implementation VSStore
+
+- (instancetype) initWithDatabase: (ALNPg *)database
+{
+  if ((self = [super init]))
+    _database = database;
+  return self;
+}
+
+/* ---- Plumbing ---- */
+
+typedef id (^Work)(ALNPgConnection *c);
+
+- (id) transaction: (Work)work refusal: (VSRefusal **)no
+{
+  __block id result = nil;
+  __block VSRefusal *refusal = nil;
+  NSError *error = nil;
+  BOOL done = [_database withTransaction: ^BOOL(ALNPgConnection *c, NSError **e) {
+    @try
+      {
+        result = work(c);
+        return YES;
+      }
+    @catch (VSStop *stop)
+      {
+        refusal = [stop userInfo][@"no"];
+        if (e != NULL)
+          *e = [NSError errorWithDomain: @"VSStop" code: 1 userInfo: nil];
+        return NO;
+      }
+  } error: &error];
+
+  if (done)
+    return result;
+  if (refusal == nil)
+    {
+      /* PostgreSQL's words can quote a row, so only the state is logged. */
+      NSLog(@"database: %@", [error userInfo][ALNPgErrorSQLStateKey] ?: @"not reachable");
+      refusal = [VSRefusal code: @"unavailable" status: 503];
+    }
+  if (no != NULL)
+    *no = refusal;
+  return nil;
+}
+
+static NSArray *
+rows(ALNPgConnection *c, NSString *sql, NSArray *with)
+{
+  NSError *e = nil;
+  NSArray *r = [c executeQuery: sql parameters: with error: &e];
+
+  if (r == nil)
+    {
+      NSLog(@"database: %@", [e userInfo][ALNPgErrorSQLStateKey] ?: @"lost");
+      refuse(@"unavailable", 503);
+    }
+  return r;
+}
+
+static NSInteger
+run(ALNPgConnection *c, NSString *sql, NSArray *with)
+{
+  NSError *e = nil;
+  NSInteger n = [c executeCommand: sql parameters: with error: &e];
+
+  if (n < 0)
+    {
+      NSString *state = [e userInfo][ALNPgErrorSQLStateKey];
+
+      /* Two requests at once claimed one ID or one place. */
+      if ([state isEqual: @"23505"])
+        refuse(@"chain", 409);
+      NSLog(@"database: %@", state ?: @"lost");
+      refuse(@"unavailable", 503);
+    }
+  return n;
+}
+
+static NSDictionary *
+checked(VSCheckKind kind, NSDictionary *request)
+{
+  VSVerdict v = VS_OK;
+  NSDictionary *answer = VSCheck(kind, request, &v);
+
+  if (answer == nil)
+    refuse(VSCode(v), v == VS_MALFORMED ? 400 : v == VS_INTERNAL ? 500 : 409);
+  return answer;
+}
+
+static NSData *
+need(NSDictionary *m, NSUInteger key, NSUInteger length)
+{
+  NSData *d = VSBytes(m, key, length);
+
+  if (d == nil)
+    refuse(@"malformed", 400);
+  return d;
+}
+
+static NSArray *
+needList(NSDictionary *m, NSUInteger key)
+{
+  NSArray *a = VSList(m, key);
+
+  if (a == nil)
+    refuse(@"malformed", 400);
+  return a;
+}
+
+static void
+note(ALNPgConnection *c, NSString *what, NSData *user, NSData *device)
+{
+  run(c, @"INSERT INTO events (what, user_id, device) VALUES ($1, $2, $3)",
+      @[ what, user ?: (id)[NSNull null], device ?: (id)[NSNull null] ]);
+}
+
+/* ---- The server itself ---- */
+
+- (NSDictionary *) server: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSDictionary *row = [rows(c, @"SELECT id, name, restores FROM server", @[]) firstObject];
+
+    if (row == nil)
+      refuse(@"not-set-up", 503);
+    return row;
+  } refusal: no];
+}
+
+static NSData *
+serverID(ALNPgConnection *c)
+{
+  NSDictionary *row = [rows(c, @"SELECT id FROM server", @[]) firstObject];
+
+  if (row == nil)
+    refuse(@"not-set-up", 503);
+  return row[@"id"];
+}
+
+- (BOOL) setUpWithName: (NSString *)name address: (NSString *)address pin: (NSData *)pin
+                 error: (NSError **)error
+{
+  return [_database executeCommand:
+    @"INSERT INTO server (id, name, address, pin) VALUES ($1, $2, $3, $4)"
+    @" ON CONFLICT (one) DO UPDATE SET name = $2, address = $3, pin = $4"
+    parameters: @[ VSRandom(16), name, address, pin ] error: error] == 1;
+}
+
+static NSData *
+invitationHash(NSData *code)
+{
+  NSMutableData *d = [[@"vault/invitation/v1" dataUsingEncoding: NSUTF8StringEncoding] mutableCopy];
+
+  [d appendData: code];
+  return VSHash(d);
+}
+
+- (NSString *) inviteForDays: (NSInteger)days error: (NSError **)error
+{
+  /* 100 bits, as 20 letters: the last 4 bits of 13 bytes are zero. */
+  static const char *letters = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+  NSMutableData *code = [VSRandom(13) mutableCopy];
+  uint8_t *b = [code mutableBytes];
+  NSMutableString *text = [NSMutableString string];
+
+  b[12] &= 0xf0;
+  for (int i = 0; i < 20; i++)
+    {
+      int bit = 5 * i;
+      unsigned pair = (unsigned)b[bit / 8] << 8 | (bit / 8 + 1 < 13 ? b[bit / 8 + 1] : 0);
+
+      if (i > 0 && i % 4 == 0)
+        [text appendString: @"-"];
+      [text appendFormat: @"%c", letters[pair >> (11 - bit % 8) & 31]];
+    }
+  NSInteger n = [_database executeCommand:
+    @"INSERT INTO invitations (hash, expires) VALUES ($1, now() + $2 * interval '1 day')"
+    parameters: @[ invitationHash(code), @(days) ] error: error];
+
+  NSDictionary *own = n != 1 ? nil : [[_database executeQuery:
+    @"SELECT address, pin FROM server" parameters: @[] error: error] firstObject];
+
+  if (own == nil)
+    return nil;
+  return [NSString stringWithFormat: @"%@#%@%@%@", own[@"address"], text,
+          [own[@"pin"] length] > 0 ? @"." : @"", VSHex(own[@"pin"])];
+}
+
+/* ---- People ---- */
+
+/// `[[statement, signature], …]`, all of a person's.
+static NSArray *
+statementsOf(ALNPgConnection *c, NSData *user)
+{
+  NSMutableArray *a = [NSMutableArray array];
+
+  for (NSDictionary *r in rows(c, @"SELECT statement, signature FROM user_statements"
+                                  @" WHERE user_id = $1 ORDER BY number", @[ user ]))
+    [a addObject: @[ r[@"statement"], r[@"signature"] ]];
+  return a;
+}
+
+/// Store what a check of all of a person's statements found, from `had` on.
+static void
+storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger had)
+{
+  NSData *user = person[@1];
+  NSArray *hashes = person[@2];
+
+  for (NSUInteger i = had; i < [all count]; i++)
+    run(c, @"INSERT INTO user_statements (user_id, number, hash, statement, signature)"
+           @" VALUES ($1, $2, $3, $4, $5)",
+        @[ user, @(i + 1), hashes[i], all[i][0], all[i][1] ]);
+  for (NSArray *d in person[@3])
+    if (run(c, @"INSERT INTO devices (id, user_id, signing) VALUES ($1, $2, $3)"
+               @" ON CONFLICT (id) DO UPDATE SET id = devices.id"
+               @" WHERE devices.user_id = $2", @[ d[0], user, d[1] ]) != 1)
+      refuse(@"not-allowed", 409);      /* someone else's device */
+  for (NSData *d in person[@4])
+    {
+      run(c, @"UPDATE devices SET removed = true WHERE id = $1 AND user_id = $2", @[ d, user ]);
+      run(c, @"DELETE FROM sessions WHERE device = $1", @[ d ]);
+    }
+}
+
+- (BOOL) join: (NSDictionary *)m refusal: (VSRefusal **)no
+{
+  return [[self transaction: ^id(ALNPgConnection *c) {
+    NSData *code = need(m, 1, 13), *device = need(m, 3, 16), *signature = need(m, 4, 0);
+    NSArray *all = needList(m, 2);
+
+    if (run(c, @"DELETE FROM invitations WHERE hash = $1 AND expires > now()",
+            @[ invitationHash(code) ]) != 1)
+      refuse(@"code", 403);
+    NSDictionary *person = checked(VS_PERSON, @{ @1: all });
+    NSData *signing = nil;
+
+    for (NSArray *d in person[@3])
+      if ([d[0] isEqual: device])
+        signing = d[1];
+    if (signing == nil)
+      refuse(@"not-allowed", 409);
+    checked(VS_JOIN, @{ @1: serverID(c), @2: person[@1], @3: device, @4: code,
+                        @5: signature, @6: signing });
+    /* Someone the server knows but had lost touch with may join again. */
+    run(c, @"INSERT INTO users (id) VALUES ($1) ON CONFLICT DO NOTHING", @[ person[@1] ]);
+    NSArray *had = statementsOf(c, person[@1]);
+
+    if ([had count] > [all count]
+        || ![[all subarrayWithRange: NSMakeRange(0, [had count])] isEqual: had])
+      refuse(@"chain", 409);
+    storePerson(c, person, all, [had count]);
+    note(c, @"joined", person[@1], device);
+    return @YES;
+  } refusal: no] boolValue];
+}
+
+- (NSDictionary *) statementsOf: (NSData *)user after: (long long)after
+                          limit: (long long)limit refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSMutableArray *a = [NSMutableArray array];
+
+    for (NSDictionary *r in rows(c, @"SELECT statement, signature FROM user_statements"
+           @" WHERE user_id = $1 AND number > $2 ORDER BY number LIMIT $3",
+           @[ user, @(after), @(limit) ]))
+      [a addObject: @[ r[@"statement"], r[@"signature"] ]];
+    NSDictionary *end = [rows(c, @"SELECT count(*) AS n FROM user_statements WHERE user_id = $1",
+                              @[ user ]) firstObject];
+    NSMutableDictionary *m = [@{ @1: a, @2: end[@"n"] } mutableCopy];
+    NSData *hash = after == 0 ? [NSMutableData dataWithLength: 32]
+      : [rows(c, @"SELECT hash FROM user_statements WHERE user_id = $1 AND number = $2",
+              @[ user, @(after) ]) firstObject][@"hash"];
+
+    if (hash != nil)
+      m[@3] = hash;
+    return m;
+  } refusal: no];
+}
+
+- (BOOL) addStatements: (NSArray *)statements vaultItems: (NSArray *)items
+                caller: (VSCaller *)caller refusal: (VSRefusal **)no
+{
+  return [[self transaction: ^id(ALNPgConnection *c) {
+    /* One change to a person at a time. */
+    rows(c, @"SELECT id FROM users WHERE id = $1 FOR UPDATE", @[ caller.user ]);
+    NSArray *had = statementsOf(c, caller.user);
+    NSArray *all = [had arrayByAddingObjectsFromArray: statements];
+    NSDictionary *person = checked(VS_PERSON, @{ @1: all });
+
+    if (![person[@1] isEqual: caller.user])
+      refuse(@"not-allowed", 409);
+    storePerson(c, person, all, [had count]);
+    for (NSArray *pair in items)
+      {
+        if (![pair isKindOfClass: [NSArray class]] || [pair count] != 2
+            || ![pair[0] isKindOfClass: [NSData class]])
+          refuse(@"malformed", 400);
+        NSDictionary *done = [self add: @[ pair[1] ] to: pair[0] caller: caller on: c];
+
+        if (done[@2] != nil)
+          refuse(done[@2], 409);
+      }
+    note(c, @"devices", caller.user, caller.device);
+    return @YES;
+  } refusal: no] boolValue];
+}
+
+/* ---- Sessions ---- */
+
+- (NSData *) challengeForDevice: (NSData *)device refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSData *challenge = VSRandom(32);
+
+    /* A device that isn't known gets one too, so that nobody can find out. */
+    run(c, @"DELETE FROM challenges WHERE expires < now()", @[]);
+    run(c, @"INSERT INTO challenges (hash, device, expires)"
+           @" VALUES ($1, $2, now() + interval '2 minutes')", @[ VSHash(challenge), device ]);
+    return challenge;
+  } refusal: no];
+}
+
+- (NSData *) openSession: (NSDictionary *)m refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSData *device = need(m, 1, 16), *challenge = need(m, 2, 32), *signature = need(m, 3, 0);
+    NSDictionary *d = [rows(c, @"SELECT d.user_id, d.signing FROM devices d"
+        @" JOIN users u ON u.id = d.user_id"
+        @" WHERE d.id = $1 AND NOT d.removed AND NOT u.disabled", @[ device ]) firstObject];
+
+    if (d == nil
+        || run(c, @"DELETE FROM challenges WHERE hash = $1 AND device = $2 AND expires > now()",
+               @[ VSHash(challenge), device ]) != 1
+        || VSCheck(VS_SESSION, @{ @1: serverID(c), @2: challenge, @3: device, @4: signature,
+                                  @5: d[@"signing"] }, NULL) == nil)
+      refuse(@"auth", 401);
+    NSData *token = VSRandom(32);
+
+    run(c, @"DELETE FROM sessions WHERE expires < now()", @[]);
+    run(c, @"INSERT INTO sessions (hash, device, expires)"
+           @" VALUES ($1, $2, now() + interval '15 minutes')", @[ VSHash(token), device ]);
+    run(c, @"UPDATE devices SET last_seen = now() WHERE id = $1", @[ device ]);
+    return token;
+  } refusal: no];
+}
+
+- (VSCaller *) callerForToken: (NSData *)token refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSDictionary *r = token == nil ? nil : [rows(c,
+        @"SELECT s.device, d.user_id FROM sessions s JOIN devices d ON d.id = s.device"
+        @" JOIN users u ON u.id = d.user_id"
+        @" WHERE s.hash = $1 AND s.expires > now() AND NOT d.removed AND NOT u.disabled",
+        @[ VSHash(token) ]) firstObject];
+
+    if (r == nil)
+      refuse(@"auth", 401);
+    VSCaller *who = [VSCaller new];
+
+    who.device = r[@"device"];
+    who.user = r[@"user_id"];
+    return who;
+  } refusal: no];
+}
+
+/* ---- Vaults ---- */
+
+- (NSArray *) vaultsOf: (NSData *)user refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSMutableArray *a = [NSMutableArray array];
+
+    for (NSDictionary *r in rows(c, @"SELECT vault FROM memberships WHERE user_id = $1"
+                                    @" ORDER BY vault", @[ user ]))
+      [a addObject: r[@"vault"]];
+    return a;
+  } refusal: no];
+}
+
+- (NSDictionary *) logOf: (NSData *)vault after: (long long)after limit: (long long)limit
+                  caller: (VSCaller *)caller refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSDictionary *v = [rows(c, @"SELECT v.number FROM vaults v JOIN memberships m"
+        @" ON m.vault = v.id WHERE v.id = $1 AND m.user_id = $2",
+        @[ vault, caller.user ]) firstObject];
+
+    /* The same answer whether it's someone else's or nobody's. */
+    if (v == nil)
+      refuse(@"not-found", 404);
+    NSMutableArray *a = [NSMutableArray array];
+    NSUInteger bytes = 0;
+
+    for (NSDictionary *r in rows(c, @"SELECT log_hash, revision, body, signature, summary,"
+           @" secrets FROM items WHERE vault = $1 AND number > $2 AND number <= $3"
+           @" ORDER BY number LIMIT $4", @[ vault, @(after), v[@"number"], @(limit) ]))
+      {
+        NSMutableDictionary *item = [@{ @2: r[@"signature"] } mutableCopy];
+
+        item[some(r[@"revision"]) == nil ? @5 : @1] = r[@"body"];
+        if (some(r[@"summary"]) != nil)
+          {
+            item[@3] = r[@"summary"];
+            item[@4] = r[@"secrets"];
+            bytes += [r[@"summary"] length] + [r[@"secrets"] length];
+          }
+        [a addObject: @[ r[@"log_hash"], item ]];
+        if (bytes > mostBytes)
+          break;
+      }
+    NSMutableDictionary *m = [@{ @1: a, @2: v[@"number"] } mutableCopy];
+    NSData *hash = after == 0 ? [NSMutableData dataWithLength: 32]
+      : [rows(c, @"SELECT log_hash FROM items WHERE vault = $1 AND number = $2",
+              @[ vault, @(after) ]) firstObject][@"log_hash"];
+
+    if (hash != nil)
+      m[@3] = hash;
+    return m;
+  } refusal: no];
+}
+
+- (NSDictionary *) addItems: (NSArray *)items toVault: (NSData *)vault
+                     caller: (VSCaller *)caller refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    return [self add: items to: vault caller: caller on: c];
+  } refusal: no];
+}
+
+/// Check, number and store items, with the vault's row locked throughout.
+- (NSDictionary *) add: (NSArray *)items to: (NSData *)vault caller: (VSCaller *)caller
+                    on: (ALNPgConnection *)c
+{
+  NSArray *look = checked(VS_INSPECT, @{ @1: items })[@1];
+  NSData *zero = [NSMutableData dataWithLength: 32];
+
+  for (NSArray *i in look)
+    if (![i[0] isEqual: vault])
+      refuse(@"malformed", 400);
+  BOOL new = run(c, @"INSERT INTO vaults (id, hash) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                 @[ vault, zero ]) == 1;
+  NSDictionary *v = [rows(c, @"SELECT number, hash FROM vaults WHERE id = $1 FOR UPDATE",
+                          @[ vault ]) firstObject];
+  NSMutableArray *members = [NSMutableArray array];
+
+  for (NSDictionary *r in rows(c, @"SELECT user_id FROM memberships WHERE vault = $1", @[ vault ]))
+    [members addObject: r[@"user_id"]];
+  if (new)
+    [members addObject: caller.user];
+  if (![members containsObject: caller.user])
+    refuse(@"not-found", 404);
+
+  /* Sending again is safe: what's already here keeps its number. */
+  NSMutableDictionary *known = [NSMutableDictionary dictionary];
+  NSMutableArray *hashes = [NSMutableArray array];
+  NSMutableSet *numbers = [NSMutableSet set], *parents = [NSMutableSet set];
+
+  for (NSArray *i in look)
+    {
+      [hashes addObject: i[1]];
+      if ([i count] > 2)
+        {
+          [numbers addObject: i[6]];
+          [parents addObjectsFromArray: i[7]];
+        }
+    }
+  if ([hashes count] > 0)
+    for (NSDictionary *r in rows(c, [NSString stringWithFormat: @"SELECT hash, number, log_hash"
+           @" FROM items WHERE vault = $1 AND hash IN (%@)", literals(hashes)], @[ vault ]))
+      known[r[@"hash"]] = @[ r[@"number"], r[@"log_hash"] ];
+  NSMutableArray *fresh = [NSMutableArray array], *freshLook = [NSMutableArray array];
+
+  for (NSUInteger i = 0; i < [items count]; i++)
+    if (known[look[i][1]] == nil)
+      {
+        [fresh addObject: items[i]];
+        [freshLook addObject: look[i]];
+      }
+
+  NSMutableArray *people = [NSMutableArray array], *own = [NSMutableArray array];
+  NSMutableArray *chains = [NSMutableArray array], *seen = [NSMutableArray array];
+  NSMutableArray *entries = [NSMutableArray array];
+
+  for (NSData *user in members)
+    [people addObject: statementsOf(c, user)];
+  for (NSDictionary *r in rows(c, @"SELECT body, signature FROM items WHERE vault = $1"
+                                  @" AND revision IS NULL ORDER BY number", @[ vault ]))
+    [own addObject: @[ r[@"body"], r[@"signature"] ]];
+  for (NSDictionary *r in rows(c, @"SELECT DISTINCT ON (author) author, count, hash FROM items"
+         @" WHERE vault = $1 AND revision IS NOT NULL ORDER BY author, count DESC", @[ vault ]))
+    [chains addObject: @[ r[@"author"], r[@"count"], r[@"hash"] ]];
+  for (NSNumber *n in numbers)
+    for (NSDictionary *r in rows(c, @"SELECT log_hash FROM items WHERE vault = $1"
+                                    @" AND number = $2", @[ vault, n ]))
+      [seen addObject: @[ n, r[@"log_hash"] ]];
+  if ([parents count] > 0)
+    for (NSDictionary *r in rows(c, [NSString stringWithFormat: @"SELECT revision, entry"
+           @" FROM items WHERE vault = $1 AND revision IN (%@)",
+           literals([parents allObjects])], @[ vault ]))
+      [entries addObject: @[ r[@"revision"], r[@"entry"] ]];
+
+  NSDictionary *done = checked(VS_APPEND, @{ @1: vault, @2: people, @3: own, @4: chains,
+    @5: v[@"number"], @6: v[@"hash"], @7: fresh, @8: seen, @9: entries });
+  NSArray *places = done[@1];
+
+  for (NSUInteger i = 0; i < [places count]; i++)
+    {
+      NSDictionary *item = fresh[i];
+      NSArray *l = freshLook[i], *place = places[i];
+      id none = [NSNull null];
+      BOOL revision = [l count] > 2;
+
+      run(c, @"INSERT INTO items (vault, number, log_hash, hash, revision, entry, author, count,"
+             @" body, signature, summary, secrets)"
+             @" VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+          @[ vault, place[0], place[1], l[1], revision ? l[2] : none, revision ? l[3] : none,
+             revision ? l[4] : none, revision ? l[5] : none, item[revision ? @1 : @5], item[@2],
+             item[@3] ?: none, item[@4] ?: none ]);
+      if (revision && [l[7] count] > 0)
+        run(c, [NSString stringWithFormat: @"UPDATE items SET replaced = now() WHERE vault = $1"
+                @" AND replaced IS NULL AND revision IN (%@)", literals(l[7])], @[ vault ]);
+      known[l[1]] = place;
+    }
+  if ([places count] > 0)
+    {
+      run(c, @"UPDATE vaults SET number = $2, hash = $3 WHERE id = $1",
+          @[ vault, [places lastObject][0], [places lastObject][1] ]);
+      run(c, @"DELETE FROM memberships WHERE vault = $1", @[ vault ]);
+      for (NSData *user in done[@3])
+        run(c, @"INSERT INTO memberships (vault, user_id) VALUES ($1, $2)", @[ vault, user ]);
+    }
+  else if (new)
+    {
+      if (done[@2] == nil)
+        refuse(@"malformed", 400);
+      refuse(VSCode([done[@2] integerValue]), 409);
+    }
+  NSMutableArray *out = [NSMutableArray array];
+
+  for (NSArray *l in look)
+    {
+      if (known[l[1]] == nil)
+        break;
+      [out addObject: known[l[1]]];
+    }
+  if (done[@2] == nil)
+    return @{ @1: out };
+  return @{ @1: out, @2: VSCode([done[@2] integerValue]) };
+}
+
+/* ---- Pairing ---- */
+
+- (BOOL) offer: (NSDictionary *)m pairing: (NSData *)pairing refusal: (VSRefusal **)no
+{
+  return [[self transaction: ^id(ALNPgConnection *c) {
+    NSData *offer = need(m, 1, 0), *mac = need(m, 2, 64);
+
+    if ([offer length] > 8192)
+      refuse(@"too-large", 413);
+    run(c, @"DELETE FROM pairings WHERE expires < now()", @[]);
+    run(c, @"INSERT INTO pairings (id, offer, offer_mac, expires)"
+           @" VALUES ($1, $2, $3, now() + interval '10 minutes')", @[ pairing, offer, mac ]);
+    return @YES;
+  } refusal: no] boolValue];
+}
+
+- (NSDictionary *) pairing: (NSData *)pairing refusal: (VSRefusal **)no
+{
+  return [self transaction: ^id(ALNPgConnection *c) {
+    NSDictionary *r = [rows(c, @"SELECT offer, offer_mac, answer, answer_mac FROM pairings"
+                               @" WHERE id = $1 AND expires > now()", @[ pairing ]) firstObject];
+
+    if (r == nil)
+      refuse(@"not-found", 404);
+    NSMutableDictionary *m = [@{ @1: r[@"offer"], @2: r[@"offer_mac"] } mutableCopy];
+
+    if (some(r[@"answer"]) != nil)
+      {
+        m[@3] = r[@"answer"];
+        m[@4] = r[@"answer_mac"];
+      }
+    return m;
+  } refusal: no];
+}
+
+- (BOOL) answer: (NSDictionary *)m pairing: (NSData *)pairing refusal: (VSRefusal **)no
+{
+  return [[self transaction: ^id(ALNPgConnection *c) {
+    NSData *answer = need(m, 1, 0), *mac = need(m, 2, 64);
+
+    if ([answer length] > 8192)
+      refuse(@"too-large", 413);
+    if (run(c, @"UPDATE pairings SET answer = $2, answer_mac = $3"
+               @" WHERE id = $1 AND answer IS NULL AND expires > now()",
+            @[ pairing, answer, mac ]) != 1)
+      refuse(@"not-found", 404);
+    return @YES;
+  } refusal: no] boolValue];
+}
+
+/* ---- Limits ---- */
+
+- (BOOL) allow: (NSString *)what from: (NSString *)who most: (long long)most
+       seconds: (long long)seconds refusal: (VSRefusal **)no
+{
+  long long slot = (long long)[[NSDate date] timeIntervalSince1970] / seconds;
+  /* Only a hash of the address is kept, and only for this stretch of time. */
+  NSString *key = [NSString stringWithFormat: @"%@ %lld %@", what, slot, who];
+
+  return [[self transaction: ^id(ALNPgConnection *c) {
+    NSData *hash = VSHash([key dataUsingEncoding: NSUTF8StringEncoding]);
+    NSDictionary *r = [rows(c, @"INSERT INTO limits (key, slot, count) VALUES ($1, $2, 1)"
+        @" ON CONFLICT (key, slot) DO UPDATE SET count = limits.count + 1 RETURNING count",
+        @[ hash, @((slot + 1) * seconds) ]) firstObject];
+
+    /* `slot` holds the time after which the row says nothing. */
+    if ([r[@"count"] longLongValue] == 1)
+      run(c, @"DELETE FROM limits WHERE slot < $1",
+          @[ @((long long)[[NSDate date] timeIntervalSince1970]) ]);
+    return @([r[@"count"] longLongValue]);
+  } refusal: no] longLongValue] <= most ? YES : ({
+    if (no != NULL)
+      *no = [VSRefusal code: @"busy" status: 429];
+    NO;
+  });
+}
+
+@end

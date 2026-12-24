@@ -10,9 +10,10 @@ project has reviewed it. See the release rules in [docs/SPEC.md](docs/SPEC.md).
 | --- | --- |
 | The core, in Rust: encryption, storage, merging, import and export | `core/` |
 | The `vault` command | `cli/` |
+| The server, on Arlen and PostgreSQL. It can't open anything it stores | `server/` |
 | What every app shares, in Objective-C | `VaultKit/` |
 | The desktop app: GNUstep, Trellis and the Cromatica theme | `desktop/` |
-| The written format, test vectors and a separate reader in Python | `format/` |
+| The written format and server protocol, test vectors and a separate reader in Python | `format/` |
 | What we decided, and where that differs from the spec | [DECISIONS.md](DECISIONS.md) |
 
 ## Build the core and the command
@@ -41,6 +42,17 @@ make -C desktop TRELLIS=/path/to/gnustep-trellis
 Run `desktop/Vault.app/Vault -GSTheme /path/to/Cromatica.theme`. To try it apart
 from your own vault, set `VAULT_FILE` to a new file name.
 
+## Build the server
+
+It needs the same GNUstep, PostgreSQL's development files, and a built
+[Arlen](https://github.com/danjboyd/Arlen) checkout. It isn't ready to install yet.
+
+```sh
+make -C server ARLEN=/path/to/Arlen
+VAULT_SERVER_TEST=$PWD/server/test-server.sh cargo test -p vault-sync -p vault
+```
+
 ## License
 
-LGPL-2.1-or-later. See [LICENSE](LICENSE).
+ISC. See [LICENSE](LICENSE). The parts it's built with keep their own licenses:
+Cromatica, Trellis, GNUstep and Arlen are LGPL-2.1-or-later.

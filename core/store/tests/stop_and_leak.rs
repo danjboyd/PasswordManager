@@ -89,7 +89,7 @@ fn work(path: &Path, done: &mut dyn FnMut(usize)) -> Session {
     done(4);
     s.set_setting("draft", turn(5).as_slice()).unwrap();
     done(5);
-    s.add_recovery_code().unwrap();
+    s.add_recovery_code(None).unwrap();
     done(6);
     s.set_passphrase(b"invented", Cost::MINIMUM).unwrap();
     done(7);
@@ -100,7 +100,7 @@ fn work(path: &Path, done: &mut dyn FnMut(usize)) -> Session {
         .unwrap()
         .0
         .id;
-    s.remove_devices(&[recovery]).unwrap();
+    s.remove_devices(&[recovery], None).unwrap();
     done(8);
     assert_eq!(s.list().len(), 1);
     s

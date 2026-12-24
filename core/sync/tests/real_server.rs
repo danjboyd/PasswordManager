@@ -1,0 +1,473 @@
+//! Two computers and the real server, with its own PostgreSQL. It needs the
+//! server built, so it runs only where `VAULT_SERVER_TEST` names
+//! `server/test-server.sh`. All data is invented.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+mod support;
+use std::io::{BufRead, BufReader};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use support::Proxy;
+use vault_crypto::passphrase::Cost;
+use vault_model::entry::Editor;
+use vault_model::{EntryId, Kind, Value, field};
+use vault_store::pairing::Pairing;
+use vault_store::seal::secret_text;
+use vault_store::session::sync::Wire;
+use vault_store::{Error, Session};
+use vault_sync::Https;
+
+const COST: Cost = Cost::MINIMUM;
+const PASS: &[u8] = b"an invented passphrase";
+
+static TAKEN: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+
+struct Server {
+    process: Child,
+    dir: PathBuf,
+    proxy: Proxy,
+    port: u16,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        // Closing its input makes it stop.
+        drop(self.process.stdin.take());
+        let _ = self.process.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Server {
+    fn start() -> Option<Self> {
+        let Some(script) = std::env::var_os("VAULT_SERVER_TEST") else {
+            eprintln!("SKIPPED: VAULT_SERVER_TEST isn't set");
+            return None;
+        };
+        // Below the ports the system hands out: connecting to a free one of
+        // those can connect to itself.
+        let from = 20000 + (std::process::id() % 1000) as u16 * 10;
+        let port = {
+            let mut taken = TAKEN.lock().unwrap();
+            let free = |p: &u16| TcpListener::bind(("127.0.0.1", *p)).is_ok();
+            let port = (from..from + 1000).find(|p| !taken.contains(p) && free(p));
+            taken.push(port.unwrap());
+            port.unwrap()
+        };
+        let mut process = Command::new(script)
+            .arg(port.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut dir = String::new();
+        let mut out = BufReader::new(process.stdout.take().unwrap());
+        out.read_line(&mut dir).unwrap();
+        let s = Self {
+            process,
+            dir: dir.trim().into(),
+            proxy: Proxy::to(port),
+            port,
+        };
+        for _ in 0..2 {
+            if s.line().send("GET", "/v1/server", None, None).is_ok() {
+                let pin: String = s.proxy.pin.iter().map(|b| format!("{b:02x}")).collect();
+                let at = &s.proxy.address;
+                s.sql(&format!(
+                    "UPDATE server SET address = '{at}', pin = '\\x{pin}'"
+                ));
+                return Some(s);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        panic!("the server didn't start: {}", s.log());
+    }
+    fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.join("server.log")).unwrap_or_default()
+    }
+    fn line(&self) -> Https {
+        Https::new(&self.proxy.address, &self.proxy.pin).unwrap()
+    }
+    fn database(&self) -> String {
+        format!("host={} user=vault dbname=postgres", self.dir.display())
+    }
+    fn invite(&self) -> String {
+        let bin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/build/vaultserver");
+        let o = Command::new(bin)
+            .arg("invite")
+            .env("ARLEN_DATABASE_URL", self.database())
+            .output()
+            .unwrap();
+        let link = String::from_utf8(o.stdout).unwrap();
+        let link = vault_sync::Invitation::read(&link).unwrap();
+        assert_eq!(
+            (&link.address, &link.pin),
+            (&self.proxy.address, &self.proxy.pin)
+        );
+        link.code
+    }
+    fn sql(&self, sql: &str) -> String {
+        let o = Command::new("psql")
+            .args([
+                "-XAtq",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-d",
+                &self.database(),
+                "-c",
+                sql,
+            ])
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    }
+    fn first(&self, path: &Path) -> Session {
+        let mut a = Session::create(path, PASS, "Computer A", COST).unwrap();
+        let p = &self.proxy;
+        a.join(&mut self.line(), &p.address, &p.pin, &self.invite())
+            .unwrap();
+        a
+    }
+    fn pair(&self, from: &mut Session, path: &Path) -> Session {
+        let (mut w, pin) = Https::meet(&self.proxy.address).unwrap();
+        let p = Pairing::start(&mut w, &self.proxy.address, &pin, "Computer B").unwrap();
+        assert!(p.finish(&mut w, path, PASS, COST).unwrap().is_none());
+        let asking = from.asking(&mut self.line(), p.code()).unwrap();
+        from.accept(&mut self.line(), &asking).unwrap();
+        p.finish(&mut w, path, PASS, COST).unwrap().unwrap()
+    }
+}
+
+fn add(s: &mut Session, title: &str) -> EntryId {
+    let v = s.default_vault().unwrap();
+    s.add(v, |e: &mut Editor| {
+        e.set_kind(Kind::Login);
+        e.set_text(field::TITLE, title);
+        e.set(field::PASSWORD, secret_text("Invented-1").unwrap());
+    })
+    .unwrap()
+    .entry
+}
+
+fn set(s: &mut Session, id: EntryId, password: &str) {
+    s.edit(id, |e| {
+        e.set(field::PASSWORD, secret_text(password).unwrap())
+    })
+    .unwrap()
+    .unwrap();
+}
+
+fn picture(s: &Session) -> Vec<(EntryId, Vec<u8>, Vec<u8>)> {
+    let mut all: Vec<_> = s
+        .list()
+        .iter()
+        .chain(s.deleted().iter())
+        .map(|l| {
+            let e = s.entry(l.id).unwrap();
+            let secrets = e.secrets.to_value(&e.summary.seen).encode();
+            (l.id, e.summary.to_value().encode(), secrets)
+        })
+        .collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn two_computers_and_the_real_server() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let mut a = server.first(&dir.path().join("a"));
+    let mail = add(&mut a, "Mail");
+    for n in 0..250 {
+        add(&mut a, &format!("Entry {n}"));
+    }
+    a.sync(&mut w).unwrap();
+    assert_eq!(a.unsent().unwrap(), 0);
+    let mut b = server.pair(&mut a, &dir.path().join("b"));
+    b.sync(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+    assert_eq!(picture(&a), picture(&b));
+    assert_eq!(b.list().len(), 251);
+
+    // Both change things while apart, then meet.
+    set(&mut a, mail, "From-A");
+    let new = add(&mut a, "Only on A");
+    set(&mut b, mail, "From-B");
+    b.delete(
+        b.list()
+            .iter()
+            .find(|l| l.summary.text(field::TITLE) == "Entry 7")
+            .unwrap()
+            .id,
+    )
+    .unwrap();
+    a.sync(&mut w).unwrap();
+    b.sync(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+    assert_eq!(picture(&a), picture(&b));
+    assert!(b.needs_choice(mail).unwrap());
+    assert!(b.entry(new).is_ok());
+    set(&mut b, mail, "Chosen");
+    b.sync(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+    assert_eq!(
+        a.entry(mail)
+            .unwrap()
+            .secrets
+            .get(field::PASSWORD)
+            .and_then(Value::as_text),
+        Some("Chosen")
+    );
+    for s in [&a, &b] {
+        assert!(s.check().unwrap().problems.is_empty());
+    }
+
+    // The server knows nothing it could read, and logged nothing it shouldn't.
+    let dump = Command::new("pg_dump")
+        .args(["-d", &server.database()])
+        .output()
+        .unwrap();
+    assert!(dump.status.success());
+    let dump = String::from_utf8(dump.stdout).unwrap();
+    for secret in ["Mail", "Only on A", "Chosen", "Computer B"] {
+        let hex: String = secret.bytes().map(|b| format!("{b:02x}")).collect();
+        assert!(!dump.contains(secret) && !dump.contains(&hex), "{secret}");
+    }
+    let log = server.log();
+    assert!(
+        !log.contains("Bearer") && !log.contains("127.0.0.1 "),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_restored_backup_loses_nothing() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let mut a = server.first(&dir.path().join("a"));
+    let mail = add(&mut a, "Mail");
+    a.sync(&mut w).unwrap();
+    let mut b = server.pair(&mut a, &dir.path().join("b"));
+    a.sync(&mut w).unwrap();
+    b.sync(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+    let backup = server.dir.join("backup");
+    let dump = |args: &[&str]| {
+        let o = Command::new(args[0]).args(&args[1..]).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    let db = server.database();
+    dump(&["pg_dump", "-Fc", "-f", backup.to_str().unwrap(), "-d", &db]);
+    set(&mut a, mail, "After the backup");
+    a.sync(&mut w).unwrap();
+    let extra = add(&mut b, "Also after");
+    b.sync(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+    dump(&[
+        "pg_restore",
+        "--clean",
+        "--if-exists",
+        "-d",
+        &db,
+        backup.to_str().unwrap(),
+    ]);
+
+    assert!(matches!(a.sync(&mut w), Err(Error::Restored(2))));
+    assert!(matches!(b.sync(&mut w), Err(Error::Restored(2))));
+    a.sync_restored(&mut w).unwrap();
+    for s in [&mut b, &mut a] {
+        s.sync(&mut w).unwrap();
+    }
+    assert_eq!(picture(&a), picture(&b));
+    assert!(a.entry(extra).is_ok());
+    assert!(a.check().unwrap().problems.is_empty());
+}
+
+#[test]
+fn a_removed_computer_and_strangers_are_shut_out() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let mut a = server.first(&dir.path().join("a"));
+    add(&mut a, "Mail");
+    a.sync(&mut w).unwrap();
+    let mut b = server.pair(&mut a, &dir.path().join("b"));
+    b.sync(&mut w).unwrap();
+    let own = a
+        .devices()
+        .unwrap()
+        .iter()
+        .find(|(_, n)| n == "Computer B")
+        .unwrap()
+        .0
+        .id;
+    a.remove_devices(&[own], Some(&mut w)).unwrap();
+    add(&mut b, "Too late");
+    assert!(matches!(b.sync(&mut w), Err(Error::Refused(c)) if c == "auth"));
+    a.sync(&mut w).unwrap();
+
+    // An invitation works once.
+    let code = server.invite();
+    let p = &server.proxy;
+    let mut c = Session::create(&dir.path().join("c"), PASS, "C", COST).unwrap();
+    c.join(&mut w, &p.address, &p.pin, &code).unwrap();
+    let mut d = Session::create(&dir.path().join("d"), PASS, "D", COST).unwrap();
+    let again = d.join(&mut w, &p.address, &p.pin, &code);
+    assert!(matches!(again, Err(Error::Refused(c)) if c == "code"));
+
+    // Someone else's vault looks just like one that doesn't exist.
+    c.sync(&mut w).unwrap();
+    let token = server.sql("SELECT encode(id, 'hex') FROM vaults v JOIN memberships m ON m.vault = v.id ORDER BY number DESC LIMIT 1");
+    let t = c.token_for(&mut w).unwrap();
+    let mut look = |id: &str| {
+        let r = w
+            .send("GET", &format!("/v1/vaults/{id}/log"), Some(&t), None)
+            .unwrap();
+        (r.status, r.body.len(), r.body[..12].to_vec())
+    };
+    assert_eq!(look(token.trim()), look(&"0".repeat(32)));
+    // No token, and a wrong one.
+    for t in [None, Some(&[9u8; 32])] {
+        assert_eq!(w.send("GET", "/v1/vaults", t, None).unwrap().status, 401);
+    }
+    assert_ne!(server.port, 0);
+}
+
+#[test]
+fn a_hostile_client_gets_nothing_past_the_server() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let mut a = server.first(&dir.path().join("a"));
+    let mail = add(&mut a, "Mail");
+    a.sync(&mut w).unwrap();
+    set(&mut a, mail, "Second");
+    let mut spy = Spy(server.line(), Vec::new());
+    a.sync(&mut spy).unwrap();
+    let t = a.token_for(&mut w).unwrap();
+    let state = "SELECT md5(string_agg(i::text, '' ORDER BY number)) || max(number) FROM items i";
+    let before = server.sql(state);
+
+    // Sending again changes nothing and gets the same number.
+    let (path, body) = spy
+        .1
+        .iter()
+        .find(|(p, _)| p.contains("/vaults/"))
+        .unwrap()
+        .clone();
+    let r = w.send("POST", &path, Some(&t), Some(&body)).unwrap();
+    assert_eq!(r.status, 200);
+    assert_eq!(server.sql(state), before);
+
+    // One bit changed anywhere in what's signed or sealed.
+    let bytes = body.encode();
+    let mut refused = 0;
+    for at in (0..bytes.len()).step_by(7) {
+        let mut b = bytes.to_vec();
+        b[at] ^= 1;
+        let Ok(v) = Value::decode(&vault_model::Blob::from(b)) else {
+            continue;
+        };
+        let r = w.send("POST", &path, Some(&t), Some(&v)).unwrap();
+        // A reply of 200 holds either a refusal or, where the changed bit is
+        // outside what the item's hash covers, the number it already had.
+        assert!(
+            [200, 400, 404, 409].contains(&r.status),
+            "bit {at}: {}",
+            r.status
+        );
+        refused += 1;
+        assert_eq!(server.sql(state), before, "bit {at}");
+    }
+    assert!(refused > 100, "{refused}");
+
+    // Bytes that aren't CBOR at all, or aren't a map.
+    for v in [Value::Uint(1), Value::Array(vec![]), Value::text("x")] {
+        for p in ["/v1/join", "/v1/session", "/v1/session/challenge", &path] {
+            let r = w.send("POST", p, Some(&t), Some(&v)).unwrap();
+            assert!((400..500).contains(&r.status), "{p} {}", r.status);
+        }
+    }
+    assert_eq!(server.sql(state), before);
+}
+
+/// Remembers what was sent.
+struct Spy(Https, Vec<(String, Value)>);
+
+impl Wire for Spy {
+    fn send(
+        &mut self,
+        method: &str,
+        path: &str,
+        token: Option<&[u8; 32]>,
+        body: Option<&Value>,
+    ) -> vault_store::Result<vault_store::session::sync::Reply> {
+        if let Some(b) = body {
+            self.1.push((path.to_owned(), b.clone()));
+        }
+        self.0.send(method, path, token, body)
+    }
+}
+
+#[test]
+fn computers_that_write_at_the_same_moment_all_end_identical() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = server.first(&dir.path().join("a"));
+    let shared = add(&mut a, "Shared");
+    a.sync(&mut server.line()).unwrap();
+    let mut all = Vec::new();
+    for name in ["b", "c", "d"] {
+        all.push(server.pair(&mut a, &dir.path().join(name)));
+    }
+    all.push(a);
+    std::thread::scope(|scope| {
+        for (n, s) in all.iter_mut().enumerate() {
+            let server = &server;
+            scope.spawn(move || {
+                let mut w = server.line();
+                s.sync(&mut w).unwrap();
+                for i in 0..12 {
+                    add(s, &format!("{n}-{i}"));
+                    set(s, shared, &format!("{n}-{i}"));
+                    // Being told to try again later is an answer too.
+                    match s.sync(&mut w) {
+                        Ok(_) => {}
+                        Err(Error::Refused(c)) if c == "busy" => {}
+                        Err(e) => panic!("{n}: {e}"),
+                    }
+                }
+            });
+        }
+    });
+    let mut w = server.line();
+    for _ in 0..2 {
+        for s in &mut all {
+            s.sync(&mut w).unwrap();
+        }
+    }
+    let first = picture(&all[0]);
+    assert_eq!(first.len(), 49);
+    for s in &all {
+        assert_eq!(picture(s), first);
+        assert!(s.check().unwrap().problems.is_empty());
+    }
+}

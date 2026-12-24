@@ -1,0 +1,30 @@
+[package]
+name = "vault-server-check"
+description = "The checks the server makes, for its Objective-C code. It can't open an entry: the server has no keys."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+# A C interface needs `unsafe`. Every use says why it's sound.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+undocumented_unsafe_blocks = "deny"
+
+[dependencies]
+vault-crypto.workspace = true
+vault-model.workspace = true
+vault-verify.workspace = true

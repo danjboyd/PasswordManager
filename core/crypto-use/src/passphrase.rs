@@ -145,6 +145,31 @@ pub fn from_code(text: &str, len: usize) -> Result<LockedBuf> {
     }
 }
 
+/// Length of the secret in a pairing code or an invitation: 100 bits.
+pub const SHORT_LEN: usize = 13;
+const SHORT_LETTERS: usize = 20;
+
+/// A fresh 100-bit code, as 20 letters in groups of four.
+#[must_use]
+pub fn short_code() -> zeroize::Zeroizing<String> {
+    let mut bytes = zeroize::Zeroizing::new(rng::array::<SHORT_LEN>());
+    if let Some(last) = bytes.last_mut() {
+        *last &= 0xf0;
+    }
+    let mut text = to_code(&*bytes);
+    text.truncate(SHORT_LETTERS + SHORT_LETTERS / 4 - 1);
+    zeroize::Zeroizing::new(text)
+}
+
+/// Read a [`short_code`] as typed.
+///
+/// # Errors
+/// If it isn't one.
+pub fn read_short_code(text: &str) -> Result<LockedBuf> {
+    // The code is 20 letters, 100 bits. The last 4 bits of 13 bytes are zero.
+    from_code(&zeroize::Zeroizing::new(format!("{text}0")), SHORT_LEN)
+}
+
 /// A random number below `n`, without bias.
 #[must_use]
 pub fn below(n: u32) -> u32 {

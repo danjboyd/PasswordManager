@@ -1,6 +1,7 @@
 //! `vault`, the command-line tool. It does what the apps do.
 
 mod ask;
+mod server;
 
 use lexopt::prelude::*;
 use std::io::{self, Write};
@@ -36,6 +37,16 @@ vault: a password manager that keeps everything in one encrypted file.
   vault recovery-code          Make a recovery code and show it once
   vault passphrase             Change the passphrase
   vault generate               Print a new password
+
+To use the same vault on several computers, through a server of your own:
+  vault join                   Connect this vault to a server. Asks for the
+                               invitation its administrator gave you
+  vault sync                   Send and fetch changes. --server-was-restored
+                               confirms that it lost some and sends them again
+  vault pair ADDRESS           On a new computer: show a code and wait
+  vault allow                  On a computer with the vault: type that code
+  vault devices                List computers and recovery codes
+  vault remove-device NAME     Shut one out. Change the passwords it knew
 
 For add and edit:
   --username TEXT   --site TEXT (repeat for more)   --category TEXT
@@ -97,6 +108,8 @@ struct Args {
     recovery: bool,
     generate: bool,
     help: bool,
+    restored: bool,
+    yes: bool,
 }
 
 fn args() -> Result<Args, Failure> {
@@ -122,6 +135,8 @@ fn args() -> Result<Args, Failure> {
             Long("deleted") => a.deleted = true,
             Long("recovery") => a.recovery = true,
             Long("generate") => a.generate = true,
+            Long("server-was-restored") => a.restored = true,
+            Long("yes") => a.yes = true,
             _ => return Err(arg.unexpected().into()),
         }
     }
@@ -534,16 +549,21 @@ fn new_passphrase() -> Result<vault_model::Blob, Failure> {
     Ok(p)
 }
 
+/// What to call this computer in the list of devices.
+fn computer_name() -> String {
+    let name = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
+    match name.trim() {
+        "" => "This computer".to_owned(),
+        n => n.to_owned(),
+    }
+}
+
 fn start(a: &Args) -> Outcome {
     let path = vault_file(a)?;
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }
-    let name = std::fs::read_to_string("/etc/hostname").unwrap_or_default();
-    let name = match name.trim() {
-        "" => "This computer",
-        n => n,
-    };
+    let name = &computer_name();
     if let Some(from) = &a.from {
         let file = std::fs::read(from)?;
         let typed = ask::secret("Recovery code")?;
@@ -611,7 +631,8 @@ fn run() -> Outcome {
         }
         "recovery-code" => {
             let mut s = unlock(&a)?;
-            println!("{}", *s.add_recovery_code()?);
+            let mut line = server::line(&s)?;
+            println!("{}", *s.add_recovery_code(server::wire(&mut line))?);
             eprintln!("Write this down and keep it away from this computer. It isn't shown again.");
             eprintln!("Older saved copies don't know this code, so make a new one.");
             Ok(())
@@ -623,6 +644,12 @@ fn run() -> Outcome {
             println!("Changed. Saved copies made before still open with the old one.");
             Ok(())
         }
+        "join" => server::join(&mut unlock(&a)?),
+        "sync" => server::sync(&mut unlock(&a)?, a.restored),
+        "pair" => server::pair(&a, rest),
+        "allow" => server::allow(&mut unlock(&a)?, a.yes),
+        "devices" => server::devices(&unlock(&a)?),
+        "remove-device" => server::remove(&mut unlock(&a)?, rest),
         other => Err(format!("there is no command called {other}. See vault --help").into()),
     }
 }

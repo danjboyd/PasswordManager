@@ -1,5 +1,14 @@
 # Dependency policy, checked in every build. It follows OpenVault's.
 [graph]
+# The systems we build for.
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "x86_64-pc-windows-gnu",
+  "aarch64-apple-darwin",
+  "aarch64-apple-ios",
+]
 all-features = true
 
 [advisories]

@@ -134,6 +134,12 @@ words(VaultStatus s)
       case VAULT_BAD_ARGUMENT: return @"That can’t be used here.";
       case VAULT_UNREADABLE: return @"This file can’t be read. It may be damaged, or of a kind Vault doesn’t know.";
       case VAULT_NO_CLIPBOARD: return @"Nothing could be copied, because the clipboard isn’t available.";
+      case VAULT_OFFLINE: return @"The server can’t be reached. Your changes are safe here and will be sent later.";
+      case VAULT_BAD_SERVER: return @"The server sent something that doesn’t check out. Nothing it sent was kept.";
+      case VAULT_REFUSED: return @"The server refused.";
+      case VAULT_RESTORED: return @"The server has lost some changes, as after a restored backup.";
+      case VAULT_REMOVED: return @"This computer was removed from the vault’s list of devices.";
+      case VAULT_NO_SERVER: return @"This needs a server that can be reached.";
       case VAULT_BUG: return @"Something went wrong inside Vault. Lock it and unlock it again.";
     }
   return @"";

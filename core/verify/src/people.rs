@@ -212,8 +212,9 @@ pub struct UserLog {
     pub nonce: [u8; 16],
     /// Devices that may act now.
     pub devices: BTreeMap<DeviceId, Device>,
-    /// Devices that once could. Their old changes still count.
-    pub removed: BTreeMap<DeviceId, Device>,
+    /// Devices that once could, and the number of the user key made when each
+    /// was removed. Their old changes still count.
+    pub removed: BTreeMap<DeviceId, (Device, u64)>,
     /// The user key's number.
     pub key_number: u64,
     /// The user key's public half.
@@ -286,7 +287,7 @@ impl UserLog {
         let mut next = self.clone();
         for id in &s.removed {
             let d = next.devices.remove(id).ok_or(Fault::NotAllowed)?;
-            next.removed.insert(*id, d);
+            next.removed.insert(*id, (d, s.key_number));
         }
         for d in &s.added {
             if next.removed.contains_key(&d.id) || next.devices.insert(d.id, d.clone()).is_some() {

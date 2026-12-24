@@ -39,6 +39,20 @@ pub fn describe(
 ) -> Result<Device> {
     let signing = keys.sign.public().encode();
     let opening = keys.kem.public()?;
+    describe_public(signing, opening, kind, name, user_key)
+}
+
+/// [`describe`], for a device whose private keys are elsewhere.
+///
+/// # Errors
+/// If cryptography fails.
+pub fn describe_public(
+    signing: Vec<u8>,
+    opening: Vec<u8>,
+    kind: DeviceType,
+    name: &str,
+    user_key: &KemSecret,
+) -> Result<Device> {
     let id = Device::id_for(&signing, &opening);
     let name: String = name.chars().take(80).collect();
     let name = seal(name_key(user_key)?.as_slice(), &id.0, name.as_bytes())?;

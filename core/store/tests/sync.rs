@@ -1,0 +1,741 @@
+//! Several devices and a server, honest and not. All data is invented.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+mod support;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use support::{Line, Server};
+use vault_crypto::passphrase::Cost;
+use vault_model::cbor::Fields;
+use vault_model::entry::Editor;
+use vault_model::{Blob, EntryId, Kind, Value, field};
+use vault_store::pairing::Pairing;
+use vault_store::seal::secret_text;
+use vault_store::{Error, Session};
+use vault_verify::Fault;
+
+const COST: Cost = Cost::MINIMUM;
+const PASS: &[u8] = b"an invented passphrase";
+type Shared = Rc<RefCell<Server>>;
+
+struct Lab {
+    dir: tempfile::TempDir,
+    server: Shared,
+}
+
+impl Lab {
+    fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+            server: Server::new(),
+        }
+    }
+    fn line(&self) -> Line {
+        Line(self.server.clone())
+    }
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+    fn first(&self) -> Session {
+        let mut a = Session::create(&self.path("a"), PASS, "Computer A", COST).unwrap();
+        let code = self.server.borrow_mut().invite();
+        a.join(&mut self.line(), "https://test", &[], &code)
+            .unwrap();
+        a.sync(&mut self.line()).unwrap();
+        a
+    }
+    fn pair(&self, from: &mut Session, name: &str) -> Session {
+        let mut line = self.line();
+        let p = Pairing::start(&mut line, "https://test", &[], name).unwrap();
+        assert!(
+            p.finish(&mut line, &self.path(name), PASS, COST)
+                .unwrap()
+                .is_none()
+        );
+        let asking = from.asking(&mut line, p.code()).unwrap();
+        assert_eq!(asking.name, name);
+        from.accept(&mut line, &asking).unwrap();
+        let mut s = p
+            .finish(&mut line, &self.path(name), PASS, COST)
+            .unwrap()
+            .unwrap();
+        s.sync(&mut line).unwrap();
+        s
+    }
+    fn sync(&self, s: &mut Session) {
+        s.sync(&mut self.line()).unwrap();
+        assert_eq!(s.unsent().unwrap(), 0);
+        assert_eq!(s.check().unwrap().problems, Vec::<String>::new());
+    }
+    fn lie(&self, f: impl FnMut(&str, &str, &mut Fields) + 'static) {
+        self.server.borrow_mut().lie = Some(Box::new(f));
+    }
+}
+
+fn add(s: &mut Session, title: &str, password: &str) -> EntryId {
+    let v = s.default_vault().unwrap();
+    s.add(v, |e: &mut Editor| {
+        e.set_kind(Kind::Login);
+        e.set_text(field::TITLE, title);
+        e.set(field::PASSWORD, secret_text(password).unwrap());
+    })
+    .unwrap()
+    .entry
+}
+
+fn set(s: &mut Session, id: EntryId, password: &str) {
+    s.edit(id, |e| {
+        e.set(field::PASSWORD, secret_text(password).unwrap())
+    })
+    .unwrap()
+    .unwrap();
+}
+
+fn password(s: &Session, id: EntryId) -> String {
+    let e = s.entry(id).unwrap();
+    let v = e.secrets.get(field::PASSWORD).and_then(Value::as_text);
+    v.unwrap_or("").to_owned()
+}
+
+/// Everything a session shows, to compare two of them.
+fn picture(s: &Session) -> Vec<(EntryId, bool, Vec<u8>, Vec<u8>)> {
+    let mut all: Vec<_> = s
+        .list()
+        .iter()
+        .map(|l| (l.id, false))
+        .chain(s.deleted().iter().map(|l| (l.id, true)))
+        .map(|(id, deleted)| {
+            let e = s.entry(id).unwrap();
+            let secrets = e.secrets.to_value(&e.summary.seen).encode();
+            (id, deleted, e.summary.to_value().encode(), secrets)
+        })
+        .collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn two_computers_edit_offline_and_end_identical() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mail = add(&mut a, "Mail", "One-1");
+    let bank = add(&mut a, "Bank", "Two-2");
+    let old = add(&mut a, "Old", "Three-3");
+    lab.sync(&mut a);
+    let mut b = lab.pair(&mut a, "b");
+    lab.sync(&mut a);
+    assert_eq!(picture(&a), picture(&b));
+
+    // Both offline.
+    set(&mut a, mail, "Mail-from-A");
+    a.edit(bank, |e| e.set_text(field::USERNAME, "sam"))
+        .unwrap();
+    a.delete(old).unwrap();
+    let new = add(&mut a, "New on A", "Four-4");
+    set(&mut b, mail, "Mail-from-B");
+    b.edit(bank, |e| e.set_text(field::CATEGORY, "Money"))
+        .unwrap();
+    b.edit(old, |e| e.set_text(field::TITLE, "Still used"))
+        .unwrap();
+    add(&mut b, "New on B", "Five-5");
+    lab.sync(&mut a);
+    lab.sync(&mut b);
+    lab.sync(&mut a);
+    assert_eq!(picture(&a), picture(&b));
+    assert_eq!(a.list().len(), 5);
+    assert_eq!(password(&b, new), "Four-4");
+    // Both passwords are kept, and both computers ask.
+    assert!(a.needs_choice(mail).unwrap() && b.needs_choice(mail).unwrap());
+    set(&mut b, mail, "Mail-from-A");
+    lab.sync(&mut b);
+    lab.sync(&mut a);
+    assert!(!a.needs_choice(mail).unwrap());
+    assert_eq!(password(&a, mail), "Mail-from-A");
+    assert_eq!(picture(&a), picture(&b));
+
+    // Deleted forever goes everywhere, contents and all.
+    a.purge(new).unwrap();
+    lab.sync(&mut a);
+    lab.sync(&mut b);
+    assert!(b.entry(new).is_err());
+    assert_eq!(picture(&a), picture(&b));
+}
+
+#[test]
+fn random_days_on_three_computers() {
+    let runs = std::env::var("VAULT_SYNC_RUNS").map_or(4, |r| r.parse().unwrap());
+    for seed in 0..runs {
+        random_day(seed);
+    }
+}
+
+fn random_day(seed: u64) {
+    let lab = Lab::new();
+    let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut roll = |n: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x % n) as usize
+    };
+    let mut a = lab.first();
+    for i in 0..4 {
+        add(&mut a, &format!("Entry {i}"), "Start-0");
+    }
+    lab.sync(&mut a);
+    let b = lab.pair(&mut a, "b");
+    let c = lab.pair(&mut a, "c");
+    let mut all = [a, b, c];
+    for step in 0..60 {
+        let s = &mut all[roll(3)];
+        let ids: Vec<EntryId> = s.list().iter().map(|l| l.id).collect();
+        let gone: Vec<EntryId> = s.deleted().iter().map(|l| l.id).collect();
+        match roll(10) {
+            0 => drop(add(s, &format!("Step {step}"), "New-1")),
+            1..=4 if !ids.is_empty() => {
+                set(s, ids[roll(ids.len() as u64)], &format!("P-{step}"));
+            }
+            5 if !ids.is_empty() => {
+                s.edit(ids[roll(ids.len() as u64)], |e| {
+                    e.set_text(field::TITLE, &format!("T {step}"));
+                })
+                .unwrap();
+            }
+            6 if !ids.is_empty() => drop(s.delete(ids[roll(ids.len() as u64)]).unwrap()),
+            7 if !gone.is_empty() => {
+                let id = gone[roll(gone.len() as u64)];
+                if roll(2) == 0 {
+                    s.purge(id).unwrap();
+                } else {
+                    s.restore(id).unwrap();
+                }
+            }
+            _ => drop(s.sync(&mut lab.line()).unwrap()),
+        }
+    }
+    for _ in 0..2 {
+        all.iter_mut().for_each(|s| lab.sync(s));
+    }
+    assert_eq!(picture(&all[0]), picture(&all[1]), "seed {seed}");
+    assert_eq!(picture(&all[0]), picture(&all[2]), "seed {seed}");
+}
+
+#[test]
+fn a_change_under_an_old_key_is_sealed_again() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mail = add(&mut a, "Mail", "One-1");
+    let mut b = lab.pair(&mut a, "b");
+    let c = lab.pair(&mut a, "c");
+    lab.sync(&mut b);
+    let c_id = b
+        .devices()
+        .unwrap()
+        .iter()
+        .find(|(_, n)| n == "c")
+        .unwrap()
+        .0
+        .id;
+
+    // B writes offline, some of it twice, while A removes C.
+    set(&mut b, mail, "From-B-1");
+    set(&mut b, mail, "From-B-2");
+    let new = add(&mut b, "New on B", "Kept-3");
+    let gone = add(&mut b, "Gone", "Gone-4");
+    b.delete(gone).unwrap();
+    b.purge(gone).unwrap();
+    a.remove_devices(&[c_id], Some(&mut lab.line())).unwrap();
+    set(&mut a, mail, "From-A");
+    lab.sync(&mut a);
+    lab.sync(&mut b);
+    lab.sync(&mut a);
+    assert_eq!(picture(&a), picture(&b));
+    assert_eq!(password(&a, new), "Kept-3");
+    let choices = a
+        .entry(mail)
+        .unwrap()
+        .secrets
+        .choices(field::PASSWORD)
+        .len();
+    assert_eq!(choices, 2);
+
+    // The removed computer can't sync, and still opens what it had.
+    let mut c = c;
+    let e = c.sync(&mut lab.line()).unwrap_err();
+    assert!(matches!(e, Error::Refused(_)), "{e:?}");
+    assert_eq!(password(&c, mail), "One-1");
+}
+
+#[test]
+fn a_restored_server_loses_nothing() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mail = add(&mut a, "Mail", "One-1");
+    lab.sync(&mut a);
+    let mut b = lab.pair(&mut a, "b");
+    let backup = lab.server.borrow().state.clone();
+
+    // After the backup: changes from both, a new recovery code, a removed device.
+    let c = lab.pair(&mut a, "c");
+    drop(c);
+    lab.sync(&mut b);
+    set(&mut b, mail, "Two-2");
+    lab.sync(&mut b);
+    lab.sync(&mut a);
+    let later = add(&mut a, "Later", "Three-3");
+    let c_id = a
+        .devices()
+        .unwrap()
+        .iter()
+        .find(|(_, n)| n == "c")
+        .unwrap()
+        .0
+        .id;
+    a.remove_devices(&[c_id], Some(&mut lab.line())).unwrap();
+    set(&mut a, mail, "Four-4");
+    lab.sync(&mut a);
+    lab.sync(&mut b);
+    set(&mut b, mail, "Five-5");
+    lab.sync(&mut b);
+    let offline = add(&mut a, "Only on A", "Six-6");
+
+    lab.server.borrow_mut().state = backup;
+    // Nobody accepts that without being asked, and nothing changes here.
+    let before = picture(&a);
+    let e = a.sync(&mut lab.line()).unwrap_err();
+    assert!(matches!(e, Error::Restored(n) if n >= 4), "{e:?}");
+    assert_eq!(picture(&a), before);
+    a.sync_restored(&mut lab.line()).unwrap();
+    lab.sync(&mut a);
+    // B sees the owner's statement, and puts back what only it had.
+    lab.sync(&mut b);
+    lab.sync(&mut a);
+    assert_eq!(picture(&a), picture(&b));
+    assert_eq!(password(&a, mail), "Five-5");
+    assert_eq!(password(&b, later), "Three-3");
+    assert_eq!(password(&b, offline), "Six-6");
+    let mut d = lab.pair(&mut b, "d");
+    lab.sync(&mut d);
+    assert_eq!(picture(&d), picture(&b));
+}
+
+#[test]
+fn a_server_that_lost_everything_gets_it_back() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    add(&mut a, "Mail", "One-1");
+    lab.sync(&mut a);
+    let mut b = lab.pair(&mut a, "b");
+    lab.server.borrow_mut().state.vaults.clear();
+    assert!(matches!(a.sync(&mut lab.line()), Err(Error::Restored(_))));
+    a.sync_restored(&mut lab.line()).unwrap();
+    lab.sync(&mut a);
+    lab.sync(&mut b);
+    assert_eq!(picture(&a), picture(&b));
+}
+
+/// Change the items of one log answer.
+fn edit_items(m: &mut Fields, f: impl FnOnce(&mut Vec<Value>)) {
+    if let Some(Value::Array(items)) = m.0.get_mut(&1) {
+        f(items);
+    }
+}
+
+fn is_log(method: &str, path: &str) -> bool {
+    method == "GET" && path.starts_with("/v1/vaults/") && !path.ends_with("limit=0")
+}
+
+fn part(item: &mut Value, key: u64) -> &mut Value {
+    let Value::Array(a) = item else { panic!() };
+    let Value::Map(m) = &mut a[1] else { panic!() };
+    m.get_mut(&key).unwrap()
+}
+
+fn flip(v: &mut Value) {
+    let mut b = v.as_bytes().unwrap().to_vec();
+    let i = b.len() / 2;
+    b[i] ^= 1;
+    *v = Value::Bytes(Blob::from(b));
+}
+
+#[test]
+fn a_lying_server_is_caught_and_nothing_it_says_is_kept() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mail = add(&mut a, "Mail", "One-1");
+    lab.sync(&mut a);
+    let mut b = lab.pair(&mut a, "b");
+    set(&mut a, mail, "Two-2");
+    add(&mut a, "Bank", "Three-3");
+    set(&mut a, mail, "Four-4");
+    lab.sync(&mut a);
+
+    type Lie = Box<dyn FnMut(&mut Fields)>;
+    let other = {
+        // A real item, properly signed, from someone else's vault.
+        let lab2 = Lab::new();
+        let mut x = lab2.first();
+        add(&mut x, "Not yours", "Nope-1");
+        lab2.sync(&mut x);
+        let s = lab2.server.borrow();
+        let v = s.state.vaults.values().next().unwrap();
+        v.items[1].1.to_value()
+    };
+    let lies: Vec<(&str, Lie)> = vec![
+        (
+            "altered summary",
+            Box::new(|m| edit_items(m, |i| flip(part(&mut i[0], 3)))),
+        ),
+        (
+            "altered secrets",
+            Box::new(|m| edit_items(m, |i| flip(part(&mut i[0], 4)))),
+        ),
+        (
+            "altered header",
+            Box::new(|m| edit_items(m, |i| flip(part(&mut i[0], 1)))),
+        ),
+        (
+            "altered signature",
+            Box::new(|m| edit_items(m, |i| flip(part(&mut i[0], 2)))),
+        ),
+        (
+            "dropped",
+            Box::new(|m| edit_items(m, |i| drop(i.remove(0)))),
+        ),
+        (
+            "dropped the last, and said so",
+            Box::new(|m| edit_items(m, |i| drop(i.pop()))),
+        ),
+        ("reordered", Box::new(|m| edit_items(m, |i| i.swap(0, 1)))),
+        (
+            "repeated",
+            Box::new(|m| {
+                edit_items(m, |i| {
+                    let again = i[0].clone();
+                    i.insert(1, again);
+                })
+            }),
+        ),
+        (
+            "withheld contents",
+            Box::new(|m| {
+                edit_items(m, |i| {
+                    let last = i.last_mut().unwrap();
+                    let Value::Array(a) = last else { panic!() };
+                    let Value::Map(m) = &mut a[1] else { panic!() };
+                    m.remove(&3);
+                    m.remove(&4);
+                })
+            }),
+        ),
+        (
+            "wrong log hash",
+            Box::new(|m| {
+                edit_items(m, |i| {
+                    let Value::Array(a) = &mut i[0] else { panic!() };
+                    flip(&mut a[0]);
+                })
+            }),
+        ),
+        (
+            "an item from another vault",
+            Box::new(move |m| {
+                edit_items(m, |i| {
+                    let Value::Array(a) = &mut i[0] else { panic!() };
+                    a[1] = other.clone();
+                })
+            }),
+        ),
+        ("another past", Box::new(|m| flip(m.0.get_mut(&3).unwrap()))),
+        (
+            "nonsense",
+            Box::new(|m| drop(m.0.insert(1, Value::Uint(7)))),
+        ),
+    ];
+    let before = picture(&b);
+    for (name, mut lie) in lies {
+        lab.lie(move |method, path, m| {
+            if is_log(method, path) {
+                lie(m);
+            }
+        });
+        let e = b.sync(&mut lab.line()).unwrap_err();
+        assert!(matches!(e, Error::BadServer(_)), "{name}: {e:?}");
+        assert_eq!(picture(&b), before, "{name}");
+    }
+    // The truth still works afterwards.
+    lab.server.borrow_mut().lie = None;
+    lab.sync(&mut b);
+    assert_eq!(picture(&a), picture(&b));
+}
+
+#[test]
+fn different_pasts_for_different_devices_are_caught() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mail = add(&mut a, "Mail", "One-1");
+    lab.sync(&mut a);
+    let mut b = lab.pair(&mut a, "b");
+    let fork = lab.server.borrow().state.clone();
+    set(&mut a, mail, "Only-A-sees-this");
+    lab.sync(&mut a);
+    let for_a = std::mem::replace(&mut lab.server.borrow_mut().state, fork);
+    set(&mut b, mail, "Only-B-sees-this");
+    lab.sync(&mut b);
+    // B's change names the history it saw. Passed to A as if nothing had
+    // happened, by a server that computes every hash it can, it gives it away.
+    let vault = a.default_vault().unwrap();
+    let from_b = lab.server.borrow().state.vaults[&vault]
+        .items
+        .last()
+        .unwrap()
+        .1
+        .clone();
+    set(&mut b, mail, "And-again");
+    lab.sync(&mut b);
+    let second = lab.server.borrow().state.vaults[&vault]
+        .items
+        .last()
+        .unwrap()
+        .1
+        .clone();
+    let mut s = lab.server.borrow_mut();
+    s.state = for_a;
+    let v = s.state.vaults.get_mut(&vault).unwrap();
+    for item in [from_b, second] {
+        let h = vault_verify::VaultLog::next_hash(&v.log.hash, &item.hash());
+        v.log.hash = h;
+        v.log.number += 1;
+        v.items.push((h, item));
+    }
+    drop(s);
+    let e = a.sync(&mut lab.line()).unwrap_err();
+    assert!(matches!(e, Error::BadServer(Fault::LogHash)), "{e:?}");
+}
+
+#[test]
+fn a_rollback_is_never_silent() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mail = add(&mut a, "Mail", "One-1");
+    lab.sync(&mut a);
+    let old = lab.server.borrow().state.clone();
+    set(&mut a, mail, "Two-2");
+    lab.sync(&mut a);
+    let mut b = lab.pair(&mut a, "b");
+    // The server forgets, and lets B write over the gap as if all were well.
+    let people = lab.server.borrow().state.people.clone();
+    let statements = lab.server.borrow().state.statements.clone();
+    lab.server.borrow_mut().state = old;
+    lab.server.borrow_mut().state.people = people;
+    lab.server.borrow_mut().state.statements = statements;
+    assert!(matches!(b.sync(&mut lab.line()), Err(Error::Restored(1))));
+    // An old list of devices is caught too, or put right.
+    lab.lie(|method, path, m| {
+        if method == "GET" && path.starts_with("/v1/users/") {
+            m.0.insert(3, Value::bytes(&[7; 32]));
+        }
+    });
+    assert!(matches!(
+        a.sync(&mut lab.line()),
+        Err(Error::BadServer(Fault::Chain))
+    ));
+}
+
+#[test]
+fn pairing_resists_the_server() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    add(&mut a, "Mail", "One-1");
+    lab.sync(&mut a);
+    let mut line = lab.line();
+
+    // The server swaps the new device's keys for its own.
+    let p = Pairing::start(&mut line, "https://test", &[], "b").unwrap();
+    lab.lie(|method, path, m| {
+        if method == "GET" && path.contains("/pairings/") {
+            flip(m.0.get_mut(&1).unwrap());
+        }
+    });
+    assert!(matches!(
+        a.asking(&mut line, p.code()),
+        Err(Error::BadServer(Fault::Forged))
+    ));
+    lab.server.borrow_mut().lie = None;
+
+    // It sends the new device to another person's vault.
+    let asking = a.asking(&mut line, p.code()).unwrap();
+    a.accept(&mut line, &asking).unwrap();
+    lab.lie(|method, path, m| {
+        if method == "GET" && path.contains("/pairings/") {
+            flip(m.0.get_mut(&3).unwrap());
+        }
+    });
+    let path = lab.path("b");
+    assert!(matches!(
+        p.finish(&mut line, &path, PASS, COST),
+        Err(Error::BadServer(Fault::Forged))
+    ));
+    // Or shows it an old list of devices.
+    lab.lie(|method, path, m| {
+        if method == "GET" && path.contains("/users/") {
+            edit_items(m, |i| drop(i.pop()));
+        }
+    });
+    assert!(matches!(
+        p.finish(&mut line, &path, PASS, COST),
+        Err(Error::BadServer(_))
+    ));
+    assert!(!path.exists());
+    lab.server.borrow_mut().lie = None;
+    let mut b = p.finish(&mut line, &path, PASS, COST).unwrap().unwrap();
+    lab.sync(&mut b);
+    assert_eq!(picture(&a), picture(&b));
+
+    // A wrong code finds nothing.
+    let wrong = vault_crypto::passphrase::short_code();
+    assert!(matches!(
+        a.asking(&mut line, &wrong),
+        Err(Error::Refused(_))
+    ));
+    assert!(matches!(
+        a.asking(&mut line, "too short"),
+        Err(Error::WrongKey)
+    ));
+    // The server never saw the code in any form it could use.
+    let state = &lab.server.borrow().state;
+    let code = vault_crypto::passphrase::read_short_code(p.code()).unwrap();
+    for (id, m) in &state.pairings {
+        assert!(!id.contains(&p.code().replace('-', "").to_lowercase()));
+        for v in m.values() {
+            assert!(!v.windows(12).any(|w| w == &code.as_slice()[..12]));
+        }
+    }
+}
+
+#[test]
+fn a_removed_device_and_the_server_together_add_nothing() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mail = add(&mut a, "Mail", "One-1");
+    let mut b = lab.pair(&mut a, "b");
+    lab.sync(&mut a);
+    set(&mut b, mail, "From-the-removed-one");
+    let rows = b.saved_copy().unwrap();
+    let copy = vault_store::copy::Copy::decode(&rows).unwrap();
+    let item = copy.vaults[0].unsent[0].clone();
+    let b_id = a
+        .devices()
+        .unwrap()
+        .iter()
+        .find(|(_, n)| n == "b")
+        .unwrap()
+        .0
+        .id;
+    a.remove_devices(&[b_id], Some(&mut lab.line())).unwrap();
+    // The server adds it anyway, with hashes that fit.
+    let vault = a.default_vault().unwrap();
+    {
+        let mut s = lab.server.borrow_mut();
+        let v = s.state.vaults.get_mut(&vault).unwrap();
+        let h = vault_verify::VaultLog::next_hash(&v.log.hash, &item.hash());
+        v.log.hash = h;
+        v.log.number += 1;
+        v.items.push((h, item));
+    }
+    let e = a.sync(&mut lab.line()).unwrap_err();
+    assert!(
+        matches!(e, Error::BadServer(Fault::NotAllowed | Fault::KeyNumber)),
+        "{e:?}"
+    );
+    assert_eq!(password(&a, mail), "One-1");
+}
+
+#[test]
+fn offline_is_only_offline() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    lab.server.borrow_mut().down = true;
+    let mail = add(&mut a, "Mail", "One-1");
+    assert!(matches!(a.sync(&mut lab.line()), Err(Error::Offline(_))));
+    assert_eq!(password(&a, mail), "One-1");
+    assert!(matches!(a.add_recovery_code(None), Err(Error::NoServer)));
+    lab.server.borrow_mut().down = false;
+    // An answer lost on the way back: the change is there once.
+    let n = Rc::new(RefCell::new(0));
+    let seen = n.clone();
+    lab.lie(move |method, path, m| {
+        if method == "POST" && path.starts_with("/v1/vaults/") {
+            *seen.borrow_mut() += 1;
+            m.0.clear();
+        }
+    });
+    assert!(a.sync(&mut lab.line()).is_err());
+    assert_eq!(*n.borrow(), 1);
+    lab.server.borrow_mut().lie = None;
+    lab.sync(&mut a);
+    let vault = a.default_vault().unwrap();
+    assert_eq!(lab.server.borrow().state.vaults[&vault].items.len(), 2);
+    // An invitation works once.
+    let code = lab.server.borrow_mut().invite();
+    let mut x = Session::create(Path::new(&lab.path("x")), PASS, "X", COST).unwrap();
+    x.join(&mut lab.line(), "https://test", &[], &code).unwrap();
+    let mut y = Session::create(Path::new(&lab.path("y")), PASS, "Y", COST).unwrap();
+    let e = y.join(&mut lab.line(), "https://test", &[], &code);
+    assert!(matches!(e, Err(Error::Refused(c)) if c == "code"));
+}
+
+/// Even one that knows the new key's number, and signs for it.
+#[test]
+fn a_removed_device_cant_sign_for_a_newer_key() {
+    use vault_crypto::keys::DeviceKeys;
+    use vault_store::keyring;
+    use vault_verify::vault::People;
+    use vault_verify::{DeviceType, Header, NO_HASH, VaultLog};
+    let (one, two) = (
+        DeviceKeys::generate().unwrap(),
+        DeviceKeys::generate().unwrap(),
+    );
+    let (_, log, user_key) = keyring::create_user(&one, "one").unwrap();
+    let described = keyring::describe(&two, DeviceType::App, "two", &user_key).unwrap();
+    let removed = described.id;
+    let (_, log) = keyring::add_device(&log, &one, &user_key, described).unwrap();
+    let (create, id, mut keys) = keyring::create_vault(&log, &one).unwrap();
+    let mut people = People::from([(log.id, log.clone())]);
+    let mut vault = VaultLog::empty(id);
+    vault.apply(&create, &people, true).unwrap();
+    let change = |v: &VaultLog| {
+        let header = Header {
+            vault: id,
+            entry: EntryId([1; 16]),
+            revision: vault_model::RevisionId(vault_crypto::rng::array()),
+            parents: Vec::new(),
+            key_number: v.key_number,
+            author: removed,
+            count: 1,
+            previous: NO_HASH,
+            seen_number: v.number,
+            seen_hash: v.hash,
+            summary: (NO_HASH, 0),
+            secrets: (NO_HASH, 0),
+        };
+        vault_store::seal::sign_header(&header, &two.sign).unwrap()
+    };
+    // While it belongs, and between its removal and the vault's new key: yes.
+    vault.clone().apply(&change(&vault), &people, true).unwrap();
+    let (_, log, _) = keyring::remove_devices(&log, &one, &[removed]).unwrap();
+    people.insert(log.id, log);
+    vault.clone().apply(&change(&vault), &people, true).unwrap();
+    // After the vault's new key: never.
+    let rekey = keyring::new_vault_key(&vault, &mut keys, &people, &one).unwrap();
+    vault.apply(&rekey, &people, true).unwrap();
+    assert_eq!(
+        vault.apply(&change(&vault.clone()), &people, true),
+        Err(Fault::NotAllowed)
+    );
+}

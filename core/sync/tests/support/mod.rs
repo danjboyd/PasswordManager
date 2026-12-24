@@ -1,0 +1,79 @@
+//! A TLS proxy with a certificate of its own, in front of any local port.
+#![allow(dead_code)]
+use rustls::pki_types::PrivateKeyDer;
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+
+pub struct Proxy {
+    pub address: String,
+    pub pin: Vec<u8>,
+}
+
+fn config() -> (Arc<ServerConfig>, Vec<u8>) {
+    let made = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let cert = made.cert.der().clone();
+    let digest = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &cert);
+    let key = PrivateKeyDer::try_from(made.signing_key.serialize_der()).unwrap();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key)
+        .unwrap();
+    (Arc::new(config), digest.as_ref().to_vec())
+}
+
+/// Read one HTTP message whose length is given, or `None` at the end.
+fn message(from: &mut impl Read) -> Option<Vec<u8>> {
+    let mut all = Vec::new();
+    let mut byte = [0];
+    while !all.ends_with(b"\r\n\r\n") {
+        if from.read(&mut byte).ok()? == 0 {
+            return None;
+        }
+        all.push(byte[0]);
+    }
+    let head = String::from_utf8_lossy(&all).to_lowercase();
+    let length = head
+        .lines()
+        .find_map(|l| l.strip_prefix("content-length:"))
+        .map_or(0, |n| n.trim().parse().unwrap());
+    let mut body = vec![0; length];
+    from.read_exact(&mut body).ok()?;
+    all.extend(body);
+    Some(all)
+}
+
+impl Proxy {
+    pub fn to(port: u16) -> Self {
+        let (config, pin) = config();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!(
+            "https://localhost:{}",
+            listener.local_addr().unwrap().port()
+        );
+        std::thread::spawn(move || {
+            for client in listener.incoming() {
+                let (client, config) = (client.unwrap(), config.clone());
+                std::thread::spawn(move || {
+                    let conn = ServerConnection::new(config).unwrap();
+                    let mut client = StreamOwned::new(conn, client);
+                    let mut server = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                    while let Some(m) = message(&mut client) {
+                        server.write_all(&m).unwrap();
+                        let Some(m) = message(&mut server) else {
+                            return;
+                        };
+                        if client.write_all(&m).and_then(|()| client.flush()).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+        Self { address, pin }
+    }
+}

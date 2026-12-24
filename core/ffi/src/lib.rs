@@ -34,6 +34,12 @@ pub enum VaultStatus {
     Unreadable = 12,
     NoClipboard = 13,
     Bug = 14,
+    Offline = 15,
+    BadServer = 16,
+    Refused = 17,
+    Restored = 18,
+    Removed = 19,
+    NoServer = 20,
 }
 
 type Outcome<T = ()> = Result<T, VaultStatus>;
@@ -52,6 +58,12 @@ impl From<vault_store::Error> for VaultStatus {
             E::TooLarge => Self::TooLarge,
             E::Storage(_) => Self::Storage,
             E::Crypto(_) => Self::Crypto,
+            E::Offline(_) => Self::Offline,
+            E::BadServer(_) => Self::BadServer,
+            E::Refused(_) => Self::Refused,
+            E::Restored(_) => Self::Restored,
+            E::Removed => Self::Removed,
+            E::NoServer => Self::NoServer,
         }
     }
 }
@@ -411,7 +423,7 @@ pub unsafe extern "C" fn vault_add_recovery_code(
     // SAFETY: vault.h's contract.
     call(|| unsafe {
         give(out, || {
-            let code = object_mut(session)?.0.add_recovery_code()?;
+            let code = object_mut(session)?.0.add_recovery_code(None)?;
             text_of(secret_text(&code)?)
         })
     })

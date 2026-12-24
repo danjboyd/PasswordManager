@@ -1,0 +1,216 @@
+//! Reaches a server over HTTPS. See `format/SERVER.md`, section 1.
+
+mod tls;
+
+use std::io::Read;
+use std::sync::Arc;
+use std::time::Duration;
+use tls::{Seen, Tls};
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::{Connector, TcpConnector};
+use vault_model::Value;
+use vault_store::session::sync::{Reply, Wire};
+use vault_store::{Error, Result};
+
+/// The largest answer a server may give.
+const MOST: u64 = 32 * 1024 * 1024;
+
+fn offline(why: impl Into<String>) -> Error {
+    Error::Offline(why.into())
+}
+
+/// Check an address and put it in one form: `https://host` or
+/// `https://host:port`. Only this computer may be reached without encryption.
+///
+/// # Errors
+/// [`Error::Offline`] saying what's wrong with it.
+pub fn address(text: &str) -> Result<String> {
+    let text = text.trim().trim_end_matches('/');
+    let full = if text.contains("://") {
+        text.to_owned()
+    } else {
+        format!("https://{text}")
+    };
+    let wrong = || offline("that isn't a server address, such as https://passwords.example");
+    let uri: ureq::http::Uri = full.parse().map_err(|_| wrong())?;
+    let host = uri.host().filter(|h| !h.is_empty()).ok_or_else(wrong)?;
+    let here = ["localhost", "127.0.0.1", "[::1]"].contains(&host);
+    let plain = uri.path_and_query().is_none_or(|p| p.as_str() == "/");
+    let name = uri.authority().ok_or_else(wrong)?.as_str();
+    if !plain || name.contains('@') || full.contains('#') {
+        return Err(wrong());
+    }
+    match uri.scheme_str() {
+        Some("https") => Ok(format!("https://{}", name.to_lowercase())),
+        Some("http") if here => Ok(format!("http://{name}")),
+        Some("http") => Err(offline("the address must start with https://")),
+        _ => Err(wrong()),
+    }
+}
+
+/// An invitation: `https://address#CODE`, with `.` and the certificate's
+/// fingerprint after it when the certificate is the server's own. Browsers and
+/// proxies never pass on what follows `#`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Invitation {
+    /// The server's address.
+    pub address: String,
+    /// The code that works once.
+    pub code: String,
+    /// The certificate to trust, or empty for the usual rules.
+    pub pin: Vec<u8>,
+}
+
+impl core::fmt::Debug for Invitation {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Invitation").finish_non_exhaustive()
+    }
+}
+
+impl Invitation {
+    /// Read one.
+    ///
+    /// # Errors
+    /// [`Error::Offline`] saying what's wrong with it.
+    pub fn read(text: &str) -> Result<Self> {
+        let wrong = || offline("that isn't an invitation. It looks like https://address#CODE");
+        let (at, rest) = text.trim().split_once('#').ok_or_else(wrong)?;
+        let (code, pin) = rest.split_once('.').unwrap_or((rest, ""));
+        let pin = if pin.is_empty() {
+            Vec::new()
+        } else {
+            unhex(pin).filter(|p| p.len() == 32).ok_or_else(wrong)?
+        };
+        Ok(Self {
+            address: address(at)?,
+            code: code.to_owned(),
+            pin,
+        })
+    }
+}
+
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if !text.is_ascii() {
+        return None;
+    }
+    text.as_bytes()
+        .chunks(2)
+        .map(|two| {
+            u8::from_str_radix(core::str::from_utf8(two).ok().filter(|t| t.len() == 2)?, 16).ok()
+        })
+        .collect()
+}
+
+/// A connection to one server. It's kept open between requests.
+#[derive(Debug)]
+pub struct Https {
+    address: String,
+    agent: ureq::Agent,
+    seen: Arc<Seen>,
+}
+
+impl Https {
+    /// Get ready to reach a server. `pin` is the SHA-256 of the only
+    /// certificate to trust, or empty for the computer's usual rules.
+    ///
+    /// # Errors
+    /// [`Error::Offline`] if the address is wrong.
+    pub fn new(at: &str, pin: &[u8]) -> Result<Self> {
+        let config = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .user_agent("Vault")
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_global(Some(Duration::from_secs(120)))
+            .build();
+        let seen = Arc::new(Seen::default());
+        let tls = Tls::new(pin, &seen).map_err(|e| offline(e.to_string()))?;
+        Ok(Self {
+            address: address(at)?,
+            agent: ureq::Agent::with_parts(
+                config,
+                ().chain(TcpConnector::default()).chain(tls),
+                DefaultResolver::default(),
+            ),
+            seen,
+        })
+    }
+
+    /// Reach a server for the first time, to pair with it. A certificate that
+    /// the usual rules refuse is used all the same, and its fingerprint is
+    /// returned. That's safe only because the other computer's answer must
+    /// name the same certificate, and is bound to the code.
+    ///
+    /// # Errors
+    /// [`Error::Offline`].
+    pub fn meet(at: &str) -> Result<(Self, Vec<u8>)> {
+        let mut usual = Self::new(at, &[])?;
+        match usual.send("GET", "/v1/server", None, None) {
+            Ok(_) => Ok((usual, Vec::new())),
+            Err(e) => match usual.seen.refused() {
+                Some(pin) => Ok((Self::new(at, &pin)?, pin.to_vec())),
+                None => Err(e),
+            },
+        }
+    }
+
+    /// The address, in its one form.
+    #[must_use]
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+}
+
+impl Wire for Https {
+    fn send(
+        &mut self,
+        method: &str,
+        path: &str,
+        token: Option<&[u8; 32]>,
+        body: Option<&Value>,
+    ) -> Result<Reply> {
+        let mut request = ureq::http::Request::builder()
+            .method(method)
+            .uri(format!("{}{path}", self.address))
+            .header("Accept", "application/cbor");
+        if let Some(t) = token {
+            let mut line = zeroize::Zeroizing::new(String::from("Bearer "));
+            for b in t {
+                line.push_str(&format!("{b:02x}"));
+            }
+            let mut value =
+                ureq::http::HeaderValue::from_str(&line).map_err(|e| offline(e.to_string()))?;
+            value.set_sensitive(true);
+            request = request.header("Authorization", value);
+        }
+        self.seen.clear();
+        let sent = match body {
+            Some(b) => request
+                .header("Content-Type", "application/cbor")
+                .body(b.encode())
+                .map_err(ureq::Error::from)
+                .and_then(|r| self.agent.run(r)),
+            None => request
+                .body(())
+                .map_err(ureq::Error::from)
+                .and_then(|r| self.agent.run(r)),
+        };
+        let mut reply = sent.map_err(|e| match self.seen.refused() {
+            Some(_) => offline("its certificate isn't one this vault trusts"),
+            None => offline(e.to_string()),
+        })?;
+        let status = reply.status().as_u16();
+        let mut body = Vec::new();
+        reply
+            .body_mut()
+            .as_reader()
+            .take(MOST.saturating_add(1))
+            .read_to_end(&mut body)
+            .map_err(|e| offline(e.to_string()))?;
+        if body.len() as u64 > MOST {
+            return Err(Error::BadServer(vault_store::Fault::Malformed));
+        }
+        Ok(Reply { status, body })
+    }
+}

@@ -172,7 +172,7 @@ fn recovery_code_and_saved_copy_both_get_back_in() {
     })
     .unwrap();
     assert!(!s.has_recovery_code());
-    let code = s.add_recovery_code().unwrap();
+    let code = s.add_recovery_code(None).unwrap();
     assert!(s.has_recovery_code());
     let code = read_recovery_code(&code.to_lowercase()).unwrap();
     let copy = s.saved_copy().unwrap();
@@ -237,7 +237,7 @@ fn a_removed_recovery_code_opens_nothing_new() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = new(dir.path());
     add(&mut s, "Before", "a");
-    let code = s.add_recovery_code().unwrap();
+    let code = s.add_recovery_code(None).unwrap();
     let code = read_recovery_code(&code).unwrap();
     let id = s
         .devices()
@@ -247,7 +247,7 @@ fn a_removed_recovery_code_opens_nothing_new() {
         .unwrap()
         .0
         .id;
-    s.remove_devices(&[id]).unwrap();
+    s.remove_devices(&[id], None).unwrap();
     add(&mut s, "After", "b");
     let copy = s.saved_copy().unwrap();
     assert!(matches!(

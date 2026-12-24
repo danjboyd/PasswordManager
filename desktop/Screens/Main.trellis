@@ -80,7 +80,7 @@
 <template id="line">
   <row class="line">
     <label id="key" class="k"/>
-    <row id="valueBox" class="value"><label id="value" class="v" wraps="yes"/><label id="dots" class="dots">••••••••••</label></row>
+    <row id="valueBox" class="value"><label id="value" class="v" wraps="yes"/><label id="dots" class="dots" a11y-label="Hidden">••••••••••</label></row>
     <button id="show" class="icon" bordered="no" icon="vault-eye" a11y-label="Show" action="showField:"/>
     <button id="copy" class="icon" bordered="no" icon="vault-copy" a11y-label="Copy" action="copyField:"/>
     <button id="open" class="icon" bordered="no" icon="vault-open" a11y-label="Open the site" action="openSite:"/>
@@ -120,7 +120,7 @@
 <template id="earlier">
   <row class="line">
     <label id="key" class="k"/>
-    <row class="value"><label id="value" class="v" wraps="yes"/><label id="dots" class="dots">••••••••••</label></row>
+    <row class="value"><label id="value" class="v" wraps="yes"/><label id="dots" class="dots" a11y-label="Hidden">••••••••••</label></row>
     <button id="show" class="icon" bordered="no" icon="vault-eye" a11y-label="Show" action="showEarlier:"/>
     <button id="copy" class="icon" bordered="no" icon="vault-copy" a11y-label="Copy" action="copyEarlier:"/>
     <button id="restore" class="small" action="restoreEarlier:">Restore</button>
@@ -172,7 +172,7 @@
   .screen { flex: 1; background-color: var(--tr-cro-inspector, Window); }
   .body { flex: 1; min-height: 0; align-items: stretch; }
   #searchField { min-width: 200px; width: 230px; height: 36px; }
-  .side { flex: 0 0 37%; min-width: 0; background-color: var(--tr-cro-sidebar, #dde4db); border-right: 1px solid var(--tr-cro-rule, #d8d2c4); }
+  .side { flex: 0 0 37%; min-width: 0; background-color: var(--tr-cro-sidebar, var(--tr-sidebar)); border-right: 1px solid var(--tr-cro-rule, var(--tr-border)); }
   .list { flex: 1; padding: 6px 0; }
   .entry { min-height: 46px; margin-right: 10px; padding: 3px 12px 3px 14px; gap: 12px; align-items: center; border-top-right-radius: 3px; border-bottom-right-radius: 32px; }
   .chosen { -tr-theme-style: CromaticaPlaneShaped-petrol; background-color: var(--tr-cro-petrol-face, #195d6c); }
@@ -189,13 +189,13 @@
 
   .card-side { flex: 1; min-width: 0; }
   .holder { padding: 16px; }
-  .card { border: 1px solid var(--tr-cro-rule, #d8d2c4); border-radius: 5px; background-color: var(--tr-cro-editor, Canvas); }
-  .head { height: 48px; align-items: stretch; background-color: var(--tr-cro-card-head, #ece6d9); border-top-left-radius: 5px; border-top-right-radius: 5px; }
+  .card { border: 1px solid var(--tr-cro-rule, var(--tr-border)); border-radius: 5px; background-color: var(--tr-cro-editor, Canvas); }
+  .head { height: 48px; align-items: stretch; background-color: var(--tr-cro-card-head, var(--tr-surface)); border-top-left-radius: 5px; border-top-right-radius: 5px; }
   .plane { flex: 0 1 auto; min-width: 0; max-width: 80%; align-items: center; padding: 0 62px 0 20px; border-top-left-radius: 5px; border-top-right-radius: 4px; border-bottom-right-radius: 48px; background-color: var(--tr-cro-petrol-face, #195d6c); }
   .title { flex-shrink: 1; min-width: 0; font-size: 25px; font-weight: 500; color: #fffdf6; }
   .where { flex: 1; min-width: 0; align-self: center; margin: 0 16px; text-align: right; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
   .lines { padding: 0 20px; }
-  .line { min-height: 48px; gap: 12px; align-items: center; border-bottom: 1px solid var(--tr-cro-rule, #d8d2c4); }
+  .line { min-height: 48px; gap: 12px; align-items: center; border-bottom: 1px solid var(--tr-cro-rule, var(--tr-border)); }
   .k { flex: none; width: 106px; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
   .value { flex: 1; min-width: 0; min-height: 34px; align-items: center; border-radius: 3px; }
   .v { flex: 1; min-width: 0; margin: 4px 0; font-size: 17px; color: var(--tr-cro-ink, CanvasText); }
@@ -205,15 +205,15 @@
   .input { flex: 1; min-width: 80px; height: 36px; }
   .top { align-items: flex-start; }
   .k-top { margin-top: 8px; }
-  .area { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--tr-cro-rule-strong, #b9b2a2); border-radius: 3px; background-color: var(--tr-cro-editor, Canvas); }
+  .area { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--tr-cro-rule-strong, var(--tr-border)); border-radius: 3px; background-color: var(--tr-cro-editor, Canvas); }
   .text { flex: 1; min-width: 80px; font-size: 16px; }
   .hint { margin: 0 0 8px 118px; font-size: 15px; color: var(--tr-cro-muted, GrayText); }
   .kinds-row { padding: 14px 0 8px 0; }
   .kinds { flex: none; height: 30px; }
   .report { padding: 10px 0; }
   .report-words { font-size: 16px; color: var(--tr-cro-ink, CanvasText); }
-  .choice { background-color: var(--tr-cro-saffron-tint, #fbefd2); margin: 0 -20px; padding: 0 20px; }
-  .replace-foot { gap: 12px; padding: 4px 0 14px 0; align-items: center; border-bottom: 1px solid var(--tr-cro-rule, #d8d2c4); }
+  .choice { background-color: var(--tr-cro-saffron-tint, var(--tr-surface)); margin: 0 -20px; padding: 0 20px; }
+  .replace-foot { gap: 12px; padding: 4px 0 14px 0; align-items: center; border-bottom: 1px solid var(--tr-cro-rule, var(--tr-border)); }
   .grow { flex: 1; min-width: 0; }
   .quiet { font-size: 16px; color: var(--tr-cro-muted, GrayText); }
   .more { align-self: flex-start; height: 30px; margin-top: 14px; }
@@ -227,7 +227,7 @@
   .empty-title { font-size: 25px; font-weight: 500; color: var(--tr-cro-ink, CanvasText); }
   .empty-words { max-width: 340px; text-align: center; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
 
-  .status { flex: none; height: 36px; padding: 0 14px; gap: 12px; align-items: center; background-color: var(--tr-cro-card-head, #ece6d9); border-top: 1px solid var(--tr-cro-rule, #d8d2c4); }
+  .status { flex: none; height: 36px; padding: 0 14px; gap: 12px; align-items: center; background-color: var(--tr-cro-card-head, var(--tr-surface)); border-top: 1px solid var(--tr-cro-rule, var(--tr-border)); }
   .message { flex: 0 1 auto; min-width: 0; font-size: 15px; color: var(--tr-cro-ink, CanvasText); }
   .reminder { flex: 0 1 auto; min-width: 0; font-size: 15px; color: var(--tr-cro-muted, GrayText); }
 </style>

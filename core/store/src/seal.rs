@@ -120,6 +120,20 @@ pub fn seal_revision(
     })
 }
 
+/// Sign a header whose contents were dropped.
+///
+/// # Errors
+/// If cryptography fails.
+pub fn sign_header(header: &Header, signer: &DualSigningKey) -> Result<Item> {
+    let header = header.encode();
+    let signature = signer.sign(REVISION_LABEL, &header)?.encode();
+    Ok(Item::Revision {
+        header,
+        signature,
+        parts: None,
+    })
+}
+
 /// Open a revision's summary into memory that is wiped on drop.
 ///
 /// # Errors

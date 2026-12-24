@@ -256,15 +256,8 @@ pub struct VaultLog {
     pub hash: Hash,
     /// Each device's count of revisions, and the hash of its last header.
     pub chains: BTreeMap<DeviceId, (u64, Hash)>,
-}
-
-/// How strictly to judge an author.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Judge {
-    /// Something new: the author must be a current device of a current member.
-    New,
-    /// History: the author may have been removed since.
-    History,
+    /// The earliest number after which a restored server gave new numbers.
+    pub restored: Option<u64>,
 }
 
 impl VaultLog {
@@ -281,6 +274,7 @@ impl VaultLog {
             number: 0,
             hash: NO_HASH,
             chains: BTreeMap::new(),
+            restored: None,
         }
     }
 
@@ -295,16 +289,17 @@ impl VaultLog {
         members: &BTreeMap<UserId, Role>,
         people: &'p People,
         device: DeviceId,
-        judge: Judge,
     ) -> Result<(UserId, Role, &'p [u8])> {
         for (user, role) in members {
             let Some(log) = people.get(user) else {
                 continue;
             };
+            // A removed device counts until the vault's keys are sealed to the
+            // user key that its removal made. It never holds a later one.
+            let sealed_to = self.keys.get(user).map_or(0, |(_, k)| k.user_key_number);
             let found = log.devices.get(&device).or_else(|| {
-                (judge == Judge::History)
-                    .then(|| log.removed.get(&device))
-                    .flatten()
+                let (d, removed) = log.removed.get(&device)?;
+                (sealed_to < *removed).then_some(d)
             });
             if let Some(d) = found {
                 return Ok((*user, *role, &d.signing));
@@ -318,13 +313,7 @@ impl VaultLog {
     ///
     /// # Errors
     /// Any [`Fault`]. `self` is then unchanged.
-    pub fn apply(
-        &mut self,
-        item: &Item,
-        people: &People,
-        judge: Judge,
-        numbered: bool,
-    ) -> Result<()> {
+    pub fn apply(&mut self, item: &Item, people: &People, numbered: bool) -> Result<()> {
         match item {
             Item::Revision {
                 header,
@@ -335,7 +324,7 @@ impl VaultLog {
                 if h.vault != self.id {
                     return Err(Fault::NotAllowed);
                 }
-                let (_, role, key) = self.author(&self.members, people, h.author, judge)?;
+                let (_, role, key) = self.author(&self.members, people, h.author)?;
                 if role == Role::Recovery {
                     return Err(Fault::NotAllowed);
                 }
@@ -356,7 +345,7 @@ impl VaultLog {
             Item::Statement {
                 statement,
                 signature,
-            } => self.apply_statement(statement, signature, people, judge)?,
+            } => self.apply_statement(statement, signature, people, numbered)?,
         }
         if numbered {
             self.number = self.number.saturating_add(1);
@@ -365,12 +354,27 @@ impl VaultLog {
         Ok(())
     }
 
+    /// Check that a change's author saw the same log as this one. `ours` is the
+    /// log hash at the number the header names. After a restored server gave
+    /// new numbers, older changes still name the lost ones.
+    ///
+    /// # Errors
+    /// [`Fault::LogHash`].
+    pub fn check_seen(&self, h: &Header, ours: Option<Hash>) -> Result<()> {
+        let lost = self.restored.is_some_and(|n| h.seen_number > n);
+        if lost || (h.seen_number <= self.number && ours == Some(h.seen_hash)) {
+            Ok(())
+        } else {
+            Err(Fault::LogHash)
+        }
+    }
+
     fn apply_statement(
         &mut self,
         bytes: &[u8],
         signature: &[u8],
         people: &People,
-        judge: Judge,
+        numbered: bool,
     ) -> Result<()> {
         let s = VaultStatement::decode(bytes)?;
         let first = self.key_number == 0;
@@ -381,7 +385,7 @@ impl VaultLog {
             return Err(Fault::NotAllowed);
         }
         let before = if first { &s.members } else { &self.members };
-        let (_, role, key) = self.author(before, people, s.author, judge)?;
+        let (_, role, key) = self.author(before, people, s.author)?;
         check_signature(key, VAULT_LABEL, bytes, signature)?;
         if role != Role::Owner || !s.members.values().any(|r| *r == Role::Owner) {
             return Err(Fault::NotAllowed);
@@ -409,6 +413,13 @@ impl VaultLog {
         if s.kind == StatementType::Restored && (new_key || s.members != self.members) {
             return Err(Fault::NotAllowed);
         }
+        if let Some((n, hash)) = s.restored {
+            // It names its own place, so it can't be used anywhere else.
+            if numbered && (n, hash) != (self.number, self.hash) {
+                return Err(Fault::LogHash);
+            }
+            self.restored = Some(self.restored.map_or(n, |r| r.min(n)));
+        }
         self.keys.retain(|u, _| s.members.contains_key(u));
         for (u, k) in s.keys {
             self.keys.insert(u, (s.key_number, k));
@@ -416,7 +427,11 @@ impl VaultLog {
         self.members = s.members;
         self.key_number = s.key_number;
         self.key_check = s.key_check;
-        self.last_statement = VaultStatement::hash(bytes);
+        // Statements the server lost still name the one before the restore, so a
+        // restored statement doesn't become the one to name.
+        if s.kind != StatementType::Restored {
+            self.last_statement = VaultStatement::hash(bytes);
+        }
         Ok(())
     }
 }

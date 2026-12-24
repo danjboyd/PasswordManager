@@ -42,7 +42,13 @@ typedef enum VaultStatus {
   VAULT_BAD_ARGUMENT = 11,
   VAULT_UNREADABLE = 12,   /* a file to import that isn't what it should be */
   VAULT_NO_CLIPBOARD = 13,
-  VAULT_BUG = 14           /* the core panicked; close the session */
+  VAULT_BUG = 14,          /* the core panicked; close the session */
+  VAULT_OFFLINE = 15,      /* the server cannot be reached; try later */
+  VAULT_BAD_SERVER = 16,   /* it sent something wrong; nothing was kept */
+  VAULT_REFUSED = 17,      /* it said no */
+  VAULT_RESTORED = 18,     /* it has less than before; an owner must confirm */
+  VAULT_REMOVED = 19,      /* this device was removed from the list */
+  VAULT_NO_SERVER = 20     /* this needs a reachable server */
 } VaultStatus;
 
 typedef struct VaultBytes {

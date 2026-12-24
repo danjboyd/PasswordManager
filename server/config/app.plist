@@ -1,0 +1,13 @@
+{
+  host = "127.0.0.1";
+  port = 7443;
+  serveStatic = NO;
+  connectionTimeoutSeconds = 60;
+  logLevel = "warn";
+  requestLimits = { maxBodyBytes = 65536; };
+  openapi = { enabled = NO; };
+  securityHeaders = { enabled = YES; contentSecurityPolicy = "default-src 'none'"; };
+  session = { enabled = NO; };
+  csrf = { enabled = NO; };
+  propaneAccessories = { workerCount = 4; gracefulShutdownSeconds = 10; };
+}
