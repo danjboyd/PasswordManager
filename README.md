@@ -12,7 +12,9 @@ project has reviewed it. See the release rules in [docs/SPEC.md](docs/SPEC.md).
 | The `vault` command | `cli/` |
 | The server, on Arlen and PostgreSQL. It can't open anything it stores | `server/` |
 | What every app shares, in Objective-C | `VaultKit/` |
-| The desktop app: GNUstep, Trellis and the Cromatica theme | `desktop/` |
+| The Linux app: GNUstep, Trellis and the Cromatica theme | `desktop/` |
+| The Mac app: AppKit, for macOS 26 | `mac/` |
+| The iPhone app: SwiftUI, for iOS 26 | `apple/` |
 | The written format and server protocol, test vectors and a separate reader in Python | `format/` |
 | What we decided, and where that differs from the spec | [DECISIONS.md](DECISIONS.md) |
 
@@ -27,14 +29,14 @@ target/debug/vault help
 Some tests compare our files with KeePassXC's own command, so they need
 `keepassxc` installed.
 
-## Build the desktop app
+## Build the Linux app
 
 It needs clang, a GNUstep built for ARC, and a built
 [Trellis](https://github.com/danjboyd/gnustep-trellis) checkout at the commit in
 DECISIONS.md. Source `GNUstep.sh` first.
 
 ```sh
-cargo build -p vault-ffi -p vault
+cargo build -p vault-ffi -p vault --features vault-ffi/tpm
 make -C VaultKit check
 make -C desktop TRELLIS=/path/to/gnustep-trellis
 make -C desktop/Tests && desktop/Tests/watch.py
@@ -46,18 +48,28 @@ make -C desktop/Tests && desktop/Tests/watch.py
 Run `desktop/Vault.app/Vault -GSTheme /path/to/Cromatica.theme`. To try it apart
 from your own vault, set `VAULT_FILE` to a new file name.
 
-## Build the server
+`--features vault-ffi/tpm` is for unlocking with a PIN. It needs `libtss2-dev`; leave it
+out to build without. To use a PIN on Debian or Ubuntu, install `tpm-udev`, then an
+administrator runs `sudo usermod -aG tss NAME`, and that person signs in again.
 
-It needs the same GNUstep, PostgreSQL's development files, and a built
-[Arlen](https://github.com/danjboyd/Arlen) checkout. It isn't ready to install yet.
+`desktop/package/` makes the installers: an AppImage and a Debian package. Each brings its
+own GNUstep. `machine-test.sh` tries one on a clean machine.
+
+## Build the Mac and iPhone apps
+
+These need Xcode 26. Both have only run on GitHub's machines: the Mac app on a Mac, the
+iPhone app in Apple's simulator.
 
 ```sh
-make -C server ARLEN=/path/to/Arlen
-VAULT_SERVER_TEST=$PWD/server/test-server.sh cargo test -p vault-sync -p vault
+make -C mac              # mac/build/Vault.app, signed for this Mac only
+make -C mac pictures     # drives it and keeps pictures of its screens
+xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination 'name=iPhone 17'
 ```
 
-`server/build/vaultserver help` lists the administrator's commands. Put a TLS proxy in
-front of it that sets `X-Forwarded-For`.
+## Build the server
+
+See [server/README.md](server/README.md). It installs with one command on Debian, or in
+containers.
 
 ## License
 
