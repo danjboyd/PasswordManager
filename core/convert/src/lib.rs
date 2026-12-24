@@ -1,13 +1,14 @@
 //! Files from and for other password managers. Reading never changes the file.
 //!
 //! Other formats' libraries hold passwords in ordinary memory, so what's
-//! opened here can't be locked. It's dropped as soon as it's converted.
+//! opened here can't be locked. It's wiped or dropped as soon as it's converted.
+//! The drafts made from it aren't locked either, only wiped: locking takes a page
+//! for each secret, and Linux allows a program 2,048 pages.
 
 pub mod csv;
 pub mod keepass;
 
-use vault_model::{EntryId, Kind, Value, field};
-use vault_store::seal::secret_text;
+use vault_model::{Blob, EntryId, Kind, Value, field};
 use vault_store::{Draft, Session};
 
 /// Why a file couldn't be converted.
@@ -79,6 +80,15 @@ impl Read {
     }
 }
 
+/// Secret text as a field value, in memory that's wiped. Empty text is null.
+fn secret_text(text: &str) -> Value {
+    if text.is_empty() {
+        Value::Null
+    } else {
+        Value::Text(Blob::from(text.as_bytes()))
+    }
+}
+
 /// Collects one entry's fields.
 struct Builder {
     fields: Vec<(u64, u64, Value)>,
@@ -102,7 +112,7 @@ impl Builder {
             return Ok(());
         }
         let v = if f >= field::FIRST_SECRET {
-            secret_text(text)?
+            secret_text(text)
         } else {
             Value::text(text)
         };

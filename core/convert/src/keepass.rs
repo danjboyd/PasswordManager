@@ -1,5 +1,6 @@
 //! KeePass files: KDBX 3.1 and 4 in, 4.1 out.
 
+use crate::secret_text;
 use crate::{Builder, Error, Read, Result, count, site};
 use chrono::{DateTime, NaiveDateTime};
 use keepass::config::{DatabaseConfig, KdfConfig};
@@ -12,7 +13,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use vault_crypto::sha512_256;
 use vault_model::{EntryId, Kind, Value, VaultId, field};
 use vault_store::Entries;
-use vault_store::seal::secret_text;
 use zeroize::Zeroizing;
 
 /// Our own names for what KeePass has no field for. An export read back in
@@ -403,7 +403,7 @@ fn passwords(e: &KpEntry, current: &str, changed: u64) -> Result<(u64, Vec<(u64,
         .into_iter()
         .skip(start)
         .filter(|(_, p)| !p.is_empty())
-        .map(|(t, p)| Ok((t, secret_text(p)?)))
+        .map(|(t, p)| Ok((t, secret_text(p))))
         .collect::<Result<_>>()?;
     Ok((since, earlier))
 }

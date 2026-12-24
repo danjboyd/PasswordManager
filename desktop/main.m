@@ -4,6 +4,7 @@
 #import "VTMain.h"
 #import "VTWatch.h"
 #include <signal.h>
+#include <X11/Xlib.h>
 
 @interface VTApp : NSObject <NSApplicationDelegate>
 @end
@@ -191,6 +192,20 @@ group(NSMenu *menu, NSString *title)
 
 @end
 
+/* How large the desktop wants everything: its display scale and its text size.
+ * Desktops put both in this X setting, for 96 dots per inch at normal size. */
+static double
+desktopScale(void)
+{
+  Display *d = XOpenDisplay(NULL);
+  const char *dpi = d ? XGetDefault(d, "Xft", "dpi") : NULL;
+  double scale = dpi ? atof(dpi) / 96 : 1;
+
+  if (d)
+    XCloseDisplay(d);
+  return scale >= 1 && scale <= 4 ? scale : 1;
+}
+
 int
 main(int argc, const char **argv)
 {
@@ -202,7 +217,9 @@ main(int argc, const char **argv)
       static VTApp *app;
 
       /* Unless someone chose another theme for all their apps. */
-      [[NSUserDefaults standardUserDefaults] registerDefaults: @{ @"GSTheme": @"Cromatica" }];
+      [[NSUserDefaults standardUserDefaults] registerDefaults: @{
+        @"GSTheme": @"Cromatica", @"GSScaleFactor": [NSString stringWithFormat: @"%g", desktopScale()]
+      }];
       [NSApplication sharedApplication];
       app = [[VTApp alloc] init];
       [NSApp setDelegate: app];

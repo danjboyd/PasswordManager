@@ -18,7 +18,7 @@ Vault_OBJCFLAGS = -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Werror -g
 # The TPM's libraries, for a core that was built with --features vault-ffi/tpm.
 TSS := $(shell nm -C $(TARGET)/libvault_ffi.a 2>/dev/null | grep -qm1 'U Esys_Unseal' && \
   pkg-config --libs tss2-esys tss2-tctildr tss2-mu)
-Vault_GUI_LIBS = -L$(TRELLIS)/obj -lTrellis -lTrellisEngine $(TARGET)/libvault_ffi.a $(TSS) -lm
+Vault_GUI_LIBS = -L$(TRELLIS)/obj -lTrellis -lTrellisEngine $(TARGET)/libvault_ffi.a $(TSS) -lX11 -lm
 Vault_RESOURCE_FILES = Screens $(wildcard Images/*.tiff)
 
 include $(GNUSTEP_MAKEFILES)/application.make
