@@ -35,7 +35,7 @@ A finding is useful even if it only says that the table claims too much.
 | 8 | The C interface, the only `unsafe` code besides the server's | `core/ffi` | 2,000 |
 
 Encryption, signatures and locked memory come from
-[OpenVault](https://github.com/danjboyd/openvault) at a fixed commit, over aws-lc-rs
+[OpenVault](https://github.com/danjboyd/OpenVault) at a fixed commit, over aws-lc-rs
 and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` and
 `memlock` crates belong in the scope.
 
@@ -68,7 +68,7 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
   a real server.
 - The vault file and the server's database, stopped dead at each write step.
 - Two security reviews of our own code, on December 24, 2026. DECISIONS.md lists what
-  they found. Four of the findings were critical, which is why we want an outside one.
+  they found. Three of the findings were critical, which is why we want an outside one.
 - Coverage-guided fuzzing of every format, import and server answer (`fuzz/`).
 - Test vectors, and the separate Python reader.
 - `cargo deny` for known faults in what we use. `cargo vet` is set up, but passes only
