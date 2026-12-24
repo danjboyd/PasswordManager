@@ -637,6 +637,7 @@ main(int argc, char **argv)
       SAME([[v titlesUsingPassword: @"shared one" except: cafe] componentsJoinedByString: @","],
            @"éclair");
 
+#ifndef _WIN32   /* The stand-in is a shell script. */
       /* To OpenVault, through a stand-in for its vaultctl. */
       NSString *bin = [NSTemporaryDirectory() stringByAppendingPathComponent:
         [[NSUUID UUID] UUIDString]], *vaultctl = [bin stringByAppendingPathComponent: @"vaultctl"];
@@ -663,6 +664,7 @@ main(int argc, char **argv)
                                      encoding: NSUTF8StringEncoding error: NULL],
            [@"put web/mail " stringByAppendingString: made]);
       [[NSFileManager defaultManager] removeItemAtPath: bin error: NULL];
+#endif
 
       /* Editing, history and undo. */
       made = [[v entryForKey: mail] textForField: VKFieldPassword];

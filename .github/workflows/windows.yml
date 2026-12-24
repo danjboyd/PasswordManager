@@ -91,12 +91,15 @@ jobs:
         run: |
           . "$HOME/env.sh"; make -C VaultKit TARGET=../$T check
       - name: Trellis
+        if: "!cancelled()"
         run: |
           . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/gnustep-trellis.git ../trellis; cd ../trellis; git checkout -q $TRELLIS; make hot_reload=no 2>&1 | tail -30; ls obj | head -30
       - name: The app
+        if: "!cancelled()"
         run: |
           . "$HOME/env.sh"; make -C desktop TARGET=../$T TRELLIS="$(cd ../trellis; pwd)" 2>&1 | tail -40; ls -l desktop/Vault.app
       - name: Pictures of it
+        if: "!cancelled()"
         run: |
           . "$HOME/env.sh"; bash .github/windows-pictures.sh
       - if: always()
