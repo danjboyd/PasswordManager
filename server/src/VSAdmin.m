@@ -807,19 +807,32 @@ checkAddress(NSDictionary *server)
 
       BIO_puts(b, [ask UTF8String]);
       /* The ID is in the reply, whatever the proxy did to its framing. */
-      BOOL found = NO;
+      BOOL found = NO, forwards = NO, ended = NO;
 
-      while (!found && [all length] < 65536 && (n = BIO_read(b, buffer, sizeof buffer)) > 0)
+      while (!ended && [all length] < 65536 && (n = BIO_read(b, buffer, sizeof buffer)) > 0)
         {
+          NSRange r;
+
           [all appendBytes: buffer length: (NSUInteger)n];
-          found = [all rangeOfData: server[@"id"] options: 0
-                             range: NSMakeRange(0, [all length])].length > 0;
+          r = [all rangeOfData: server[@"id"] options: 0 range: NSMakeRange(0, [all length])];
+          if (r.length == 0)
+            continue;
+          found = YES;
+          /* Key 5, the last: whether the proxy said who was asking. */
+          r = NSMakeRange(NSMaxRange(r), [all length] - NSMaxRange(r));
+          forwards = [all rangeOfData: [NSData dataWithBytes: "\x05\x01" length: 2]
+                              options: 0 range: r].length > 0;
+          ended = forwards || [all rangeOfData: [NSData dataWithBytes: "\x05\x00" length: 2]
+                                       options: 0 range: r].length > 0;
         }
-      if (found)
-        fine([NSString stringWithFormat: @"%@ reaches this server.", at]);
-      else
+      if (!found)
         fault([NSString stringWithFormat: @"%@ reaches something else, or the server isn't running.", at],
               @"Start the server, and point the TLS proxy at 127.0.0.1:7443.");
+      else if (!forwards)
+        fault(@"The TLS proxy doesn't say who is asking, so everyone shares one limit on tries.",
+              @"Make it set the X-Forwarded-For header to the caller's address.");
+      else
+        fine([NSString stringWithFormat: @"%@ reaches this server.", at]);
     }
   alarm(0);
   X509_free(x);

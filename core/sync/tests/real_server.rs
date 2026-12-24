@@ -611,6 +611,35 @@ fn requests_that_swell_when_read_cost_the_server_nothing() {
 }
 
 #[test]
+fn one_address_that_asks_too_often_stops_only_itself() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let mut w = server.line();
+    let body = Value::Map(std::collections::BTreeMap::from([
+        (1, Value::bytes(&[7; 13])),
+        (2, Value::Array(vec![])),
+        (3, Value::bytes(&[7; 16])),
+        (4, Value::bytes(&[7; 16])),
+    ]));
+    let mut join = |from: &str| {
+        *server.proxy.from.lock().unwrap() = Some(from.to_owned());
+        let r = w.send("POST", "/v1/join", None, Some(&body)).unwrap();
+        r.status
+    };
+    let tries: Vec<u16> = (0..25).map(|_| join("198.51.100.7")).collect();
+    assert_eq!(tries.iter().filter(|s| **s == 429).count(), 5, "{tries:?}");
+    assert_ne!(join("198.51.100.8"), 429);
+    // One home's addresses count as one. A caller can't make up its own.
+    for n in 0..20 {
+        join(&format!("2001:db8:1:2::{n}"));
+    }
+    assert_eq!(join("2001:db8:1:2:ffff::9"), 429);
+    assert_ne!(join("2001:db8:1:3::9"), 429);
+    assert_eq!(join("203.0.113.9, 198.51.100.7"), 429);
+}
+
+#[test]
 fn one_person_cant_fill_the_server() {
     let Some(server) = Server::start() else {
         return;
@@ -915,6 +944,10 @@ fn the_administrators_commands() {
     // The doctor finds what's wrong, and nothing when nothing is.
     let said = server.must(&["doctor"]);
     assert!(said.contains("No faults found"), "{said}");
+    let who = server.proxy.from.lock().unwrap().take();
+    let (ok, said) = server.admin(&["doctor"]);
+    assert!(!ok && said.contains("X-Forwarded-For"), "{said}");
+    *server.proxy.from.lock().unwrap() = who;
     server.sql("UPDATE vaults SET number = number + 1");
     server.sql("UPDATE server SET pin = '\\x00'");
     server.sql("DELETE FROM events WHERE what = 'backup'");

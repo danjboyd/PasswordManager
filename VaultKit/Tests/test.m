@@ -222,6 +222,9 @@ main(int argc, char **argv)
       CHECK(!v.isUnlocked && [v.rows count] == 0 && v.draft == nil);
       e = await(^(VKDone k) { [v unlockWithPassphrase: @"wrong" done: k]; });
       SAME([e localizedDescription], @"That isn’t the right passphrase.");
+      /* The computer locks while it's being unlocked. */
+      e = await(^(VKDone k) { [v unlockWithPassphrase: pass done: k]; [v lock]; });
+      CHECK(e != nil && !v.isUnlocked);
       CHECK(await(^(VKDone k) { [v unlockWithPassphrase: pass done: k]; }) == nil);
       SAME([v.draft textForField: VKFieldTitle], @"half done");
       SAME([v.draft textForField: VKFieldPassword], made);

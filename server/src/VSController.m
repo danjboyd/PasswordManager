@@ -133,7 +133,9 @@ static const Route routes[] = {
 
   _no = no;
   return [self reply: s == nil ? nil
-    : @{ @1: @1, @2: s[@"id"], @3: s[@"name"], @4: s[@"restores"] }];
+    : @{ @1: @1, @2: s[@"id"], @3: s[@"name"], @4: s[@"restores"],
+         /* For the doctor: without it, everyone shares one limit. */
+         @5: [[self.context.request headerValueForName: @"x-forwarded-for"] length] > 0 ? @1 : @0 }];
 }
 
 - (id) join: (ALNContext *)ctx

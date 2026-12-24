@@ -113,6 +113,14 @@ env = {k: v for k, v in os.environ.items() if k != "XDG_SESSION_ID"}
 env.update(DBUS_SYSTEM_BUS_ADDRESS=address, DBUS_SESSION_BUS_ADDRESS=address)
 app = None
 try:
+    # A desktop that says nothing about its lock screen: nothing is promised.
+    app = subprocess.Popen([PROGRAM], stdout=subprocess.PIPE, env=env)
+    got = lines(6)
+    assert got == ["notices the computer sleeps"], got
+    app.kill()
+    holds.clear()
+    print("ok: a desktop without a screen saver")
+    has_one = dbus.service.BusName("org.gnome.ScreenSaver", bus)
     app = subprocess.Popen([PROGRAM], stdout=subprocess.PIPE, env=env)
     got = lines(1.5)
     assert got == ["notices the computer sleeps, the screen locks"], got

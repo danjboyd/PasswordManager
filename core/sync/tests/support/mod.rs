@@ -4,11 +4,13 @@ use rustls::pki_types::PrivateKeyDer;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub struct Proxy {
     pub address: String,
     pub pin: Vec<u8>,
+    /// Who it says is asking, if it says so.
+    pub from: Arc<Mutex<Option<String>>>,
 }
 
 fn config() -> (Arc<ServerConfig>, Vec<u8>) {
@@ -55,14 +57,22 @@ impl Proxy {
             "https://localhost:{}",
             listener.local_addr().unwrap().port()
         );
+        let from = Arc::new(Mutex::new(Some("192.0.2.1".to_owned())));
+        let says = from.clone();
         std::thread::spawn(move || {
             for client in listener.incoming() {
                 let (client, config) = (client.unwrap(), config.clone());
+                let says = says.clone();
                 std::thread::spawn(move || {
                     let conn = ServerConnection::new(config).unwrap();
                     let mut client = StreamOwned::new(conn, client);
                     let mut server = TcpStream::connect(("127.0.0.1", port)).unwrap();
-                    while let Some(m) = message(&mut client) {
+                    while let Some(mut m) = message(&mut client) {
+                        if let Some(who) = &*says.lock().unwrap() {
+                            let at = m.windows(2).position(|w| w == b"\r\n").unwrap() + 2;
+                            let line = format!("X-Forwarded-For: {who}\r\n");
+                            m.splice(at..at, line.into_bytes());
+                        }
                         server.write_all(&m).unwrap();
                         let Some(m) = message(&mut server) else {
                             return;
@@ -88,6 +98,6 @@ impl Proxy {
                 });
             }
         });
-        Self { address, pin }
+        Self { address, pin, from }
     }
 }

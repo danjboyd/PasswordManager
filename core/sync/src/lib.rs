@@ -138,6 +138,8 @@ impl Https {
             .max_redirects(0)
             .max_redirects_will_error(false)
             .user_agent("Vault")
+            // Whatever the environment says: the way to a server is direct.
+            .proxy(None)
             .timeout_connect(Some(Duration::from_secs(10)))
             .timeout_global(Some(Duration::from_secs(120)))
             .build();
