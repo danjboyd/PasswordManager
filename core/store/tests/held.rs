@@ -86,13 +86,17 @@ fn it_reads_beside_the_app_and_changes_nothing() {
     work.sync(s);
     t.tell(place).unwrap();
     let badge = add(t.at_mut(place).unwrap(), "Badge", "w");
-    // Elsewhere than on a phone, the app keeps the file to itself.
-    let e = Together::open_to_read(&path, key.as_slice()).unwrap_err();
-    assert!(matches!(e, Error::InUse), "{e:?}");
+    // Elsewhere than on Apple's devices, the app keeps the file to itself.
+    if !cfg!(target_os = "macos") {
+        let e = Together::open_to_read(&path, key.as_slice()).unwrap_err();
+        assert!(matches!(e, Error::InUse), "{e:?}");
+    }
     drop(t);
 
-    // As on a phone.
+    // There, others can read it, but a second program can't open it to write.
     let mut app = Db::open_shared(&path).unwrap();
+    let e = Db::open_shared(&path).unwrap_err();
+    assert!(matches!(e, Error::InUse), "{e:?}");
     let before = std::fs::read(&path).unwrap();
     let mut r = Together::open_to_read(&path, key.as_slice()).unwrap();
     assert_eq!(titles(&r), ["Badge", "Bank"]);

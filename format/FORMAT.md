@@ -352,4 +352,4 @@ A phone or a Mac may unlock with a face or a fingerprint. None of this leaves th
 
 While there is one, the setting `locals`, sealed under the local key like every setting, is an array of `[place, local key]`, one for each other server's file. A filling extension opens those files with it, because stretching their passphrases would take more memory than it may use.
 
-An extension opens the files read-only. On an iPhone, the app keeps them unlocked between transactions, so that both can have them open.
+An extension opens the files read-only. On an iPhone, the app keeps them unlocked between transactions, so that both can have them open. On a Mac it does too, and holds a lock (`flock`) on an empty file with `-owner` after the name, so that no other program opens them to write.

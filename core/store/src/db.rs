@@ -33,7 +33,7 @@ impl From<rusqlite::Error> for Error {
 
 /// An open vault file.
 #[derive(Debug)]
-pub struct Db(Connection);
+pub struct Db(Connection, Option<std::fs::File>);
 
 /// A person's ID, and one of their statements with its signature.
 pub type UserItem = ([u8; 32], Vec<u8>, Vec<u8>);
@@ -70,12 +70,12 @@ impl Db {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => false,
             Err(e) => return Err(Error::Storage(e.to_string())),
         };
-        let c = match Self::connect(path) {
-            Ok(db) if new || db.is_unfinished()? => db.0,
+        let db = match Self::connect(path) {
+            Ok(db) if new || db.is_unfinished()? => db,
             Ok(_) | Err(Error::NotAVault | Error::InUse) => return Err(Error::Exists),
             Err(e) => return Err(e),
         };
-        let made = Self::set_up(Self(c), fill);
+        let made = Self::set_up(db, fill);
         if made.is_err() && new {
             // Ours, made a moment ago, and it holds nothing.
             let _ = std::fs::remove_file(path);
@@ -94,7 +94,39 @@ impl Db {
     fn connect(path: &Path) -> Result<Self> {
         let flags =
             rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        Self::configure(Connection::open_with_flags(path, flags)?)
+        let c = Connection::open_with_flags(path, flags)?;
+        // On a phone the filling extension reads the file while the app has it
+        // open, and iOS stops an app that keeps a file locked while it sleeps.
+        // No second app can open it there anyway.
+        if cfg!(target_os = "ios") {
+            return Self::configure_as(c, "NORMAL", WAIT_FOR_OTHERS);
+        }
+        // A Mac has such an extension too, but also other programs.
+        if cfg!(target_os = "macos") {
+            return Self::share(c, path);
+        }
+        Self::configure(c)
+    }
+
+    /// Let others read the file, but only this program write it.
+    fn share(c: Connection, path: &Path) -> Result<Self> {
+        let mut name = path.as_os_str().to_owned();
+        name.push("-owner");
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(false);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let owner = options
+            .open(name)
+            .map_err(|e| Error::Storage(e.to_string()))?;
+        match owner.try_lock() {
+            Ok(()) => {}
+            Err(std::fs::TryLockError::WouldBlock) => return Err(Error::InUse),
+            Err(std::fs::TryLockError::Error(e)) => return Err(Error::Storage(e.to_string())),
+        }
+        let mut db = Self::configure_as(c, "NORMAL", WAIT_FOR_OTHERS)?;
+        db.1 = Some(owner);
+        Ok(db)
     }
 
     fn is_unfinished(&self) -> Result<bool> {
@@ -176,7 +208,7 @@ impl Db {
                  PRAGMA cell_size_check = ON;
                  BEGIN;",
             )?;
-            Self(c).checked()
+            Self(c, None).checked()
         };
         read().map_err(|e| match e {
             Error::ReadOnly => Error::InUse,
@@ -209,16 +241,10 @@ impl Db {
     }
 
     fn configure(c: Connection) -> Result<Self> {
-        // On a phone the filling extension reads the file while the app has it
-        // open, and iOS stops an app that keeps a file locked while it sleeps.
-        // No second app can open it there anyway.
-        if cfg!(target_os = "ios") {
-            return Self::configure_as(c, "NORMAL", WAIT_FOR_OTHERS);
-        }
         Self::configure_as(c, "EXCLUSIVE", std::time::Duration::from_millis(200))
     }
 
-    /// Open a file the way a phone does, for tests elsewhere.
+    /// Open a file the way a Mac does, for tests elsewhere.
     ///
     /// # Errors
     /// As [`Db::open`].
@@ -227,7 +253,7 @@ impl Db {
         let flags =
             rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let c = Connection::open_with_flags(path, flags)?;
-        Self::configure_as(c, "NORMAL", WAIT_FOR_OTHERS)?.checked()
+        Self::share(c, path)?.checked()
     }
 
     fn configure_as(c: Connection, locking: &str, wait: std::time::Duration) -> Result<Self> {
@@ -244,7 +270,7 @@ impl Db {
              PRAGMA cell_size_check = ON;
              BEGIN EXCLUSIVE; COMMIT;"
         ))?;
-        Ok(Self(c))
+        Ok(Self(c, None))
     }
 
     /// Start a transaction. Nothing is kept unless it's committed.
