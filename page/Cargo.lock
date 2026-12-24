@@ -961,6 +961,7 @@ name = "vault-page"
 version = "0.0.1"
 dependencies = [
  "getrandom",
+ "openvault-memlock",
  "qrcodegen",
  "vault-crypto",
  "vault-model",

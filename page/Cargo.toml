@@ -20,6 +20,10 @@ vault-model = { path = "../core/model" }
 vault-send = { path = "../core/send" }
 zeroize = "1.9.2"
 
+# A browser can't lock memory. What's held here is about to be shown anyway.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+memlock = { package = "openvault-memlock", git = "https://github.com/danjboyd/OpenVault", rev = "83af9b74204693ece874d1d817b804d12accaf88", features = ["unlocked-browser"] }
+
 [dev-dependencies]
 vault-send = { path = "../core/send" }
 # With this the test seals as the apps do, with aws-lc-rs.
