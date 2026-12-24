@@ -39,6 +39,152 @@ add(VKVault *v, NSDictionary *fields)
   return [v saveDraft: NULL];
 }
 
+/* Let time pass until it's true, for 10 seconds at most. */
+static BOOL
+until(BOOL (^ready)(void))
+{
+  NSDate *end = [NSDate dateWithTimeIntervalSinceNow: 10];
+
+  while (!ready() && [end timeIntervalSinceNow] > 0)
+    [[NSRunLoop currentRunLoop] runMode: NSDefaultRunLoopMode
+                             beforeDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
+  return ready();
+}
+
+static NSString *
+passwordOf(VKVault *v, NSString *title)
+{
+  for (VKRow *r in v.rows)
+    if ([r.title isEqual: title])
+      return [[v entryForKey: r.key] textForField: VKFieldPassword];
+  return @"";
+}
+
+/* Two computers and a real server, which Tests/server.sh starts. */
+static void
+withServer(NSString *dir, NSString *tool)
+{
+  NSDictionary *env = [[NSProcessInfo processInfo] environment];
+  NSString *admin = env[@"VAULT_TEST_ADMIN"], *address = env[@"VAULT_TEST_ADDRESS"];
+  NSString *aPath = [dir stringByAppendingPathComponent: @"sa.db"];
+  VKVault *a = [[VKVault alloc] initWithPath: aPath vaultTool: tool];
+  VKVault *b = [[VKVault alloc] initWithPath: [dir stringByAppendingPathComponent: @"sb.db"]
+                                   vaultTool: tool];
+  VKVault *c = [[VKVault alloc] initWithPath: [dir stringByAppendingPathComponent: @"sc.db"]
+                                   vaultTool: tool];
+  NSString *copy = [dir stringByAppendingPathComponent: @"s.vaultcopy"];
+  __block NSString *code = nil, *paper = nil, *print = nil;
+  __block VKAsking *asking = nil;
+  __block BOOL paired = NO;
+  NSError *e;
+  NSDate *start;
+  int (^run)(NSString *) = ^(NSString *what) {
+    return system([[NSString stringWithFormat: @"%@ %@ >/dev/null", admin, what] UTF8String]);
+  };
+
+  CHECK(await(^(VKDone k) { [a createWithPassphrase: @"one" done: k]; }) == nil);
+  add(a, @{@(VKFieldTitle): @"Mail", @(VKFieldPassword): @"First-1"});
+  SAME(a.syncText, @"On this computer only");
+  CHECK(a.serverAddress == nil && [a.devices count] == 1);
+
+  /* An invitation works once. */
+  e = await(^(VKDone k) { [a joinWithInvitation: @"nonsense" done: k]; });
+  CHECK([[e localizedDescription] hasPrefix: @"That isn’t an invitation."]);
+  CHECK(await(^(VKDone k) { [a joinWithInvitation: env[@"VAULT_TEST_INVITATION"] done: k]; }) == nil);
+  CHECK(until(^{ return (BOOL)(a.syncState == VKSyncDone); }));
+  SAME(a.syncText, @"Synced");
+  SAME(a.serverAddress, address);
+  CHECK(await(^(VKDone k) { [c createWithPassphrase: @"three" done: k]; }) == nil);
+  e = await(^(VKDone k) { [c joinWithInvitation: env[@"VAULT_TEST_INVITATION"] done: k]; });
+  SAME([e localizedDescription], @"That invitation has been used or has expired. Ask for a new one.");
+  [c lock];
+  [[NSFileManager defaultManager] removeItemAtPath: c.path error: NULL];
+
+  /* Another computer. */
+  [b pairWithServer: address passphrase: @"two" showCode: ^(NSString *s) { code = s; }
+               done: ^(NSError *why) { CHECK(why == nil); paired = YES; }];
+  CHECK(until(^{ return (BOOL)(code != nil); }));
+  e = await(^(VKDone k) {
+    [a findComputerWithCode: @"AAAAA-BBBBB" done: ^(VKAsking *w, NSError *why) { CHECK(w == nil); k(why); }]; });
+  CHECK(e != nil);
+  CHECK(await(^(VKDone k) {
+    [a findComputerWithCode: code done: ^(VKAsking *w, NSError *why) { asking = w; k(why); }]; }) == nil);
+  SAME(asking.name, [[NSProcessInfo processInfo] hostName]);
+  CHECK(await(^(VKDone k) { [a letIn: asking done: k]; }) == nil);
+  CHECK(until(^{ return paired; }));
+  CHECK([a.devices count] == 2 && [a.devices[0] isThis] && ![a.devices[1] isThis]);
+  SAME(passwordOf(b, @"Mail"), @"First-1");
+
+  /* A change shows up by itself, both ways. */
+  CHECK(until(^{ return (BOOL)(b.syncState == VKSyncDone); }));
+  (void)until(^{ return NO; });
+  start = [NSDate date];
+  CHECK([a setText: @"Second-2" forField: VKFieldPassword ofKey: [a.rows[0] key] error: NULL]);
+  CHECK(until(^{ return [passwordOf(b, @"Mail") isEqual: @"Second-2"]; }));
+  CHECK([start timeIntervalSinceNow] > -2);
+  fprintf(stderr, "the other computer showed it after %.0f ms\n", -[start timeIntervalSinceNow] * 1000);
+  add(b, @{@(VKFieldTitle): @"Bank", @(VKFieldPassword): @"Third-3"});
+  CHECK(until(^{ return [passwordOf(a, @"Bank") isEqual: @"Third-3"]; }));
+
+  /* The server goes away and comes back. Locking doesn't wait for it. */
+  CHECK(run(@"stop") == 0);
+  CHECK(until(^{ return (BOOL)(a.syncState == VKSyncWaiting); }));
+  add(a, @{@(VKFieldTitle): @"Offline", @(VKFieldPassword): @"Fourth-4"});
+  CHECK(until(^{ return [a.syncText isEqual: @"Offline, 1 change waiting"]; }));
+  start = [NSDate date];
+  [a lock];
+  CHECK([start timeIntervalSinceNow] > -0.5);
+  CHECK(await(^(VKDone k) { [a unlockWithPassphrase: @"one" done: k]; }) == nil);
+  CHECK(run(@"start") == 0);
+  [a syncNow];
+  [b syncNow];
+  CHECK(until(^{ return [passwordOf(b, @"Offline") isEqual: @"Fourth-4"]; }));
+
+  /* A recovery code, and the vault brought back from a copy with it. */
+  CHECK(await(^(VKDone k) {
+    [a addRecoveryCode: ^(NSString *s, NSError *why) { paper = s; k(why); }]; }) == nil);
+  CHECK([a writeCopyTo: copy error: NULL]);
+  CHECK(await(^(VKDone k) {
+    [c restoreCopy: copy recoveryCode: paper passphrase: @"three" done: k]; }) == nil);
+  SAME(c.syncText, @"On this computer only");
+  CHECK(await(^(VKDone k) {
+    [c meetServer: address done: ^(NSString *p, NSError *why) { print = p; k(why); }]; }) == nil);
+  SAME(print, @"");
+  e = await(^(VKDone k) {
+    [c reconnectTo: address fingerprint: print recoveryCode: code done: k]; });
+  CHECK(e != nil);
+  CHECK(await(^(VKDone k) {
+    [c reconnectTo: address fingerprint: print recoveryCode: paper done: k]; }) == nil);
+  CHECK(until(^{ return (BOOL)([a.devices count] == 4); }));
+
+  /* The server is put back to before a change. Nobody accepts it unasked. */
+  CHECK(run(@"backup") == 0);
+  CHECK([a setText: @"Fifth-5" forField: VKFieldPassword ofKey: [a.rows[0] key] error: NULL]);
+  CHECK(until(^{ return [passwordOf(b, [a.rows[0] title]) isEqual: @"Fifth-5"]; }));
+  CHECK(run(@"restore") == 0);
+  CHECK(until(^{ return (BOOL)(a.syncState == VKSyncRestored); }));
+  CHECK([a.syncProblem hasPrefix: @"The server has 1 fewer changes than before."]);
+  [a confirmRestoredServer];
+  CHECK(until(^{ return (BOOL)(a.syncState == VKSyncDone); }));
+  CHECK(until(^{ return (BOOL)(b.syncState == VKSyncDone); }));
+  SAME(passwordOf(b, [a.rows[0] title]), @"Fifth-5");
+
+  /* A removed computer hears so. */
+  for (VKDevice *d in a.devices)
+    if (!d.isRecoveryCode && ![d.key isEqual: [a.devices[0] key]])
+      {
+        e = await(^(VKDone k) { [a removeDevice: d.key done: k]; });
+        CHECK(e == nil);
+      }
+  CHECK(until(^{ return (BOOL)(b.syncState == VKSyncStopped && c.syncState == VKSyncStopped); }));
+  CHECK([b.syncProblem length] > 0 && [b.rows count] == [a.rows count]);
+  SAME(passwordOf(b, @"Mail"), @"Second-2");
+  [a lock];
+  [b lock];
+  [c lock];
+  CHECK(until(^{ return (BOOL)!a.isUnlocked; }));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -142,10 +288,12 @@ main(int argc, char **argv)
       /* Getting back in. */
       {
         NSString *copy = [dir stringByAppendingPathComponent: @"c.vaultcopy"];
-        NSString *code = [v addRecoveryCode: &e];
+        __block NSString *code = nil;
         VKVault *w = [[VKVault alloc] initWithPath:
           [dir stringByAppendingPathComponent: @"w.db"] vaultTool: tool];
 
+        CHECK(await(^(VKDone k) {
+          [v addRecoveryCode: ^(NSString *c, NSError *why) { code = c; k(why); }]; }) == nil);
         SAME(v.reminder, @"No saved copy yet");
         CHECK([v writeCopyTo: copy error: NULL] && ![v writeCopyTo: copy error: NULL]);
         SAME(v.reminder, @"");
@@ -202,6 +350,8 @@ main(int argc, char **argv)
       [v tick];
       CHECK(!v.isUnlocked);
 
+      if (getenv("VAULT_TEST_ADDRESS") != NULL)
+        withServer(dir, tool);
       [[NSFileManager defaultManager] removeItemAtPath: dir error: NULL];
       fprintf(stderr, failures ? "VaultKit: %d checks failed\n" : "VaultKit: all checks passed\n",
               failures);

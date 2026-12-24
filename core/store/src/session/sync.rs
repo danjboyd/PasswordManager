@@ -604,7 +604,8 @@ impl Session {
     /// syncing has stopped until someone does something. The vault here is
     /// unchanged and still works.
     pub fn sync(&mut self, wire: &mut dyn Wire) -> Result<Synced> {
-        self.sync_with(wire, false)
+        let mut done = Synced::default();
+        self.sync_with(wire, false, &mut done).map(|()| done)
     }
 
     /// As [`Session::sync`], after an owner has said that the server was
@@ -613,11 +614,16 @@ impl Session {
     /// # Errors
     /// As [`Session::sync`].
     pub fn sync_restored(&mut self, wire: &mut dyn Wire) -> Result<Synced> {
-        self.sync_with(wire, true)
+        let mut done = Synced::default();
+        self.sync_with(wire, true, &mut done).map(|()| done)
     }
 
-    fn sync_with(&mut self, wire: &mut dyn Wire, confirmed: bool) -> Result<Synced> {
-        let mut done = Synced::default();
+    pub(super) fn sync_with(
+        &mut self,
+        wire: &mut dyn Wire,
+        confirmed: bool,
+        done: &mut Synced,
+    ) -> Result<()> {
         let mut renewed = false;
         let mut tries = 0u32;
         loop {
@@ -628,7 +634,7 @@ impl Session {
             });
             tries = tries.saturating_add(1);
             match step {
-                Ok(true) => return Ok(done),
+                Ok(true) => return Ok(()),
                 // Someone else wrote meanwhile, or the vault key moved on.
                 Ok(false) if tries < 8 => {}
                 Ok(false) => return Err(Error::Refused("busy".into())),
@@ -900,6 +906,12 @@ impl Session {
     pub(crate) fn standing(&self) -> Result<(UserId, u64, Hash)> {
         let p = self.person()?;
         Ok((p.id, p.count, p.last))
+    }
+
+    /// The session token, if there is one. It may have run out.
+    #[must_use]
+    pub const fn token(&self) -> Option<[u8; 32]> {
+        self.token
     }
 
     /// A session token, for requests made outside [`Session::sync`].

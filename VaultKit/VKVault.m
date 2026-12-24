@@ -1,4 +1,5 @@
 #import "VKVault.h"
+#import "VKSync.h"
 #include "vault.h"
 
 NSString *const VKErrorDomain = @"VaultKit";
@@ -141,6 +142,7 @@ words(VaultStatus s)
       case VAULT_REMOVED: return @"This computer was removed from the vault’s list of devices.";
       case VAULT_NO_SERVER: return @"This needs a server that can be reached.";
       case VAULT_DIVERGED: return @"A computer was removed here while the list on the server also changed, so they can’t be joined. Export this vault, pair this computer as a new one, and import the file there.";
+      case VAULT_LOCKED: return @"The vault was locked before that was done.";
       case VAULT_BUG: return @"Something went wrong inside Vault. Lock it and unlock it again.";
     }
   return @"";
@@ -469,6 +471,40 @@ tidySite(NSString *s)
 
 #pragma mark -
 
+@interface VKDevice ()
+@property (readwrite) NSString *key, *name;
+@property (readwrite) BOOL isThis, isRecoveryCode;
+@end
+@implementation VKDevice
+@end
+
+@interface VKAsking ()
+- (instancetype) initWithAsking: (VaultAsking *)a;
+@end
+@implementation VKAsking
+{
+  @package
+  VaultAsking *_asking;
+}
+
+- (instancetype) initWithAsking: (VaultAsking *)a
+{
+  if ((self = [super init]) != nil)
+    _asking = a;
+  return self;
+}
+
+- (void) dealloc
+{
+  vault_asking_free(_asking);
+}
+
+- (NSString *) name
+{
+  return string(vault_asking_name(_asking));
+}
+@end
+
 static NSString *const draftKey = @"draft";
 static const NSUInteger undoMost = 50;
 
@@ -484,6 +520,11 @@ static const NSUInteger undoMost = 50;
   NSString *_message;
   NSDate *_lastSeen;
   NSInteger _secondsLeft;     /* shown when under a minute */
+  VKSync *_sync;
+  NSUInteger _working;        /* things asked of the server */
+  NSUInteger _unsent;
+  NSLock *_pairing;           /* guards _stopsPairing */
+  BOOL _stopsPairing;
 }
 
 - (instancetype) initWithPath: (NSString *)path vaultTool: (NSString *)tool
@@ -493,6 +534,7 @@ static const NSUInteger undoMost = 50;
       _path = [path copy];
       _tool = [tool copy];
       _lockAfter = 300;
+      _pairing = [NSLock new];
       [self forget];
     }
   return self;
@@ -500,11 +542,15 @@ static const NSUInteger undoMost = 50;
 
 - (void) dealloc
 {
+  [_sync stop];
   vault_session_free(_session);
 }
 
 - (void) forget
 {
+  _syncState = VKSyncNone;
+  _syncProblem = @"";
+  _working = _unsent = 0;
   _all = @[];
   _shown = @[];
   _live = 0;
@@ -585,6 +631,7 @@ static const NSUInteger undoMost = 50;
       vault_text_free(kept);
       [self userIsHere];
       [self reload];
+      [self startSyncing];
     }
   ((VKDone)result[2])(error);
   [self changed];
@@ -646,15 +693,25 @@ static const NSUInteger undoMost = 50;
 {
   if (_session == NULL)
     return;
-  /* An empty value removes it. */
-  (void)withBytes([_draft isTouched] ? [_draft archived] : @"", ^(VaultBytes b) {
-    return vault_set_setting(self->_session, [draftKey UTF8String], b);
-  });
+  /* Whatever is being asked of the server has the vault, and could keep it for
+   * minutes. The draft was put away before that began. */
+  if (_working == 0)
+    [self keepDraft];
+  [_sync stop];
+  _sync = nil;
   vault_session_free(_session);
   _session = NULL;
   [self forget];
   [[NSNotificationCenter defaultCenter] postNotificationName: VKVaultDidLockNotification
                                                       object: self];
+}
+
+- (void) keepDraft
+{
+  /* An empty value removes it. */
+  (void)withBytes([_draft isTouched] ? [_draft archived] : @"", ^(VaultBytes b) {
+    return vault_set_setting(self->_session, [draftKey UTF8String], b);
+  });
 }
 
 - (void) userIsHere
@@ -869,6 +926,7 @@ static const NSUInteger undoMost = 50;
   _message = m;
   _undoes = YES;
   [self reload];
+  [_sync wake];
   [self changed];
 }
 
@@ -1051,6 +1109,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   _message = [NSString stringWithFormat: @"Deleted %@ forever.", title];
   _undoes = NO;
   [self reload];
+  [_sync wake];
   [self changed];
   return YES;
 }
@@ -1078,6 +1137,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   _message = @"Undone.";
   _undoes = NO;
   [self reload];
+  [_sync wake];
   [self changed];
   return keyOf(u.entry);
 }
@@ -1193,19 +1253,22 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   return has;
 }
 
-- (NSString *) addRecoveryCode: (NSError **)error
+- (void) addRecoveryCode: (void (^)(NSString *, NSError *))done
 {
-  VaultText *t = NULL;
-  NSString *code;
+  __block VaultText *t = NULL;
 
-  if (!check(vault_add_recovery_code(_session, &t), error))
-    return nil;
-  code = string(vault_text_bytes(t));
-  vault_text_free(t);
-  /* Copies made before now don't know the code. */
-  (void)vault_set_setting(_session, "saved-copy", (VaultBytes){ NULL, 0 });
-  [self changed];
-  return code;
+  [self ask: ^(VaultServer *server) {
+    return vault_server_add_recovery_code(server, &t);
+  } done: ^(NSError *error) {
+    NSString *code = error == nil ? string(vault_text_bytes(t)) : nil;
+
+    vault_text_free(t);
+    /* Copies made before now don't know the code. */
+    if (code != nil)
+      (void)vault_set_setting(self->_session, "saved-copy", (VaultBytes){ NULL, 0 });
+    done(code, error);
+    [self changed];
+  }];
 }
 
 - (BOOL) writeCopyTo: (NSString *)path error: (NSError **)error
@@ -1271,11 +1334,367 @@ setField(VaultEdit *edit, VKField f, NSString *text)
       report.already = (NSInteger)vault_report_already(r);
       report.lines = lines;
       [self reload];
+      [_sync wake];
       [self say: report.added == 1 ? @"Brought in 1 entry."
         : [NSString stringWithFormat: @"Brought in %ld entries.", (long)report.added]];
     }
   vault_report_free(r);
   done(report, error);
+}
+
+#pragma mark A server
+
+- (void) startSyncing
+{
+  __weak VKVault *me = self;
+
+  _syncState = [self serverAddress] != nil ? VKSyncStarting : VKSyncNone;
+  _sync = [[VKSync alloc] initWithSession: _session report: ^(VKSynced *r) { [me synced: r]; }];
+}
+
+- (void) synced: (VKSynced *)r
+{
+  VKSyncState before = _syncState;
+  NSString *problem = @"";
+  size_t unsent = 0;
+
+  switch (r.status)
+    {
+      case VAULT_OK:
+        _syncState = VKSyncDone;
+        break;
+      case VAULT_NO_SERVER:
+        _syncState = VKSyncNone;
+        break;
+      case VAULT_OFFLINE:
+        _syncState = VKSyncWaiting;
+        break;
+      case VAULT_RESTORED:
+        _syncState = VKSyncRestored;
+        problem = [NSString stringWithFormat: @"The server has %llu fewer changes than before."
+          @" That’s right if its administrator put back a backup. Ask them. Then send back"
+          @" what it lost from here. If nobody did that, don’t: something is wrong with"
+          @" the server.", (unsigned long long)r.missing];
+        break;
+      case VAULT_REFUSED:
+        _syncState = [r.reason isEqual: @"auth"] ? VKSyncStopped : VKSyncWaiting;
+        if (_syncState == VKSyncStopped)
+          problem = @"The server no longer lets this computer in. Either it was removed from"
+            @" your list of computers, or the server’s administrator turned your account"
+            @" off. Your passwords are still here.";
+        break;
+      case VAULT_REMOVED:
+        _syncState = VKSyncStopped;
+        problem = @"This computer was removed from your list of computers, so it gets no more"
+          @" changes. What it already has is still here.";
+        break;
+      case VAULT_BAD_SERVER:
+        _syncState = VKSyncStopped;
+        problem = @"The server sent something that doesn’t check out, so nothing from it was"
+          @" kept. Tell its administrator. Your passwords here are fine.";
+        break;
+      default:
+        _syncState = VKSyncStopped;
+        problem = words(r.status);
+        break;
+    }
+  if (vault_unsent(_session, &unsent) == VAULT_OK)
+    _unsent = unsent;
+  if (r.fetched > 0)
+    [self reload];
+  if (r.fetched > 0 || r.sent > 0 || before != _syncState || ![problem isEqual: _syncProblem])
+    {
+      _syncProblem = problem;
+      [self changed];
+    }
+}
+
+- (NSString *) serverAddress
+{
+  VaultText *t = NULL;
+  NSString *s = nil;
+
+  if (_session != NULL && _working == 0 && vault_server_address(_session, &t) == VAULT_OK)
+    s = string(vault_text_bytes(t));
+  vault_text_free(t);
+  return s;
+}
+
+- (NSString *) syncText
+{
+  switch (_syncState)
+    {
+      case VKSyncNone: return @"On this computer only";
+      case VKSyncStarting: return @"Connecting…";
+      case VKSyncDone: return @"Synced";
+      case VKSyncWaiting:
+        if (_unsent == 0)
+          return @"Offline";
+        return [NSString stringWithFormat: _unsent == 1 ? @"Offline, %lu change waiting"
+          : @"Offline, %lu changes waiting", (unsigned long)_unsent];
+      case VKSyncStopped: return @"Syncing has stopped";
+      case VKSyncRestored: return @"The server was put back";
+    }
+  return @"";
+}
+
+- (BOOL) isWorking
+{
+  return _working > 0;
+}
+
+- (void) syncNow
+{
+  [_sync wake];
+}
+
+- (void) confirmRestoredServer
+{
+  if (_syncState == VKSyncRestored)
+    [_sync wakeConfirmed];
+}
+
+/* What a refusal means depends on what was asked. */
+static NSError *
+serverError(VaultStatus s, NSString *reason)
+{
+  NSString *say = words(s);
+
+  if (s == VAULT_OK)
+    return nil;
+  if (s == VAULT_REFUSED && [reason isEqual: @"code"])
+    say = @"That invitation has been used or has expired. Ask for a new one.";
+  else if (s == VAULT_REFUSED && [reason isEqual: @"not-found"])
+    say = @"No computer is waiting with that code. Check it, or start again there.";
+  else if (s == VAULT_REFUSED && [reason isEqual: @"auth"])
+    say = @"The server doesn’t let this computer in.";
+  else if (s == VAULT_REFUSED && [reason isEqual: @"busy"])
+    say = @"The server has had too many tries. Wait a minute and try again.";
+  else if (s == VAULT_OFFLINE)
+    say = [reason rangeOfString: @"certificate"].location != NSNotFound
+      ? @"The server’s certificate isn’t the one this vault trusts, so nothing was sent."
+      : @"The server can’t be reached. Check the address and this computer’s connection.";
+  else if (s == VAULT_EXISTS)
+    say = @"This vault has a server already.";
+  return [NSError errorWithDomain: VKErrorDomain code: s
+                         userInfo: @{NSLocalizedDescriptionKey: say}];
+}
+
+/* Do something with the server in the background. */
+- (void) ask: (VKJob)job done: (VKDone)done
+{
+  if (_session == NULL)
+    {
+      done(serverError(VAULT_LOCKED, @""));
+      return;
+    }
+  if (_working++ == 0)
+    [self keepDraft];
+  [_sync run: job done: ^(VaultStatus s, NSString *reason) {
+    self->_working--;
+    done(serverError(s, reason));
+    [self changed];
+  }];
+  [self changed];
+}
+
+- (void) joinWithInvitation: (NSString *)invitation done: (VKDone)done
+{
+  NSString *typed = [invitation copy];
+
+  [self ask: ^(VaultServer *server) {
+    return withBytes(typed, ^(VaultBytes b) { return vault_server_join(server, b); });
+  } done: ^(NSError *error) {
+    if ([error code] == VAULT_BAD_ARGUMENT)
+      error = [NSError errorWithDomain: VKErrorDomain code: VAULT_BAD_ARGUMENT userInfo:
+        @{NSLocalizedDescriptionKey: @"That isn’t an invitation. Paste all of it: it starts"
+          @" with https:// and has a # in it."}];
+    if (error == nil)
+      self->_syncState = VKSyncStarting;
+    done(error);
+  }];
+}
+
+- (void) meetServer: (NSString *)address done: (void (^)(NSString *, NSError *))done
+{
+  NSString *at = [address copy];
+  __block VaultText *t = NULL;
+
+  [self ask: ^(VaultServer *server) {
+    (void)server;
+    return vault_meet([at UTF8String], &t);
+  } done: ^(NSError *error) {
+    NSString *print = error == nil ? string(vault_text_bytes(t)) : nil;
+
+    vault_text_free(t);
+    if ([error code] == VAULT_BAD_ARGUMENT)
+      error = [self notAnAddress];
+    done(print, error);
+  }];
+}
+
+- (NSError *) notAnAddress
+{
+  return [NSError errorWithDomain: VKErrorDomain code: VAULT_BAD_ARGUMENT userInfo:
+    @{NSLocalizedDescriptionKey: @"That isn’t a server’s address, such as"
+      @" https://passwords.example."}];
+}
+
+- (void) reconnectTo: (NSString *)address fingerprint: (NSString *)print
+        recoveryCode: (NSString *)code done: (VKDone)done
+{
+  NSString *at = [address copy], *pin = [print copy], *typed = [code copy];
+
+  [self ask: ^(VaultServer *server) {
+    return withBytes(typed, ^(VaultBytes b) {
+      VaultSynced s;
+
+      return vault_server_reconnect(server, [at UTF8String], [pin UTF8String], b, false, &s);
+    });
+  } done: ^(NSError *error) {
+    if ([error code] == VAULT_WRONG_KEY)
+      error = [NSError errorWithDomain: VKErrorDomain code: VAULT_WRONG_KEY userInfo:
+        @{NSLocalizedDescriptionKey: @"That isn’t this vault’s recovery code."}];
+    if (error == nil)
+      self->_syncState = VKSyncStarting;
+    done(error);
+  }];
+}
+
+- (NSArray *) devices
+{
+  VaultDevices *all = NULL;
+  NSMutableArray *a = [NSMutableArray array];
+
+  if (_session == NULL || _working > 0 || vault_devices(_session, &all) != VAULT_OK)
+    return a;
+  for (size_t i = 0; i < vault_devices_count(all); i++)
+    {
+      VaultDevice d;
+      VKDevice *k = [VKDevice new];
+
+      if (vault_devices_row(all, i, &d) != VAULT_OK)
+        continue;
+      k.key = keyOf(d.id);
+      k.name = string(d.name);
+      k.isThis = d.is_this;
+      k.isRecoveryCode = d.is_recovery_code;
+      [a addObject: k];
+    }
+  vault_devices_free(all);
+  [a sortUsingComparator: ^NSComparisonResult(VKDevice *x, VKDevice *y) {
+    if (x.isThis != y.isThis)
+      return x.isThis ? NSOrderedAscending : NSOrderedDescending;
+    if (x.isRecoveryCode != y.isRecoveryCode)
+      return y.isRecoveryCode ? NSOrderedAscending : NSOrderedDescending;
+    NSComparisonResult r = [x.name caseInsensitiveCompare: y.name];
+    return r != NSOrderedSame ? r : [x.key compare: y.key];
+  }];
+  return a;
+}
+
+- (void) removeDevice: (NSString *)key done: (VKDone)done
+{
+  VaultID i = idOf(key);
+
+  [self ask: ^(VaultServer *server) {
+    return vault_server_remove_device(server, &i);
+  } done: done];
+}
+
+- (void) findComputerWithCode: (NSString *)code done: (void (^)(VKAsking *, NSError *))done
+{
+  NSString *typed = [code copy];
+  __block VaultAsking *a = NULL;
+
+  [self ask: ^(VaultServer *server) {
+    return withBytes(typed, ^(VaultBytes b) { return vault_server_asking(server, b, &a); });
+  } done: ^(NSError *error) {
+    if ([error code] == VAULT_WRONG_KEY || [error code] == VAULT_BAD_ARGUMENT)
+      error = [NSError errorWithDomain: VKErrorDomain code: [error code] userInfo:
+        @{NSLocalizedDescriptionKey: @"That isn’t a whole code. Check it on the other computer."}];
+    done(error == nil ? [[VKAsking alloc] initWithAsking: a] : nil, error);
+  }];
+}
+
+- (void) letIn: (VKAsking *)computer done: (VKDone)done
+{
+  [self ask: ^(VaultServer *server) {
+    return vault_server_accept(server, computer->_asking);
+  } done: done];
+}
+
+/* ---- Being the new computer ---- */
+
+- (BOOL) shouldStopPairing
+{
+  BOOL stop;
+
+  [_pairing lock];
+  stop = _stopsPairing;
+  [_pairing unlock];
+  return stop;
+}
+
+- (void) stopPairing
+{
+  [_pairing lock];
+  _stopsPairing = YES;
+  [_pairing unlock];
+}
+
+- (void) pairWithServer: (NSString *)address passphrase: (NSString *)p
+               showCode: (void (^)(NSString *))showCode done: (VKDone)done
+{
+  NSString *path = _path, *name = [self deviceName], *at = [address copy];
+  void (^show)(NSString *) = [showCode copy];
+
+  [_pairing lock];
+  _stopsPairing = NO;
+  [_pairing unlock];
+  [self makeFolder];
+  [self openWith: ^(VaultSession **out) {
+    VaultPairing *pairing = NULL;
+    VaultStatus s = vault_pairing_start([at UTF8String], [name UTF8String], &pairing);
+    NSDate *end = [NSDate dateWithTimeIntervalSinceNow: 600];
+
+    if (s != VAULT_OK)
+      return s;
+    NSString *code = string(vault_pairing_code(pairing));
+
+    [self performSelectorOnMainThread: @selector(call:) withObject: ^{ show(code); }
+                        waitUntilDone: NO];
+    for (;;)
+      {
+        s = withBytes(p, ^(VaultBytes b) {
+          return vault_pairing_finish(pairing, [path fileSystemRepresentation], b, out);
+        });
+        if ((s != VAULT_OK && s != VAULT_OFFLINE) || *out != NULL)
+          break;
+        if ([self shouldStopPairing] || [end timeIntervalSinceNow] < 0)
+          {
+            s = VAULT_NOT_FOUND;
+            break;
+          }
+        [NSThread sleepForTimeInterval: 1];
+      }
+    vault_pairing_free(pairing);
+    return s;
+  } done: ^(NSError *error) {
+    if ([error code] == VAULT_NOT_FOUND || [error code] == VAULT_REFUSED)
+      error = [NSError errorWithDomain: VKErrorDomain code: [error code] userInfo:
+        @{NSLocalizedDescriptionKey: @"Nobody typed the code in time. Start again for a new one."}];
+    else if ([error code] == VAULT_BAD_ARGUMENT)
+      error = [self notAnAddress];
+    else if ([error code] == VAULT_OFFLINE)
+      error = serverError(VAULT_OFFLINE, @"");
+    done(error);
+  }];
+}
+
+- (void) call: (void (^)(void))what
+{
+  what();
 }
 
 #pragma mark The status bar
@@ -1289,6 +1708,9 @@ setField(VaultEdit *edit, VKField f, NSString *text)
 {
   if (_session == NULL)
     return @"";
+  /* Whatever is being asked has the vault, so don't wait for it here. */
+  if (_working > 0)
+    return @"Asking the server…";
   if (_secondsLeft > 0)
     return [NSString stringWithFormat: @"Locks in %ld seconds", (long)_secondsLeft];
   if (![self hasRecoveryCode])

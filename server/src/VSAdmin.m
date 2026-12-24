@@ -562,6 +562,7 @@ restore(ALNPg *db)
            * version of what they've seen, which is what a backup from before an
            * earlier restore would be. */
           [before insertString:
+            @"SET client_min_messages = warning;"
             @"CREATE TEMP TABLE was AS SELECT vault AS id, number, log_hash AS hash FROM public.items"
             @" UNION ALL SELECT user_id, number, hash FROM public.user_statements;\n" atIndex: 0];
           [after appendString: @"DO $$ BEGIN IF EXISTS (SELECT 1 FROM (SELECT id, number, hash FROM vaults"
@@ -667,7 +668,8 @@ setUp(ALNPg *db)
   NSString *address = option(@"--address", nil), *file = option(@"--certificate", nil);
   NSData *pin = file == nil ? [NSData data] : VSFingerprint(file);
 
-  if (![address hasPrefix: @"https://"] || [address rangeOfString: @"#"].length > 0)
+  /* Without encryption, only on this very computer, for trying things out. */
+  if (!([address hasPrefix: @"https://"] || [address hasPrefix: @"http://localhost:"]) || [address rangeOfString: @"#"].length > 0)
     return fail(@"use --address https://NAME, the address people's computers will use");
   if (pin == nil)
     return fail(@"that isn't a certificate in PEM form");

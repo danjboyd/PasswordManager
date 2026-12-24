@@ -4,7 +4,8 @@
   serveStatic = NO;
   connectionTimeoutSeconds = 60;
   logLevel = "warn";
-  runtimeLimits = { maxConcurrentSSESessions = 2000; };
+  /* An open app holds one connection for notices, which counts as both. */
+  runtimeLimits = { maxConcurrentSSESessions = 4000; maxConcurrentHTTPSessions = 4500; };
   requestLimits = { maxBodyBytes = 65536; };
   openapi = { enabled = NO; };
   securityHeaders = { enabled = YES; contentSecurityPolicy = "default-src 'none'"; };

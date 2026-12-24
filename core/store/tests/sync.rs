@@ -16,6 +16,8 @@ use vault_model::entry::Editor;
 use vault_model::{Blob, EntryId, Kind, Value, field};
 use vault_store::pairing::Pairing;
 use vault_store::seal::secret_text;
+use vault_store::session::relay::{Relay, Request, Step};
+use vault_store::session::sync::{Reply, Synced, Wire};
 use vault_store::{Error, Session};
 use vault_verify::Fault;
 
@@ -72,9 +74,35 @@ impl Lab {
         assert_eq!(s.unsent().unwrap(), 0);
         assert_eq!(s.check().unwrap().problems, Vec::<String>::new());
     }
+    fn answer(&self, r: &Request) -> Reply {
+        self.line()
+            .send(&r.method, &r.path, r.token.as_ref(), r.body.as_ref())
+            .unwrap()
+    }
     fn lie(&self, f: impl FnMut(&str, &str, &mut Fields) + 'static) {
         self.server.borrow_mut().lie = Some(Box::new(f));
     }
+}
+
+/// Sync in steps, doing `between` while each request is on its way.
+fn in_steps(
+    lab: &Lab,
+    s: &mut Session,
+    mut between: impl FnMut(&mut Session, usize),
+) -> vault_store::Result<Synced> {
+    let mut relay = Relay::default();
+    for n in 0.. {
+        match s.sync_step(&mut relay, false)? {
+            Step::Send(r) => {
+                between(s, n);
+                let reply = lab.answer(&r);
+                relay.answer(r, reply);
+            }
+            Step::Done(d) => return Ok(d),
+            Step::Large => return s.sync(&mut lab.line()),
+        }
+    }
+    unreachable!()
 }
 
 fn add(s: &mut Session, title: &str, password: &str) -> EntryId {
@@ -191,8 +219,25 @@ fn random_day(seed: u64) {
     let b = lab.pair(&mut a, "b");
     let c = lab.pair(&mut a, "c");
     let mut all = [a, b, c];
-    for step in 0..60 {
-        let s = &mut all[roll(3)];
+    // Each may also be partway through a sync that's taken in steps, with a
+    // request sent or an answer waiting while other things happen.
+    let mut partway: [Option<(Relay, Option<Request>)>; 3] = [None, None, None];
+    for step in 0..120 {
+        let who = roll(3);
+        let s = &mut all[who];
+        if roll(2) == 0 {
+            let (relay, asked) = partway[who].get_or_insert_default();
+            if let Some(r) = asked.take() {
+                let reply = lab.answer(&r);
+                relay.answer(r, reply);
+            }
+            match s.sync_step(relay, false) {
+                Ok(Step::Send(r)) => *asked = Some(r),
+                Ok(_) => partway[who] = None,
+                Err(e) => panic!("seed {seed} step {step}: {e}"),
+            }
+            continue;
+        }
         let ids: Vec<EntryId> = s.list().iter().map(|l| l.id).collect();
         let gone: Vec<EntryId> = s.deleted().iter().map(|l| l.id).collect();
         match roll(10) {
@@ -223,6 +268,77 @@ fn random_day(seed: u64) {
     }
     assert_eq!(picture(&all[0]), picture(&all[1]), "seed {seed}");
     assert_eq!(picture(&all[0]), picture(&all[2]), "seed {seed}");
+}
+
+#[test]
+fn the_vault_can_be_used_while_it_syncs() {
+    let lab = Lab::new();
+    let mut a = lab.first();
+    let mail = add(&mut a, "Mail", "One-1");
+    lab.sync(&mut a);
+    let mut b = lab.pair(&mut a, "b");
+    lab.sync(&mut a);
+
+    // A quiet sync takes few requests.
+    let mut asked = 0;
+    let d = in_steps(&lab, &mut a, |_, _| asked += 1).unwrap();
+    assert_eq!((d, asked), (Synced::default(), 4));
+
+    // A change before every answer, on both sides, still ends.
+    let mut edits = 0;
+    for i in 0..5 {
+        set(&mut b, mail, &format!("B-{i}"));
+        in_steps(&lab, &mut b, |_, _| {}).unwrap();
+        in_steps(&lab, &mut a, |s, n| {
+            if n < 12 {
+                add(s, &format!("Typed {i}-{n}"), "Two-2");
+                edits += 1;
+            }
+        })
+        .unwrap();
+        assert_eq!(a.unsent().unwrap(), 0);
+        assert!(password(&a, mail) == format!("B-{i}"));
+    }
+    in_steps(&lab, &mut b, |_, _| {}).unwrap();
+    assert_eq!(picture(&a), picture(&b));
+    assert_eq!(b.list().len(), 1 + edits);
+
+    // The token runs out halfway.
+    set(&mut a, mail, "Later");
+    in_steps(&lab, &mut a, |_, n| {
+        if n == 2 {
+            lab.server.borrow_mut().tokens.clear();
+        }
+    })
+    .unwrap();
+    assert_eq!(a.unsent().unwrap(), 0);
+
+    // Too much for steps: it says so, and an ordinary sync does it.
+    for i in 0..700 {
+        add(&mut a, &format!("Many {i}"), "Three-3");
+    }
+    in_steps(&lab, &mut a, |_, _| {}).unwrap();
+    let mut relay = Relay::default();
+    loop {
+        match b.sync_step(&mut relay, false).unwrap() {
+            Step::Send(r) => {
+                let reply = lab.answer(&r);
+                relay.answer(r, reply);
+            }
+            Step::Large => break,
+            Step::Done(d) => panic!("{d:?}"),
+        }
+    }
+    lab.sync(&mut b);
+    assert_eq!(picture(&a), picture(&b));
+
+    // A server that was put back still needs a person's word.
+    let backup = lab.server.borrow().state.clone();
+    set(&mut a, mail, "Lost");
+    lab.sync(&mut a);
+    lab.server.borrow_mut().state = backup;
+    let e = in_steps(&lab, &mut a, |_, _| {}).unwrap_err();
+    assert!(matches!(e, Error::Restored(1)), "{e:?}");
 }
 
 #[test]

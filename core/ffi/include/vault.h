@@ -12,8 +12,9 @@
  * - Secrets go in and come out as bytes, never as C strings. The core keeps
  *   them in locked memory and wipes them. Copies the caller makes are the
  *   caller's to wipe.
- * - A session isn't thread-safe, but it may be made on one thread and then
- *   used on another. Lists, entries and texts don't change once made.
+ * - Any thread may use a session. If another has it, the call waits, so an
+ *   app's main thread stays quick by leaving what waits for a network to a
+ *   VaultServer. Lists, entries and texts don't change once made.
  * - A NULL where an object is needed returns VAULT_BAD_ARGUMENT.
  */
 #ifndef VAULT_H
@@ -49,6 +50,7 @@ typedef enum VaultStatus {
   VAULT_RESTORED = 18,     /* it has less than before; an owner must confirm */
   VAULT_REMOVED = 19,      /* this device was removed from the list */
   VAULT_NO_SERVER = 20,    /* this needs a reachable server */
+  VAULT_LOCKED = 22,       /* the session was freed meanwhile */
   VAULT_DIVERGED = 21      /* a device was removed here while the server's list
                               changed too, so the two can't be joined */
 } VaultStatus;
@@ -109,14 +111,14 @@ VaultStatus vault_unlock(const char *path, VaultBytes passphrase,
 VaultStatus vault_restore_copy(const char *path, const char *copy,
                                VaultBytes recovery_code, VaultBytes passphrase,
                                const char *device_name, VaultSession **out);
-/* Lock: wipe every key and close the file. */
+/* Lock: wipe every key and close the file. It never waits: if another thread
+ * is in the middle of something, that happens as soon as it's done. */
 void vault_session_free(VaultSession *session);
 
 VaultStatus vault_set_passphrase(VaultSession *session, VaultBytes passphrase);
 VaultStatus vault_is_passphrase(const VaultSession *session,
                                 VaultBytes passphrase, bool *out);
 bool vault_has_recovery_code(const VaultSession *session);
-VaultStatus vault_add_recovery_code(VaultSession *session, VaultText **out);
 
 /* Settings, kept encrypted. A setting that isn't there is VAULT_NOT_FOUND.
  * Setting an empty value removes it. */
@@ -227,6 +229,93 @@ VaultStatus vault_export_keepass(const VaultSession *session, const char *path,
 VaultStatus vault_export_csv(const VaultSession *session, const char *path);
 /* Check every signature and hash. No lines means all is well. */
 VaultStatus vault_check(const VaultSession *session, VaultReport **out);
+
+/* ---- A server ----------------------------------------------------------- */
+
+/* The address, or VAULT_NOT_FOUND without a server. */
+VaultStatus vault_server_address(const VaultSession *session, VaultText **out);
+/* Changes that wait to be sent. */
+VaultStatus vault_unsent(const VaultSession *session, size_t *out);
+
+/* A second handle on a session, for the thread that talks to the server. It
+ * doesn't keep the session open: once that's freed, calls return VAULT_LOCKED.
+ * What follows can take minutes when a network is bad. Only one thread may use
+ * each VaultServer. */
+typedef struct VaultServer VaultServer;
+VaultStatus vault_server_new(const VaultSession *session, VaultServer **out);
+void vault_server_free(VaultServer *server);
+/* More about the last VAULT_REFUSED or VAULT_OFFLINE: a code from
+ * format/SERVER.md, or a sentence for a log. */
+VaultStatus vault_server_reason(const VaultServer *server, VaultText **out);
+
+typedef struct VaultSynced {
+  size_t sent, fetched;
+  uint64_t missing;         /* with VAULT_RESTORED: how much the server lost */
+} VaultSynced;
+/* Fetch and send. The session is held only for moments, except when there's a
+ * lot to fetch. `was_restored` says that an owner confirmed it. */
+VaultStatus vault_server_sync(const VaultServer *server, bool was_restored,
+                              VaultSynced *out);
+/* Use an invitation. VAULT_BAD_ARGUMENT if it isn't one. The session is held
+ * until it's done, here and in what follows. */
+VaultStatus vault_server_join(const VaultServer *server, VaultBytes invitation);
+
+/* Reach a server for the first time. The fingerprint is empty if its
+ * certificate is one this computer trusts. Otherwise a person must compare it. */
+VaultStatus vault_meet(const char *address, VaultText **fingerprint);
+/* Connect a vault again that was brought back with its recovery code. */
+VaultStatus vault_server_reconnect(const VaultServer *server,
+                                   const char *address, const char *fingerprint,
+                                   VaultBytes recovery_code, bool was_restored,
+                                   VaultSynced *out);
+
+/* Notices that something changed. Sync first, then listen, then sync once more
+ * and again after each notice. */
+typedef struct VaultListener VaultListener;
+VaultStatus vault_server_listen(const VaultServer *server, VaultListener **out);
+/* Returns at least every 15 seconds. After any error, free it and start over. */
+VaultStatus vault_listener_wait(VaultListener *listener, bool *changed);
+void vault_listener_free(VaultListener *listener);
+
+/* ---- Computers --------------------------------------------------------- */
+
+typedef struct VaultDevices VaultDevices;
+typedef struct VaultDevice {
+  VaultID id;
+  bool is_this;
+  bool is_recovery_code;
+  VaultBytes name;
+} VaultDevice;
+VaultStatus vault_devices(const VaultSession *session, VaultDevices **out);
+size_t vault_devices_count(const VaultDevices *devices);
+VaultStatus vault_devices_row(const VaultDevices *devices, size_t index,
+                              VaultDevice *out);
+void vault_devices_free(VaultDevices *devices);
+
+/* These two work without a server too, but if there is one it must answer. */
+VaultStatus vault_server_remove_device(const VaultServer *server,
+                                       const VaultID *id);
+VaultStatus vault_server_add_recovery_code(const VaultServer *server,
+                                           VaultText **out);
+
+/* Let in the computer that shows this code. Show its name and ask first. */
+typedef struct VaultAsking VaultAsking;
+VaultStatus vault_server_asking(const VaultServer *server, VaultBytes code,
+                                VaultAsking **out);
+VaultBytes vault_asking_name(const VaultAsking *asking);
+VaultStatus vault_server_accept(const VaultServer *server,
+                                const VaultAsking *asking);
+void vault_asking_free(VaultAsking *asking);
+
+/* Be that computer: show the code, then ask every few seconds whether it was
+ * typed. VAULT_OK with a NULL session means not yet. */
+typedef struct VaultPairing VaultPairing;
+VaultStatus vault_pairing_start(const char *address, const char *device_name,
+                                VaultPairing **out);
+VaultBytes vault_pairing_code(const VaultPairing *pairing);
+VaultStatus vault_pairing_finish(const VaultPairing *pairing, const char *path,
+                                 VaultBytes passphrase, VaultSession **out);
+void vault_pairing_free(VaultPairing *pairing);
 
 /* ---- This computer ----------------------------------------------------- */
 

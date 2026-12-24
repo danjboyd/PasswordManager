@@ -117,8 +117,9 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// A connection to one server. It's kept open between requests.
-#[derive(Debug)]
+/// A connection to one server. It's kept open between requests, and shared
+/// with its clones.
+#[derive(Debug, Clone)]
 pub struct Https {
     address: String,
     agent: ureq::Agent,

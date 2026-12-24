@@ -1,5 +1,6 @@
 //! An open vault file: listing, reading, changing, undoing and checking.
 
+pub mod relay;
 pub mod sync;
 
 use crate::copy::{Copy, CopyKey, CopyVault, PassphraseBox, seal_user_key};

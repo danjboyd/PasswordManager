@@ -130,6 +130,20 @@ impl Pairing {
         passphrase: &[u8],
         cost: Cost,
     ) -> Result<Option<Session>> {
+        self.finish_with(wire, path, passphrase, || Ok(cost))
+    }
+
+    /// As [`Pairing::finish`], measuring the cost only once it's needed.
+    ///
+    /// # Errors
+    /// As [`Pairing::finish`], or whatever `cost` returns.
+    pub fn finish_with(
+        &self,
+        wire: &mut dyn Wire,
+        path: &Path,
+        passphrase: &[u8],
+        cost: impl FnOnce() -> Result<Cost>,
+    ) -> Result<Option<Session>> {
         let secret = Secret::read(&self.code)?;
         let mut m = call(wire, "GET", &secret.path()?, None, None)?;
         if !m.0.contains_key(&3) {
@@ -172,7 +186,7 @@ impl Pairing {
         if !log.devices.contains_key(&device) {
             return Err(Error::Removed);
         }
-        let mut s = Session::create_paired(path, &log, &list, &self.keys, passphrase, cost)?;
+        let mut s = Session::create_paired(path, &log, &list, &self.keys, passphrase, cost()?)?;
         s.set_link(Some(&self.link))?;
         Ok(Some(s))
     }

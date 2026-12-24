@@ -10,15 +10,16 @@ pg=$(pg_config --bindir 2>/dev/null || ls -d /usr/lib/postgresql/*/bin | tail -1
 "$pg/pg_ctl" -D "$dir/data" -w -l "$dir/pg.log" -o "-k $dir -c listen_addresses=''" start >/dev/null
 export ARLEN_DATABASE_URL="host=$dir user=vault dbname=postgres"
 export ARLEN_APP_ROOT="$here"
-"$here/build/vaultserver" setup --name Test --address "${2:-https://localhost}" >&2
-"$here/build/vaultserver" --port "$1" >"$dir/server.log" 2>&1 &
-server=$!
+server=
 stop() {
-  kill "$server" 2>/dev/null || true
-  wait "$server" 2>/dev/null || true
+  [ -z "$server" ] || kill "$server" 2>/dev/null || true
+  [ -z "$server" ] || wait "$server" 2>/dev/null || true
   "$pg/pg_ctl" -D "$dir/data" -m immediate stop >/dev/null 2>&1 || true
 }
 trap stop EXIT INT TERM
+"$here/build/vaultserver" setup --name Test --address "${2:-https://localhost}" >&2
+"$here/build/vaultserver" --port "$1" >"$dir/server.log" 2>&1 &
+server=$!
 for i in $(seq 100); do
   curl -sf -o "$dir/up" "http://127.0.0.1:$1/v1/server" && break
   kill -0 "$server" 2>/dev/null || { cat "$dir/server.log" >&2; exit 1; }

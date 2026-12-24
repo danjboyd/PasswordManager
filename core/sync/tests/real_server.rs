@@ -745,3 +745,187 @@ fn an_older_database_is_upgraded() {
     a.sync(&mut w).unwrap();
     assert!(server.must(&["users"]).contains("1 devices"));
 }
+
+/// A second server on the same database, which can be made to die.
+struct Doomed(Child, Proxy);
+
+impl Drop for Doomed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Doomed {
+    fn start(server: &Server, library: &Path, port: u16, at: u32) -> Self {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server");
+        let child = Command::new(root.join("build/vaultserver"))
+            .args(["--port", &port.to_string()])
+            .env("ARLEN_DATABASE_URL", server.database())
+            .env("ARLEN_APP_ROOT", root)
+            .env("LD_PRELOAD", library)
+            .env("STOP_AT", at.to_string())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        for _ in 0..200 {
+            if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let arm = Command::new("kill")
+            .args(["-USR2", &child.id().to_string()])
+            .status();
+        assert!(arm.unwrap().success());
+        Self(child, Proxy::to(port))
+    }
+    fn line(&self) -> Https {
+        Https::new(&self.1.address, &self.1.pin).unwrap()
+    }
+}
+
+/// Every vault's numbers, hashes and log agree.
+fn whole(server: &Server) {
+    let broken = server.sql(
+        "SELECT count(*) FROM vaults v WHERE number <> (SELECT count(*) FROM items WHERE vault = v.id) \
+         OR hash IS DISTINCT FROM (SELECT log_hash FROM items WHERE vault = v.id AND number = v.number)",
+    );
+    assert_eq!(broken.trim(), "0");
+}
+
+#[test]
+fn a_server_stopped_at_any_step_leaves_whole_changes() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("stop.so");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stop.c");
+    let cc = Command::new("cc")
+        .args(["-shared", "-fPIC", "-O1", "-o"])
+        .args([&library, &source])
+        .status();
+    assert!(cc.unwrap().success());
+    let mut w = server.line();
+    let mut a = server.first(&dir.path().join("a"));
+    let mail = add(&mut a, "Mail");
+    a.sync(&mut w).unwrap();
+    let mut b = server.pair(&mut a, &dir.path().join("b"));
+    b.sync(&mut w).unwrap();
+    a.sync(&mut w).unwrap();
+    // Every step, or a spread of them where time matters.
+    let stride = if std::env::var_os("VAULT_EVERY_STEP").is_some() {
+        1
+    } else {
+        29
+    };
+    let mut stops = 0;
+    let mut at = 1;
+    loop {
+        // This pairs far more often than the limit on strangers allows.
+        server.sql("DELETE FROM limits");
+        // A change on each, a new computer, and one removed: every kind of write.
+        set(&mut a, mail, &format!("Step {at}"));
+        add(&mut b, &format!("Entry {at}"));
+        let c = server.pair(&mut a, &dir.path().join(format!("c{at}")));
+        let id = c.device_id().unwrap();
+        let port = server.port + 1000;
+        let mut doomed = Doomed::start(&server, &library, port, at);
+        let mut d = doomed.line();
+        let work = a
+            .sync(&mut d)
+            .and_then(|_| b.sync(&mut d))
+            .and_then(|_| a.remove_devices(&[id], Some(&mut d)))
+            .and_then(|()| a.add_recovery_code(Some(&mut d)).map(drop))
+            .and_then(|()| b.sync(&mut d));
+        let died = doomed.0.try_wait().unwrap().is_some();
+        whole(&server);
+        // Whatever each was told, both carry on with a server that works.
+        for _ in 0..2 {
+            for s in [&mut a, &mut b] {
+                s.sync(&mut w).unwrap_or_else(|e| panic!("step {at}: {e}"));
+                assert_eq!(s.unsent().unwrap(), 0);
+            }
+        }
+        assert_eq!(picture(&a), picture(&b), "step {at}");
+        assert!(a.check().unwrap().problems.is_empty(), "step {at}");
+        whole(&server);
+        // Keep the list of devices short.
+        let extra: Vec<_> = a
+            .devices()
+            .unwrap()
+            .iter()
+            .filter(|(d, n)| d.id == id || n == "Recovery code")
+            .map(|(d, _)| d.id)
+            .collect();
+        if !extra.is_empty() {
+            a.remove_devices(&extra, Some(&mut w)).unwrap();
+            b.sync(&mut w).unwrap();
+        }
+        if !died {
+            work.unwrap();
+            break;
+        }
+        stops += 1;
+        at += stride;
+    }
+    eprintln!("stopped at {stops} steps");
+    assert!(stops > 20, "{stops}");
+}
+
+#[test]
+fn a_database_that_loses_power_forgets_nothing_it_confirmed() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut w = server.line();
+    let mut a = server.first(&dir.path().join("a"));
+    let mail = add(&mut a, "Mail");
+    a.sync(&mut w).unwrap();
+    let bin = Command::new("sh")
+        .args(["-c", "ls -d /usr/lib/postgresql/*/bin | tail -1"])
+        .output()
+        .unwrap();
+    let ctl = format!("{}/pg_ctl", String::from_utf8(bin.stdout).unwrap().trim());
+    let data = server.dir.join("data");
+    let power = |args: &[&str]| {
+        let s = Command::new(&ctl)
+            .arg("-D")
+            .arg(&data)
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        assert!(s.unwrap().success());
+    };
+    let options = format!("-k {} -c listen_addresses=''", server.dir.display());
+    for round in 0..8u64 {
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(std::time::Duration::from_millis(150 + round * 37));
+                power(&["-m", "immediate", "stop"]);
+                stop.store(true, std::sync::atomic::Ordering::SeqCst);
+            });
+            for n in 0.. {
+                set(&mut a, mail, &format!("{round}-{n}"));
+                match a.sync(&mut w) {
+                    Ok(_) => {}
+                    Err(Error::Refused(_) | Error::Offline(_)) => break,
+                    Err(e) => panic!("{e}"),
+                }
+                assert!(!stop.load(std::sync::atomic::Ordering::SeqCst) || n < 10_000);
+            }
+        });
+        power(&["-w", "-o", &options, "-l", "/dev/null", "start"]);
+        whole(&server);
+        // Restored would mean that it lost something it had confirmed.
+        a.sync(&mut w).unwrap();
+        assert_eq!(a.unsent().unwrap(), 0);
+        whole(&server);
+    }
+}

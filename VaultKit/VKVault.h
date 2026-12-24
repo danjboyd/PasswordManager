@@ -98,6 +98,27 @@ extern NSString *const VKVaultDidChangeNotification;
 @property (readonly) NSArray<NSString *> *lines;
 @end
 
+/* ---- Computers --------------------------------------------------------- */
+
+@interface VKDevice : NSObject
+@property (readonly) NSString *key, *name;
+@property (readonly) BOOL isThis, isRecoveryCode;
+@end
+
+/* A new computer that shows a code, before it's let in. */
+@interface VKAsking : NSObject
+@property (readonly) NSString *name;
+@end
+
+typedef NS_ENUM(NSInteger, VKSyncState) {
+  VKSyncNone,          /* no server: the vault is on this computer only */
+  VKSyncStarting,      /* not heard from it since unlocking */
+  VKSyncDone,
+  VKSyncWaiting,       /* can't be reached; changes wait here */
+  VKSyncStopped,       /* it needs a person: see syncProblem */
+  VKSyncRestored       /* it lost changes: ask, then -confirmRestoredServer */
+};
+
 /* ---- The vault --------------------------------------------------------- */
 
 typedef void (^VKDone)(NSError *_Nullable error);
@@ -120,6 +141,12 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) unlockWithPassphrase: (NSString *)passphrase done: (VKDone)done;
 - (void) restoreCopy: (NSString *)copyPath recoveryCode: (NSString *)code
           passphrase: (NSString *)passphrase done: (VKDone)done;
+/* Make this computer's vault from another computer's, through their server.
+ * `showCode` gets the code to type there. Then it waits, for 10 minutes at most. */
+- (void) pairWithServer: (NSString *)address passphrase: (NSString *)passphrase
+               showCode: (void (^)(NSString *code))showCode done: (VKDone)done;
+/* Stop waiting. `done` is called with an error. */
+- (void) stopPairing;
 /* Wipes every key and opened entry. A draft is kept, encrypted. */
 - (void) lock;
 
@@ -171,7 +198,8 @@ typedef void (^VKDone)(NSError *_Nullable error);
 
 @property (readonly) BOOL hasRecoveryCode;
 @property (readonly) BOOL hasSavedCopy;
-- (nullable NSString *) addRecoveryCode: (NSError **)error;
+/* If there's a server it has to be told, so this can take a moment. */
+- (void) addRecoveryCode: (void (^)(NSString *_Nullable code, NSError *_Nullable error))done;
 - (BOOL) writeCopyTo: (NSString *)path error: (NSError **)error;
 - (BOOL) exportKeePassTo: (NSString *)path password: (NSString *)password
                    error: (NSError **)error;
@@ -179,6 +207,35 @@ typedef void (^VKDone)(NSError *_Nullable error);
 + (BOOL) fileNeedsPassword: (NSString *)path;
 - (void) importFile: (NSString *)path password: (NSString *)password
                done: (void (^)(VKReport *_Nullable, NSError *_Nullable))done;
+
+/* ---- A server ----
+ * Once there is one, syncing goes on by itself while the vault is open. The
+ * rest here can take a while, and calls back on the main thread. */
+
+@property (readonly, nullable) NSString *serverAddress;
+@property (readonly) VKSyncState syncState;
+/* The state in a few words, such as "Synced" or "Offline, 2 changes waiting". */
+@property (readonly) NSString *syncText;
+/* What stopped it and what to do, in sentences. Empty unless it's stopped. */
+@property (readonly) NSString *syncProblem;
+/* Something that was asked of the server isn't finished. */
+@property (readonly) BOOL isWorking;
+- (void) syncNow;
+/* An owner said that the server was put back from a backup. */
+- (void) confirmRestoredServer;
+- (void) joinWithInvitation: (NSString *)invitation done: (VKDone)done;
+/* For a vault that was brought back with its recovery code. The fingerprint is
+ * empty if there's nothing to compare. */
+- (void) meetServer: (NSString *)address
+               done: (void (^)(NSString *_Nullable fingerprint, NSError *_Nullable error))done;
+- (void) reconnectTo: (NSString *)address fingerprint: (NSString *)fingerprint
+        recoveryCode: (NSString *)code done: (VKDone)done;
+/* This computer first, then by name, then recovery codes. */
+@property (readonly) NSArray<VKDevice *> *devices;
+- (void) removeDevice: (NSString *)key done: (VKDone)done;
+- (void) findComputerWithCode: (NSString *)code
+                         done: (void (^)(VKAsking *_Nullable, NSError *_Nullable))done;
+- (void) letIn: (VKAsking *)computer done: (VKDone)done;
 
 /* ---- The status bar ---- */
 
