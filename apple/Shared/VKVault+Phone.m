@@ -184,6 +184,16 @@ telling(Told done)
   [self changePassphrase: old to: p done: telling(done)];
 }
 
+- (void) phHold: (NSString *)p done: (void (^)(NSMutableData *, NSString *))done
+{
+  [self holdKeyWithPassphrase: p done: ^(NSMutableData *key, NSError *e) {
+    done(key, key != nil ? @"" : [e localizedDescription] ?: @"That didn’t work.");
+  }];
+}
+
+- (void) phOpenHeld: (NSData *)key done: (Told)done { [self unlockWithHeldKey: key done: telling(done)]; }
+- (void) phFill: (NSData *)key done: (Told)done { [self openToFillWithHeldKey: key done: telling(done)]; }
+
 @end
 
 @implementation VKEntry (Phone)

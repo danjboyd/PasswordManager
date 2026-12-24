@@ -10,7 +10,12 @@ struct VaultApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                if model.isOpen {
+                #if DEBUG
+                // The extension's screen, for the tests: iOS starts the real one.
+                if let page = ProcessInfo.processInfo.environment["VAULT_FILL"] { FillTrial(page: page) }
+                #endif
+                if ProcessInfo.processInfo.environment["VAULT_FILL"] != nil {
+                } else if model.isOpen {
                     Tabs().transition(.identity)
                 } else {
                     FirstScreen()
@@ -27,6 +32,22 @@ struct VaultApp: App {
     }
 }
 
+#if DEBUG
+private struct FillTrial: View {
+    let page: String
+    @State private var given: Given?
+    private let vault = VKVault.phone(path: Keeper.path, name: "", copier: { _ in false })
+
+    var body: some View {
+        if let given {
+            Text(verbatim: "\(given)").accessibilityIdentifier("given")
+        } else {
+            FillScreen(vault: vault, pages: [page], wants: .password, wanted: nil) { given = $0; vault.lock() }
+        }
+    }
+}
+#endif
+
 private struct Cover: View {
     var body: some View {
         Rectangle().fill(Family.aubergine.satin).ignoresSafeArea()
@@ -41,11 +62,13 @@ final class Model: ObservableObject {
     let vault: VKVault
     @Published private(set) var isOpen = false
     @Published private(set) var changes = 0
+    /// Locked with the button: then it doesn't ask for a face by itself.
+    private(set) var lockedByHand = false
     private var timer: Timer?
 
     init() {
         let env = ProcessInfo.processInfo.environment
-        let path = env["VAULT_FILE"] ?? VKVault.defaultPath()
+        let path = Keeper.path
         // For the tests: begin with nothing.
         if env["VAULT_FRESH"] != nil, env["VAULT_FILE"] != nil {
             try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent)
@@ -76,10 +99,17 @@ final class Model: ObservableObject {
     func look() {
         changes += 1
         if isOpen != vault.isUnlocked { isOpen = vault.isUnlocked }
+        Suggestions.follow(vault)
+    }
+
+    func lockNow() {
+        lockedByHand = true
+        vault.lock()
     }
 
     /// The other half of an unlocking: the lock timer starts from here.
     func opened() {
+        lockedByHand = false
         vault.userIsHere()
         look()
     }

@@ -917,6 +917,24 @@ pub unsafe extern "C" fn vault_server_set_pin(
     })
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_server_hold(
+    server: *const VaultServer,
+    passphrase: VaultBytes,
+    out: *mut *mut VaultText,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let mut s = object(server)?.session.open()?;
+            if !s.main().is_passphrase(passphrase.get()?)? {
+                return Err(VaultStatus::WrongKey);
+            }
+            Ok(VaultText(locked_blob(s.hold()?)))
+        })
+    })
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {

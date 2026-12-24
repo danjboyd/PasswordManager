@@ -339,3 +339,34 @@ extension View {
             .overlay { Rectangle().stroke(focused ? Look.focus : Look.rule, lineWidth: focused ? 2 : 1) }
     }
 }
+
+struct RowPress: ButtonStyle {
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.background(c.isPressed ? Look.band : .clear)
+    }
+}
+
+struct RowView: View {
+    let title: String, under: String
+    var kind: VKKind?
+    var badge: Badge?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let kind { Tile(kind: kind) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(Look.text(17)).foregroundStyle(Look.ink)
+                if !under.isEmpty {
+                    Text(under).font(Look.text(14, .regular, .footnote)).foregroundStyle(Look.quiet)
+                }
+            }
+            .lineLimit(2)
+            Spacer(minLength: 8)
+            badge
+        }
+        .padding(.horizontal, 16).padding(.vertical, 7)
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}

@@ -46,8 +46,18 @@ jobs:
           import json, sys
           all = [d for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone 17')]
           print(next((d for d in all if d['name'] == 'iPhone 17'), all[0])['udid'])")
+          # A stand-in for a face, which looks at the phone every 2 seconds.
+          xcrun simctl boot "$id" || true
+          xcrun simctl bootstatus "$id"
+          xcrun simctl spawn "$id" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+          xcrun simctl spawn "$id" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+          (while sleep 2; do xcrun simctl spawn "$id" notifyutil -p com.apple.BiometricKit_Sim.pearl.match || true; done) &
+          faces=$!
+          trap 'kill $faces' EXIT
+          # Signed for the simulator only, so that the app and its extension share a folder.
           xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination "id=$id" \
-            -derivedDataPath build -resultBundlePath phone.xcresult CODE_SIGNING_ALLOWED=NO -quiet
+            -derivedDataPath build -resultBundlePath phone.xcresult \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet
       - if: always()
         run: |
           mkdir pictures

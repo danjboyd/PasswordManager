@@ -179,6 +179,62 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(app.buttons["New"].waitForExistence(timeout: 20))
     }
 
+    private func starting(_ words: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
+    }
+
+    /// iOS asks once whether Vault may use Face ID.
+    private func allowFaces() {
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for name in ["Allow", "OK"] where board.buttons[name].waitForExistence(timeout: 2) { board.buttons[name].tap() }
+    }
+
+    /// The simulator's stand-in for a face is started by the workflow. The
+    /// extension's screen runs inside the app here, with the extension's code.
+    func testFaceAndFilling() throws {
+        start("face")
+        makeVault()
+        app.buttons["New"].tap()
+        type("Electric company", into: app.textFields["new-1"])
+        type("anna@example.com", into: app.textFields["new-4"])
+        type("power.co.uk", into: app.textFields["new-5"])
+        app.buttons["Save"].tap()
+        app.buttons["back"].tap()
+        addLogin("Library", "20441877")
+
+        tabs.settings.tap()
+        let face = starting("Face ID")
+        try XCTSkipUnless(face.waitForExistence(timeout: 5), "this simulator has no face")
+        face.tap()
+        type("wrong", into: app.secureTextFields["Passphrase"])
+        app.buttons["Turn on"].tap()
+        XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 20))
+        app.buttons["OK"].tap()
+        face.tap()
+        type("invented passphrase", into: app.secureTextFields["Passphrase"])
+        app.buttons["Turn on"].tap()
+        XCTAssertTrue(starting("Suggestions above").waitForExistence(timeout: 20))
+        picture("40-face-settings")
+        app.buttons["Lock now"].tap()
+        XCTAssertTrue(app.buttons["Use Face ID"].waitForExistence(timeout: 5))
+        picture("41-locked-face")
+        app.buttons["Use Face ID"].tap()
+        allowFaces()
+        XCTAssertTrue(tabs.vault.waitForExistence(timeout: 20))
+
+        app.terminate()
+        app.launchEnvironment["VAULT_FRESH"] = nil
+        app.launchEnvironment["VAULT_FILL"] = "https://www.power.co.uk/login"
+        app.launch()
+        let row = app.buttons["fill-Electric company"]
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["For this site"].exists)
+        picture("42-fill")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["given"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["given"].label.contains("anna@example.com"))
+    }
+
     func testLargestLetters() {
         start("large", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))

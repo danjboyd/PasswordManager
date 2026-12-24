@@ -278,7 +278,8 @@ typedef void (^VKDone)(NSError *_Nullable error);
  * it to the hardware and keep no copy. */
 @property (readonly) BOOL takesHeldKey;
 @property (readonly) BOOL isHeld;
-- (nullable NSMutableData *) holdKey: (NSError **)error;
+- (void) holdKeyWithPassphrase: (NSString *)passphrase
+                          done: (void (^)(NSMutableData *_Nullable key, NSError *_Nullable error))done;
 - (BOOL) letGoOfKey: (NSError **)error;
 - (void) unlockWithHeldKey: (NSData *)key done: (VKDone)done;
 /* Only to read, though the app may have the vault open: for filling passwords in. */

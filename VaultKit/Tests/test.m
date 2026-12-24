@@ -781,7 +781,15 @@ main(int argc, char **argv)
       made = [d textForField: VKFieldPassword];
       NSString *shop = [v saveDraft: NULL];
       CHECK(shop != nil && !v.isHeld);
-      NSMutableData *key = [v holdKey: &e];
+      __block NSMutableData *key = nil;
+      e = await(^(VKDone k) {
+        [v holdKeyWithPassphrase: pass done: ^(NSMutableData *d, NSError *why) { key = d; k(why); }];
+      });
+      CHECK(key == nil && !v.isHeld);
+      SAME([e localizedDescription], @"That isn’t the right passphrase.");
+      CHECK(await(^(VKDone k) {
+        [v holdKeyWithPassphrase: @"new one" done: ^(NSMutableData *d, NSError *why) { key = d; k(why); }];
+      }) == nil);
       CHECK([key length] == 32 && v.isHeld && !v.takesHeldKey);
       [v lock];
       CHECK(v.takesHeldKey);
@@ -798,7 +806,7 @@ main(int argc, char **argv)
       CHECK([offered count] == 1);
       SAME([offered firstObject].key, shop);
       SAME([[f entryForKey: shop] textForField: VKFieldPassword], made);
-      CHECK(![f deleteKey: shop error: NULL] && [f holdKey: NULL] == nil);
+      CHECK(![f deleteKey: shop error: NULL] && ![f letGoOfKey: NULL]);
       [f lock];
       CHECK(await(^(VKDone k) { [v unlockWithPassphrase: @"new one" done: k]; }) == nil);
       CHECK([v entryForKey: shop] != nil && v.isHeld);

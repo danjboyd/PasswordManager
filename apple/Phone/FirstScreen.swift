@@ -82,9 +82,24 @@ struct FirstScreen: View {
         VStack(alignment: .leading, spacing: 14) {
             heading("Vault is locked", "")
             secret("Passphrase", $pass, 0).onSubmit(open)
-            Button(busy ? "Unlocking…" : "Unlock", action: open).buttonStyle(CroButton(family: .petrol))
+            HStack {
+                Button(busy ? "Unlocking…" : "Unlock", action: open).buttonStyle(CroButton(family: .petrol))
+                if let face {
+                    Spacer()
+                    Button("Use \(face)") { Task { await openByFace() } }.buttonStyle(CroButton())
+                }
+            }
         }
-        .onAppear { focus = 0 }
+        .task { if face != nil, !model.lockedByHand { await openByFace() } else { focus = 0 } }
+    }
+
+    private var face: String? { vault.takesHeldKey && Keeper.has ? Keeper.name : nil }
+
+    private func openByFace() async {
+        guard !busy else { return }
+        busy = true
+        guard let key = await Keeper.take("Unlock your passwords") else { busy = false; focus = 0; return }
+        vault.open(key: key, done: finish)
     }
 
     private var welcome: some View {
@@ -140,7 +155,16 @@ struct FirstScreen: View {
     private func open() {
         guard !pass.isEmpty, !busy else { return }
         busy = true
-        vault.open(passphrase: pass) { p in pass = ""; finish(p) }
+        let typed = pass
+        vault.open(passphrase: typed) { p in
+            pass = ""
+            finish(p)
+            // A new face or finger made the system drop the key. With the
+            // passphrase typed, it may have another.
+            if p.isEmpty, vault.isHeld, Keeper.name != nil, !Keeper.has {
+                vault.hold(passphrase: typed) { key, _ in if let key { _ = Keeper.keep(key) } }
+            }
+        }
     }
 
     private func make() {

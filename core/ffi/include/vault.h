@@ -135,8 +135,7 @@ VaultStatus vault_unlock_held(const char *path, VaultBytes key, VaultSession **o
 /* The same, only to read, though the app may have the file open. It needs little
  * memory, so that a filling extension can do it. VAULT_IN_USE: try once more. */
 VaultStatus vault_open_to_fill(const char *path, VaultBytes key, VaultSession **out);
-/* Make a new key, in place of any other. */
-VaultStatus vault_hold(VaultSession *session, VaultText **out);
+/* vault_server_hold makes one. */
 bool vault_is_held(const VaultSession *session);
 VaultStatus vault_let_go(VaultSession *session);
 /* Make a vault from a saved copy and its recovery code. */
@@ -573,6 +572,10 @@ VaultStatus vault_server_change_passphrase(const VaultServer *server,
  * unlocked computer could otherwise let themselves in later. */
 VaultStatus vault_server_set_pin(const VaultServer *server, VaultBytes passphrase,
                                  VaultBytes pin);
+/* Make a new key for the hardware to hold, in place of any other. Asks for the
+ * passphrase for the same reason. */
+VaultStatus vault_server_hold(const VaultServer *server, VaultBytes passphrase,
+                              VaultText **out);
 
 /* ---- This computer ----------------------------------------------------- */
 

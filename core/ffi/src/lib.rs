@@ -605,19 +605,6 @@ pub unsafe extern "C" fn vault_open_to_fill(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vault_hold(
-    session: *mut VaultSession,
-    out: *mut *mut VaultText,
-) -> VaultStatus {
-    // SAFETY: vault.h's contract.
-    call(|| unsafe {
-        give(out, || {
-            Ok(VaultText(locked_blob(object(session)?.0.open()?.hold()?)))
-        })
-    })
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_is_held(session: *const VaultSession) -> bool {
     let mut held = false;
     let _ = call(|| {

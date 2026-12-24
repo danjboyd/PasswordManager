@@ -17,8 +17,8 @@ struct SettingsScreen: View {
     @State private var leaving: (VKServer, VKDevice)?
 
     enum Asking: Identifiable {
-        case invitation(VKServer), pairing(VKServer), passphrase, file
-        var id: Int { switch self { case .invitation: 0; case .pairing: 1; case .passphrase: 2; case .file: 3 } }
+        case invitation(VKServer), pairing(VKServer), passphrase, file, face
+        var id: Int { switch self { case .invitation: 0; case .pairing: 1; case .passphrase: 2; case .file: 3; case .face: 4 } }
     }
 
     private var vault: VKVault { model.vault }
@@ -34,7 +34,8 @@ struct SettingsScreen: View {
                     }
                 } label: { RowView(title: "Lock when unused for", under: name(vault.lockAfter)) }.plainRow()
                 tap("Change the passphrase", "For this iPhone only") { asks = .passphrase }
-                tap("Lock now", "") { vault.lock() }
+                tap("Lock now", "") { model.lockNow() }
+                faces
                 section("Recovery")
                 tap("New recovery code", vault.hasRecoveryCode ? "You have one" : "Nobody can help without one if you forget the passphrase") {
                     vault.mainServer.newCode { c, why in if let c { code = c } else { words = why } }
@@ -88,6 +89,24 @@ struct SettingsScreen: View {
         Button(action: action) { RowView(title: title, under: under) }.buttonStyle(RowPress()).plainRow()
     }
 
+    @ViewBuilder private var faces: some View {
+        if let face = Keeper.name {
+            tap(face, vault.isHeld ? "On, also for filling passwords in" : "Off") {
+                if vault.isHeld {
+                    do { try vault.letGoOfKey(); Keeper.drop() } catch { words = error.localizedDescription }
+                    model.look()
+                } else { asks = .face }
+            }
+            if vault.isHeld {
+                tap("Suggestions above the keyboard",
+                    Suggestions.isOn ? "On. Sites and sign-in names, never passwords, are in Apple’s list on this iPhone" : "Off") {
+                    Suggestions.isOn.toggle()
+                    model.look()
+                }
+            }
+        }
+    }
+
     @ViewBuilder private var servers: some View {
         section("Servers")
         ForEach(vault.servers, id: \.key) { s in
@@ -130,6 +149,20 @@ struct SettingsScreen: View {
                 asks = nil
                 guard !new.isEmpty, new == same else { words = "The two new ones don’t match. Nothing was changed."; return }
                 vault.changePassphrase(from: old, to: new) { words = $0.isEmpty ? "The passphrase was changed." : $0 }
+            }
+        case .face:
+            AskSheet(title: "Use \(Keeper.name ?? "Face ID")", text: "Type your passphrase once more. You’ll still need it after adding a face or a fingerprint.",
+                     fields: [("Passphrase", $typed, true)], go: "Turn on") {
+                let p = typed
+                asks = nil
+                vault.hold(passphrase: p) { key, why in
+                    guard let key else { words = why; return }
+                    if !Keeper.keep(key) {
+                        try? vault.letGoOfKey()
+                        words = "This iPhone didn’t keep the key. Does it have a passcode?"
+                    }
+                    model.look()
+                }
             }
         case .file:
             AskSheet(title: "This file’s password", text: "", fields: [("Password", $typed, true)], go: "Bring in") {

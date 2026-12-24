@@ -645,15 +645,21 @@ static const NSUInteger undoMost = 50;
 - (BOOL) takesHeldKey { return _session == NULL && !_isBusy && vault_takes_held(VKPath(_path)); }
 - (BOOL) isHeld { return _session != NULL && vault_is_held(_session); }
 
-- (NSMutableData *) holdKey: (NSError **)error
+- (void) holdKeyWithPassphrase: (NSString *)passphrase done: (void (^)(NSMutableData *, NSError *))done
 {
-  VaultText *t = NULL;
-  NSMutableData *key = nil;
+  NSString *now = [passphrase copy];
+  __block VaultText *t = NULL;
 
-  if (VKCheck(vault_hold(_session, &t), error))
-    key = [NSMutableData dataWithBytes: vault_text_bytes(t).data length: vault_text_bytes(t).length];
-  vault_text_free(t);
-  return key;
+  [self aside: ^(VaultServer *server) {
+    return VKWithBytes(now, ^(VaultBytes b) { return vault_server_hold(server, b, &t); });
+  } at: nil done: ^(VaultStatus s) {
+    NSError *error = nil;
+    BOOL ok = VKCheck(s, &error);
+
+    done(ok ? [NSMutableData dataWithBytes: vault_text_bytes(t).data length: vault_text_bytes(t).length]
+            : nil, error);
+    vault_text_free(t);
+  }];
 }
 
 - (BOOL) letGoOfKey: (NSError **)error { return VKCheck(vault_let_go(_session), error); }

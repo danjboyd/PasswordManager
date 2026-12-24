@@ -1,0 +1,105 @@
+// Choosing what to fill in. The extension shows this, and so do the tests.
+import SwiftUI
+
+enum Given: Equatable { case password(String, String), code(String), nothing }
+
+struct FillScreen: View {
+    let vault: VKVault
+    let pages: [String]
+    let wants: VKField
+    /// What the person already chose above the keyboard.
+    let wanted: String?
+    let done: (Given) -> Void
+    @State private var isOpen = false
+    @State private var problem = ""
+    @State private var search = ""
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Header(title: "Vault") { Button("Cancel") { done(.nothing) }.buttonStyle(CroButton()) }
+            if isOpen { list } else { closed }
+        }
+        .background(Look.canvas)
+        .task { await open() }
+    }
+
+    private var closed: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if !problem.isEmpty {
+                Text(problem).font(Look.text(16)).foregroundStyle(Look.ink).accessibilityIdentifier("problem")
+                Button("Try again") { Task { await open() } }.buttonStyle(CroButton(family: .petrol))
+            }
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+    }
+
+    private var list: some View {
+        let offered = pages.flatMap { vault.rows(forPage: $0) }.filter(has)
+        let best = offered.enumerated().filter { i, r in offered.firstIndex { $0.key == r.key } == i }.map(\.element)
+        let rest = vault.rows.filter { r in r.kind == .login && !best.contains { $0.key == r.key } }
+        return List {
+            if !problem.isEmpty {
+                Text(problem).font(Look.text(16)).padding(16).plainRow(Look.canvas).listRowSeparator(.hidden)
+            }
+            if !best.isEmpty && search.isEmpty {
+                SectionLabel(words: "For this site", count: best.count).plainRow(Look.canvas).listRowSeparator(.hidden)
+                ForEach(best, id: \.key, content: row)
+            }
+            TextField("Search all logins", text: $search)
+                .focused($typing).secretTyping().croField(focused: typing).padding(14)
+                .accessibilityIdentifier("fill-search").plainRow(Look.canvas).listRowSeparator(.hidden)
+            if !search.isEmpty {
+                ForEach(vault.rows.filter { $0.kind == .login }, id: \.key, content: row)
+            } else if best.isEmpty {
+                Text("Nothing is saved for \(pages.first.map(host) ?? "this app"). Search if you know what you want.")
+                    .font(Look.text(16)).foregroundStyle(Look.quiet).padding(16).plainRow(Look.canvas).listRowSeparator(.hidden)
+            } else if !rest.isEmpty {
+                SectionLabel(words: "Others", count: rest.count).plainRow(Look.canvas).listRowSeparator(.hidden)
+                ForEach(rest, id: \.key, content: row)
+            }
+        }
+        .listStyle(.plain).environment(\.defaultMinListRowHeight, 10)
+        .scrollContentBackground(.hidden).background(Look.canvas)
+        .onChange(of: search) { _, now in vault.search = now }
+    }
+
+    private func host(_ page: String) -> String { URL(string: page)?.host() ?? page }
+
+    /// A code can only come from an entry that has one.
+    private func has(_ r: VKRow) -> Bool {
+        wants != .oneTimeCode || vault.entry(r.key)?.has(.oneTimeCode) == true
+    }
+
+    private func row(_ r: VKRow) -> some View {
+        Button { give(r.key) } label: { RowView(title: r.title, under: vault.under(r), kind: r.kind) }
+            .buttonStyle(RowPress()).plainRow().accessibilityIdentifier("fill-\(r.title)")
+    }
+
+    private func give(_ key: String) {
+        guard let e = vault.entry(key) else { problem = "That entry isn’t there any more."; isOpen = false; return }
+        if wants == .oneTimeCode {
+            guard let code = e.codeNow(nil) else { problem = "\(e.title) has no one-time code."; return }
+            done(.code(code.filter { $0.isNumber }))
+        } else {
+            done(.password(e.text(.username), e.text(.password)))
+        }
+    }
+
+    private func open() async {
+        problem = ""
+        guard Keeper.name != nil, vault.takesHeldKey else {
+            problem = "To fill passwords in, open Vault and turn on \(Keeper.name ?? "Face ID") in its settings."
+            return
+        }
+        guard let key = await Keeper.take("Fill in a password") else {
+            problem = "That didn’t work. If you added a face or a fingerprint, open Vault and type your passphrase once."
+            return
+        }
+        vault.openToFill(key: key) { p in
+            guard p.isEmpty else { problem = p + " Open Vault once, then come back."; return }
+            if let wanted, vault.entry(wanted) != nil { give(wanted) } else { isOpen = true }
+        }
+    }
+}
