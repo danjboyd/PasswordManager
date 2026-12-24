@@ -373,8 +373,7 @@ NSString *const VMDraftKey = @"draft";
       VKField f = VKMainSecretOfKind(e.kind);
 
       first = VMButton(@"Delete", self, @selector(deleteEntry));
-      [first setBezelColor: VMSaffron()];
-      [first setContentTintColor: [NSColor blackColor]];
+      VMFill(first, VMSaffron(), [NSColor blackColor]);
       changed = VMButton(e.changedText, self, @selector(toggleEarlier:));
       [changed setBezelStyle: NSBezelStyleAccessoryBarAction];
       [changed setEnabled: [e.earlier count] > 0];
@@ -384,8 +383,7 @@ NSString *const VMDraftKey = @"draft";
           NSButton *copy = VMButton(e.kind == VKKindCard ? @"Copy number" : e.kind == VKKindNote
             ? @"Copy note" : @"Copy password", self, @selector(copyMain));
 
-          [copy setBezelColor: VMPetrol()];
-          [copy setContentTintColor: [NSColor whiteColor]];
+          VMFill(copy, VMPetrol(), [NSColor whiteColor]);
           [copy setControlSize: NSControlSizeLarge];
           [foot addArrangedSubview: copy];
         }

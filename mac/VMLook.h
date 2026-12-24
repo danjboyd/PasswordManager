@@ -30,6 +30,8 @@ NSTextField *VMLabel(NSString *text, NSFont *font, NSColor *color);
 NSTextField *VMWords(NSString *text);
 /* A round button with one of the system's symbols. */
 NSButton *VMSymbolButton(NSString *symbol, NSString *says, id target, SEL action, NSInteger tag);
+/* Fill a button with one of our colours, with its title in another. */
+void VMFill(NSButton *button, NSColor *fill, NSColor *ink);
 NSButton *VMButton(NSString *title, id _Nullable target, SEL _Nullable action);
 
 NS_ASSUME_NONNULL_END

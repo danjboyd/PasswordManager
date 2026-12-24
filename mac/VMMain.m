@@ -482,7 +482,7 @@
         [[v.tile widthAnchor] constraintEqualToConstant: 28],
         [[v.tile heightAnchor] constraintEqualToConstant: 28],
         [[words leadingAnchor] constraintEqualToAnchor: [v.tile trailingAnchor] constant: 10],
-        [[words trailingAnchor] constraintLessThanOrEqualToAnchor: [v trailingAnchor] constant: -4],
+        [[words trailingAnchor] constraintEqualToAnchor: [v trailingAnchor] constant: -4],
       ]];
     }
   v.tile.kind = r.kind;

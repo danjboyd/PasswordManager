@@ -198,3 +198,15 @@ VMButton(NSString *title, id target, SEL action)
 {
   return [NSButton buttonWithTitle: title target: target action: action];
 }
+
+void
+VMFill(NSButton *b, NSColor *fill, NSColor *ink)
+{
+  NSMutableParagraphStyle *middle = [NSMutableParagraphStyle new];
+
+  [middle setAlignment: NSTextAlignmentCenter];
+  [b setBezelColor: fill];
+  [b setAttributedTitle: [[NSAttributedString alloc] initWithString: [b title] attributes: @{
+    NSForegroundColorAttributeName: ink, NSParagraphStyleAttributeName: middle,
+    NSFontAttributeName: [NSFont systemFontOfSize: 13 weight: NSFontWeightMedium]}]];
+}
