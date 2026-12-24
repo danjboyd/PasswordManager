@@ -14,12 +14,31 @@ if ($what -eq "shot") {
   [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
   $b.Save($value)
 }
+# What Windows sends when the screen locks.
+if ($what -eq "lock") {
+  Add-Type -Namespace W -Name U -MemberDefinition @"
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindowExW(System.IntPtr p, System.IntPtr a, string c, string t);
+[DllImport("user32.dll")] public static extern System.IntPtr SendMessageW(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b);
+"@
+  $w = [W.U]::FindWindowExW([IntPtr](-3), [IntPtr]::Zero, "VaultWatch", $null)
+  "its watcher: $w"
+  [W.U]::SendMessageW($w, 0x2B1, [IntPtr]7, [IntPtr]::Zero) | Out-Null
+}
+if ($what -eq "clip") { "the clipboard has: " + [System.Windows.Forms.Clipboard]::GetText() }
 X
-ps() { powershell.exe -NoProfile -ExecutionPolicy Bypass -File keys.ps1 "$@"; }
-desktop/Vault.app/Vault.exe -GSTheme GNUstep >pictures/log.txt 2>&1 &
-app=$!
-sleep 15; ps shot "$P\\1-start.png"
+ps() { powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File keys.ps1 "$@"; }
+
+start() { desktop/Vault.app/Vault.exe -GSTheme "$1" >pictures/log-$2.txt 2>&1 & app=$!; sleep 12; }
+start GNUstep plain; ps shot "$P\\1-start.png"
 ps type "{ENTER}"; sleep 3; ps shot "$P\\2-passphrase.png"
 ps type "invented passphrase{TAB}invented passphrase{ENTER}"; sleep 8; ps shot "$P\\3-made.png"
-kill -0 $app && echo "still running"; tail -20 pictures/log.txt
-kill $app
+ps type "{TAB}{TAB}{ENTER}"; sleep 3; ps shot "$P\\4-empty.png"
+ps type "^n"; sleep 2; ps type "Mail{TAB}anna"; sleep 1; ps shot "$P\\5-new.png"
+ps type "{ENTER}"; sleep 3; ps shot "$P\\6-saved.png"
+ps type "^b"; sleep 3; ps clip; ps shot "$P\\7-copied.png"
+ps lock; sleep 3; ps shot "$P\\8-locked.png"
+kill -0 $app && echo "still running"; tail -20 pictures/log-plain.txt; kill $app; sleep 2
+theme=$(ls -d ../cromatica/theme/Cromatica.theme 2>/dev/null) || exit 0
+start "$(cygpath -w "$(realpath "$theme")")" cromatica; ps shot "$P\\9-cromatica.png"
+ps type "invented passphrase{ENTER}"; sleep 8; ps shot "$P\\10-cromatica-list.png"
+kill -0 $app && echo "still running with Cromatica"; tail -20 pictures/log-cromatica.txt; kill $app

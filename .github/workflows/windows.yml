@@ -12,6 +12,7 @@ concurrency:
 env:
   GNUSTEP: https://github.com/danjboyd/gnustep-cli-new/releases/download/v0.1.16
   TRELLIS: 44ab34e4
+  CROMATICA: d2eb21e6
 jobs:
   command:
     runs-on: windows-2025
@@ -95,11 +96,20 @@ jobs:
       - name: Trellis
         if: "!cancelled()"
         run: |
-          . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/gnustep-trellis.git ../trellis; cd ../trellis; git checkout -q $TRELLIS; make hot_reload=no 2>&1 | tail -30; ls obj | head -30
+          . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/gnustep-trellis.git ../trellis; cd ../trellis; git checkout -q $TRELLIS; make hot_reload=no 2>&1 | tail -30 || true
+          # Its benchmark tool doesn't link here. The app needs only these.
+          ls obj/libTrellis.dll* obj/libTrellisEngine.dll* || ls obj
       - name: The app
         if: "!cancelled()"
         run: |
           . "$HOME/env.sh"; make -C desktop TARGET=../$T TRELLIS="$(cd ../trellis; pwd)" 2>&1 | tail -40; ls -l desktop/Vault.app
+      - name: Cromatica, as far as it gets
+        if: "!cancelled()"
+        run: |
+          . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/cromatica-theme.git ../cromatica; cd ../cromatica/theme; git checkout -q $CROMATICA
+          rm -rf Cromatica.theme obj; sed -i 's/--libs fontconfig x11/--libs fontconfig/' GNUmakefile
+          make -k 2>&1 | grep -E 'error|warning: impl|undefined|\*\*\*' | head -60 || true
+          ls Cromatica.theme || true
       - name: Pictures of it
         if: "!cancelled()"
         run: |
