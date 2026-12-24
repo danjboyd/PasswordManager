@@ -145,7 +145,7 @@ fillFrom(VKVault *app)
   __block NSMutableData *key = nil;
   __block VKEntry *given = nil;
   __block BOOL answered = NO, opened = NO;
-  VMChoose *c = [[VMChoose alloc] initWithVault: v pages: @[@"https://www.mail.example/login"]
+  VMChoose *c = [[VMChoose alloc] initWithVault: v pages: @[@"https://mail.example/login"]
     field: VKFieldPassword done: ^(VKEntry *e) { given = e; }];
 
   [app holdKeyWithPassphrase: @"wrong" done: ^(NSMutableData *k, NSError *e) {
