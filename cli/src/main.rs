@@ -245,10 +245,14 @@ fn vault_file(a: &Args) -> Result<PathBuf, Failure> {
     {
         return Ok(f);
     }
-    let data = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute());
-    let data = data.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")));
+    let folder = |name| std::env::var_os(name).map(PathBuf::from);
+    // This computer's own folder, which Windows doesn't copy to others.
+    #[cfg(windows)]
+    let data = folder("LOCALAPPDATA").filter(|p| p.is_absolute());
+    #[cfg(not(windows))]
+    let data = folder("XDG_DATA_HOME")
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(folder("HOME")?.join(".local/share")));
     Ok(data
         .ok_or("no home folder; use --file")?
         .join("Vault")

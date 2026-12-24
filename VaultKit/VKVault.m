@@ -497,6 +497,9 @@ static const NSUInteger undoMost = 50;
 #ifdef __APPLE__
   NSString *data = [NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,
     NSUserDomainMask, YES) firstObject];
+#elif defined(_WIN32)
+  /* This computer's own folder, which Windows doesn't copy to others. */
+  NSString *data = [[[NSProcessInfo processInfo] environment] objectForKey: @"LOCALAPPDATA"];
 #else
   NSString *data = [[[NSProcessInfo processInfo] environment] objectForKey: @"XDG_DATA_HOME"];
 

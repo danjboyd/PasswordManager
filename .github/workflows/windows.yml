@@ -32,13 +32,13 @@ jobs:
           copy target\release\vault.exe, LICENSE, README.md pack\Vault
           Compress-Archive pack\Vault vault-windows-x64.zip
           Expand-Archive vault-windows-x64.zip C:\try
-          $env:VAULT_FILE = "C:\try\v.db"
           $v = "C:\try\Vault\vault.exe"; $p = "invented passphrase"
           function check($what) { if ($LASTEXITCODE -ne 0) { throw $what } }
           $p, $p | & $v start; check start
           $p, "invented-secret" | & $v add Mail --username anna --password; check add
           $got = $p | & $v get Mail --show; check get
           if ($got -ne "invented-secret") { throw "got $got" }
+          if (!(Test-Path "$env:LOCALAPPDATA\Vault\Vault.db")) { throw "no vault where it belongs" }
           $p | & $v export C:\try\out.vaultcopy; check export
           $p | & $v check; check check
           $p | & $v list
