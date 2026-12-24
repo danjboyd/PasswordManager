@@ -608,7 +608,7 @@ static const NSUInteger undoMost = 50;
   [self makeFolder];
   [self openWith: ^(VaultSession **out) {
     return VKWithBytes(p, ^(VaultBytes b) {
-      return vault_create([path fileSystemRepresentation], b, [name UTF8String], out);
+      return vault_create(VKPath(path), b, [name UTF8String], out);
     });
   } done: done];
 }
@@ -619,14 +619,14 @@ static const NSUInteger undoMost = 50;
 
   [self openWith: ^(VaultSession **out) {
     return VKWithBytes(p, ^(VaultBytes b) {
-      return vault_unlock([path fileSystemRepresentation], b, out);
+      return vault_unlock(VKPath(path), b, out);
     });
   } done: done];
 }
 
 - (BOOL) takesPIN
 {
-  return _session == NULL && !_isBusy && vault_takes_pin([_path fileSystemRepresentation]);
+  return _session == NULL && !_isBusy && vault_takes_pin(VKPath(_path));
 }
 
 - (void) unlockWithPIN: (NSString *)pin done: (VKDone)done
@@ -635,7 +635,7 @@ static const NSUInteger undoMost = 50;
 
   [self openWith: ^(VaultSession **out) {
     return VKWithBytes(pin, ^(VaultBytes b) {
-      return vault_unlock_pin([path fileSystemRepresentation], b, out);
+      return vault_unlock_pin(VKPath(path), b, out);
     });
   } done: ^(NSError *error) {
     done([error code] == VAULT_WRONG_KEY ? VKSaying(VAULT_WRONG_KEY, @"That isn’t the right PIN.") : error);
@@ -677,8 +677,8 @@ static const NSUInteger undoMost = 50;
   [self openWith: ^(VaultSession **out) {
     return VKWithBytes(code, ^(VaultBytes c) {
       return VKWithBytes(p, ^(VaultBytes b) {
-        return vault_restore_copy([path fileSystemRepresentation],
-                                  [copy fileSystemRepresentation], c, b,
+        return vault_restore_copy(VKPath(path),
+                                  VKPath(copy), c, b,
                                   [name UTF8String], out);
       });
     });
@@ -697,7 +697,7 @@ static const NSUInteger undoMost = 50;
     return VKWithBytes(code, ^(VaultBytes c) {
       return VKWithBytes(p, ^(VaultBytes b) {
         return vault_recover_from_server([at UTF8String], [pin UTF8String], c, work, [name UTF8String],
-                                         [path fileSystemRepresentation], b, out);
+                                         VKPath(path), b, out);
       });
     });
   } done: ^(NSError *error) {
@@ -1285,7 +1285,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   if (b.length == 0)
     return VKCheck(VAULT_NOT_FOUND, error);
   if (!VKCheck(_copier != nil ? (_copier(VKText(b)) ? VAULT_OK : VAULT_NO_CLIPBOARD)
-              : vault_copy([_tool fileSystemRepresentation], b), error))
+              : vault_copy(VKPath(_tool), b), error))
     return NO;
   [self say: [NSString stringWithFormat:
     @"%@ copied. It leaves the clipboard in 30 seconds.", name]];
@@ -1447,7 +1447,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
             [v.title stringByReplacingOccurrencesOfString: @"/" withString: @"-"], ext];
           several = YES;
         }
-      if (!VKCheck(vault_write_copy(_session, &place, [file fileSystemRepresentation]), error))
+      if (!VKCheck(vault_write_copy(_session, &place, VKPath(file)), error))
         return NO;
     }
   (void)VKWithBytes(now, ^(VaultBytes b) {
@@ -1461,7 +1461,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
 - (BOOL) exportKeePassTo: (NSString *)path password: (NSString *)p error: (NSError **)error
 {
   VaultStatus s = VKWithBytes(p, ^(VaultBytes b) {
-    return vault_export_keepass(self->_session, [path fileSystemRepresentation], b);
+    return vault_export_keepass(self->_session, VKPath(path), b);
   });
 
   if (!VKCheck(s, error))
@@ -1472,7 +1472,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
 
 - (BOOL) exportCSVTo: (NSString *)path error: (NSError **)error
 {
-  if (!VKCheck(vault_export_csv(_session, [path fileSystemRepresentation]), error))
+  if (!VKCheck(vault_export_csv(_session, VKPath(path)), error))
     return NO;
   [self say: [NSString stringWithFormat:
     @"Wrote %@. Anyone who opens it can read every password.", [path lastPathComponent]]];
@@ -1481,7 +1481,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
 
 + (BOOL) fileNeedsPassword: (NSString *)path
 {
-  return vault_is_keepass([path fileSystemRepresentation]);
+  return vault_is_keepass(VKPath(path));
 }
 
 - (void) importFile: (NSString *)path password: (NSString *)p
@@ -1491,7 +1491,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   VKReport *report = nil;
   NSError *error = nil;
   VaultStatus s = VKWithBytes(p, ^(VaultBytes b) {
-    return vault_import(self->_session, [path fileSystemRepresentation], b, NULL, &r);
+    return vault_import(self->_session, VKPath(path), b, NULL, &r);
   });
 
   if (s == VAULT_WRONG_KEY)
@@ -2022,7 +2022,7 @@ nameError(VaultStatus s, NSError *otherwise)
   [self openWith: ^(VaultSession **out) {
     return [self pairAt: at name: name show: show finish: ^(VaultPairing *pairing, BOOL *made) {
       VaultStatus s = VKWithBytes(p, ^(VaultBytes b) {
-        return vault_pairing_finish(pairing, [path fileSystemRepresentation], b, out);
+        return vault_pairing_finish(pairing, VKPath(path), b, out);
       });
 
       *made = *out != NULL;

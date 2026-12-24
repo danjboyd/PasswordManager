@@ -55,6 +55,16 @@ VKCheck(VaultStatus s, NSError **error)
 
 #pragma mark Bytes and IDs
 
+const char *
+VKPath(NSString *path)
+{
+#ifdef _WIN32
+  return [path UTF8String];
+#else
+  return [path fileSystemRepresentation];
+#endif
+}
+
 NSString *
 VKText(VaultBytes b)
 {

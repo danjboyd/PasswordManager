@@ -8,6 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 NSString *VKWords(VaultStatus s);
 BOOL VKCheck(VaultStatus s, NSError *_Nullable *_Nullable error);
 NSString *VKText(VaultBytes b);
+/* A path as the core takes it. Windows's own form is UTF-16. */
+const char *VKPath(NSString *path);
 /* Lend a string's bytes, and wipe them afterwards. */
 VaultStatus VKWithBytes(NSString *s, VaultStatus (^use)(VaultBytes));
 NSString *VKKeyOf(VaultID i);
