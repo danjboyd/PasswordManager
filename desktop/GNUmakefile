@@ -7,25 +7,35 @@
 # For a release: cargo build --release ..., then make TARGET=../target/release
 include $(GNUSTEP_MAKEFILES)/common.make
 
+ifneq ($(findstring mingw,$(GNUSTEP_TARGET_OS))$(findstring windows,$(GNUSTEP_TARGET_OS)),)
+WATCH = VTWatchWindows.m
+EXE = .exe
+# What Rust and the watcher take from Windows.
+SYSTEM = -lpowrprof -lwtsapi32 -lws2_32 -luserenv -lntdll -lbcrypt -lcrypt32 -lsecur32 -lncrypt -lwer -lshell32 -lole32 -loleaut32
+else
+WATCH = VTWatch.m
+SYSTEM = -lX11
+endif
+
 TARGET ?= ../target/debug
 TRELLIS ?= $(HOME)/git/gnustep-trellis
 
 APP_NAME = Vault
-Vault_OBJC_FILES = main.m VTWindow.m VTFirst.m VTMain.m VTPanels.m VTPeople.m VTWatch.m ../VaultKit/VKVault.m ../VaultKit/VKServer.m ../VaultKit/VKWords.m ../VaultKit/VKSync.m
+Vault_OBJC_FILES = main.m VTWindow.m VTFirst.m VTMain.m VTPanels.m VTPeople.m $(WATCH) ../VaultKit/VKVault.m ../VaultKit/VKServer.m ../VaultKit/VKWords.m ../VaultKit/VKSync.m
 Vault_INCLUDE_DIRS = -I../VaultKit -I../core/ffi/include \
   -I$(TRELLIS)/Source/View -I$(TRELLIS)/Source/Engine
 Vault_OBJCFLAGS = -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Werror -g
 # The TPM's libraries, for a core that was built with --features vault-ffi/tpm.
 TSS := $(shell nm -C $(TARGET)/libvault_ffi.a 2>/dev/null | grep -qm1 'U Esys_Unseal' && \
   pkg-config --libs tss2-esys tss2-tctildr tss2-mu)
-Vault_GUI_LIBS = -L$(TRELLIS)/obj -lTrellis -lTrellisEngine $(TARGET)/libvault_ffi.a $(TSS) -lX11 -lm
+Vault_GUI_LIBS = -L$(TRELLIS)/obj -lTrellis -lTrellisEngine $(TARGET)/libvault_ffi.a $(TSS) $(SYSTEM) -lm
 Vault_RESOURCE_FILES = Screens $(wildcard Images/*.tiff)
 
 include $(GNUSTEP_MAKEFILES)/application.make
 
 # The command holds what's copied, so it goes along.
 after-all::
-	cp $(TARGET)/vault Vault.app/Resources/vault
+	cp $(TARGET)/vault$(EXE) Vault.app/Resources/vault$(EXE)
 
 after-clean::
 	rm -rf Vault.app

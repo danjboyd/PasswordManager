@@ -1,5 +1,9 @@
 #import "VTWindow.h"
 #import <objc/runtime.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+#endif
 
 @implementation VTWindow
 
@@ -214,12 +218,18 @@ VTRun(NSTask *task, NSString *input, void (^done)(BOOL))
 void
 VTOpenPage(NSURL *page, void (^failed)(void))
 {
+#ifdef _WIN32
+  if (page == nil || (INT_PTR)ShellExecuteW(NULL, L"open", (LPCWSTR)[[page absoluteString]
+        cStringUsingEncoding: NSUnicodeStringEncoding], NULL, NULL, SW_SHOWNORMAL) <= 32)
+    failed();
+#else
   NSTask *t = page != nil ? VTTask(@"xdg-open", @[[page absoluteString]]) : nil;
 
   if (t == nil)
     failed();
   else
     VTRun(t, nil, ^(BOOL ok) { if (!ok) failed(); });
+#endif
 }
 
 BOOL

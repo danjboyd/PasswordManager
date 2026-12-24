@@ -4,7 +4,12 @@
 #import "VTMain.h"
 #import "VTWatch.h"
 #include <signal.h>
+#ifdef _WIN32
+#define EXE @"exe"
+#else
+#define EXE @""
 #include <X11/Xlib.h>
+#endif
 
 @interface VTApp : NSObject <NSApplicationDelegate>
 @end
@@ -86,7 +91,7 @@ group(NSMenu *menu, NSString *title)
 - (void) applicationWillFinishLaunching: (NSNotification *)n
 {
   NSString *path = [[[NSProcessInfo processInfo] environment] objectForKey: @"VAULT_FILE"];
-  NSString *tool = [[NSBundle mainBundle] pathForResource: @"vault" ofType: @""];
+  NSString *tool = [[NSBundle mainBundle] pathForResource: @"vault" ofType: EXE];
   VTApp *__weak me = self;
 
   _vault = [[VKVault alloc] initWithPath: [path length] > 0 ? path : [VKVault defaultPath]
@@ -200,6 +205,9 @@ group(NSMenu *menu, NSString *title)
 static double
 desktopScale(void)
 {
+#ifdef _WIN32
+  return 1;   /* GNUstep's Windows part doesn't say how it scales yet */
+#else
   Display *d = XOpenDisplay(NULL);
   const char *dpi = d ? XGetDefault(d, "Xft", "dpi") : NULL;
   double scale = dpi ? atof(dpi) / 96 : 1;
@@ -207,13 +215,16 @@ desktopScale(void)
   if (d)
     XCloseDisplay(d);
   return scale >= 1 && scale <= 4 ? scale : 1;
+#endif
 }
 
 int
 main(int argc, const char **argv)
 {
   /* A program we write to may be gone already. That is an error, not our end. */
+#ifndef _WIN32
   signal(SIGPIPE, SIG_IGN);
+#endif
   VKProtectProcess();
   @autoreleasepool
     {

@@ -1,0 +1,110 @@
+# Windows: the command as a package, and the app under GNUstep's win32 part.
+# A branch try/windows… runs it.
+name: windows
+on:
+  push:
+    branches: ['try/windows*']
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  GNUSTEP: https://github.com/danjboyd/gnustep-cli-new/releases/download/v0.1.16
+  TRELLIS: 44ab34e4
+jobs:
+  command:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - uses: ilammy/setup-nasm@v1
+      # Nothing to install beside it: the C library goes inside.
+      - run: cargo build --locked --release -p vault
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+      - name: Pack it, and try it as someone would
+        shell: pwsh
+        run: |
+          mkdir pack\Vault | Out-Null
+          copy target\release\vault.exe, LICENSE, README.md pack\Vault
+          Compress-Archive pack\Vault vault-windows-x64.zip
+          Expand-Archive vault-windows-x64.zip C:\try
+          $env:VAULT_FILE = "C:\try\v.db"
+          $v = "C:\try\Vault\vault.exe"; $p = "invented passphrase"
+          function check($what) { if ($LASTEXITCODE -ne 0) { throw $what } }
+          $p, $p | & $v start; check start
+          $p, "invented-secret" | & $v add Mail --username anna --password; check add
+          $got = $p | & $v get Mail --show; check get
+          if ($got -ne "invented-secret") { throw "got $got" }
+          $p | & $v export C:\try\out.vaultcopy; check export
+          $p | & $v check; check check
+          $p | & $v list
+          $p | & $v get Mail; check copy
+          "clipboard: " + ((Get-Clipboard) -eq "invented-secret")
+          dumpbin /dependents $v 2>$null
+          (Get-Item vault-windows-x64.zip).Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vault-windows-x64
+          path: vault-windows-x64.zip
+  app:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: C:\gs\usr\bin\bash.exe -leo pipefail {0}
+    env:
+      MSYSTEM: CLANG64
+      CHERE_INVOKING: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: GNUstep
+        shell: pwsh
+        run: |
+          rustup show
+          rustup target add x86_64-pc-windows-gnullvm
+          $f = "gnustep-toolchain-windows-amd64-msys2-clang64-0.1.16.zip"
+          curl.exe -sSfLO "$env:GNUSTEP/$f"
+          if ((Get-FileHash $f).Hash -ne "017FACAD5500CD7490FC58AC97A7961D0E240CD4A49F811977923D671C06D43A") { throw "not what was expected" }
+          7z x -y -oC:\gs $f | Out-Null
+          del $f
+      - uses: ilammy/setup-nasm@v1
+      - name: What there is
+        run: |
+          echo "$PATH"; which clang make gnustep-config cargo cmake ninja git || true
+          clang --version | head -1; gnustep-config --objc-flags
+          cat >"$HOME/env.sh" <<'X'
+          export PATH="/clang64/bin:$PATH:$(cygpath "$USERPROFILE")/.cargo/bin:/c/Program Files/CMake/bin:/c/Program Files/Git/cmd"
+          export GNUSTEP_MAKEFILES=/clang64/share/GNUstep/Makefiles
+          export CARGO_BUILD_TARGET=x86_64-pc-windows-gnullvm CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=clang CC_x86_64_pc_windows_gnullvm=clang CXX_x86_64_pc_windows_gnullvm=clang++
+          export T=target/x86_64-pc-windows-gnullvm/debug
+          X
+      - name: The core
+        run: |
+          . "$HOME/env.sh"; cargo build --locked -p vault-ffi -p vault; ls -l $T | head -20
+      - name: VaultKit's tests
+        run: |
+          . "$HOME/env.sh"; make -C VaultKit TARGET=../$T check
+      - name: Trellis
+        run: |
+          . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/gnustep-trellis.git ../trellis; cd ../trellis; git checkout -q $TRELLIS; make hot_reload=no 2>&1 | tail -30; ls obj | head -30
+      - name: The app
+        run: |
+          . "$HOME/env.sh"; make -C desktop TARGET=../$T TRELLIS="$(cd ../trellis; pwd)" 2>&1 | tail -40; ls -l desktop/Vault.app
+      - name: Pictures of it
+        run: |
+          . "$HOME/env.sh"; bash .github/windows-pictures.sh
+      - if: always()
+        shell: pwsh
+        run: mkdir -Force pictures | Out-Null
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-pictures
+          path: pictures
+          if-no-files-found: ignore
