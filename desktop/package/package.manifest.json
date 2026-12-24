@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "profiles": ["gnustep-gui"],
+  "package": {
+    "id": "io.github.danjboyd.Vault",
+    "name": "Vault",
+    "displayName": "Vault",
+    "version": "0.0.1",
+    "manufacturer": "The PasswordManager authors",
+    "summary": "Passwords, on your computer",
+    "license": "ISC AND LGPL-2.1-or-later",
+    "homepage": "https://github.com/danjboyd/PasswordManager"
+  },
+  "pipeline": {
+    "workingDirectory": ".",
+    "shell": { "kind": "bash", "bootstrapCommands": [], "environment": {} },
+    "build": { "command": "./build.sh" },
+    "stage": { "command": "./stage.sh dist/stage", "outputRoot": "dist/stage" }
+  },
+  "payload": { "layoutVersion": 1, "stageRoot": "dist/stage", "appRoot": "app", "runtimeRoot": "runtime" },
+  "launch": {
+    "entryRelativePath": "app/Vault.app/Vault",
+    "workingDirectory": "app/Vault.app",
+    "pathPrepend": [],
+    "env": { "TMP": "{@userRuntimeDir}" }
+  },
+  "outputs": {
+    "root": "dist",
+    "packageRoot": "dist/packages",
+    "logRoot": "dist/logs",
+    "tempRoot": "dist/tmp",
+    "validationRoot": "dist/validation"
+  },
+  "validation": {
+    "smoke": {
+      "enabled": true,
+      "kind": "staged-layout",
+      "requiredPaths": [
+        "metadata/icons/vault.png",
+        "runtime/System/Library/Themes/Cromatica.theme/Resources/Fonts/OFL.txt",
+        "runtime/System/Library/Themes/Cromatica.theme/Resources/Fonts/FONTLOG.txt"
+      ],
+      "timeoutSeconds": 30
+    },
+    "logs": { "retainOnSuccess": true },
+    "packageContract": { "requiredContent": [{ "kind": "notice-report" }] }
+  },
+  "integrations": { "shortcutName": "Vault", "fileAssociations": [] },
+  "compliance": {
+    "runtimeNotices": [
+      { "name": "Vault", "license": "ISC", "stageRelativePath": "metadata/licenses/Vault.txt" },
+      { "name": "GNUstep, Trellis and libobjc2", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/GNUstep.txt" },
+      { "name": "Cromatica", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/Cromatica.txt" },
+      { "name": "Cromatica Sans", "license": "OFL-1.1", "stageRelativePath": "metadata/licenses/CromaticaSans-OFL.txt" }
+    ]
+  },
+  "backends": {
+    "msi": { "enabled": false },
+    "appimage": {
+      "enabled": true,
+      "desktopEntryName": "io.github.danjboyd.Vault.desktop",
+      "iconRelativePath": "metadata/icons/vault.png",
+      "gnustepConfig": { "systemRoot": "runtime/System" },
+      "validation": { "runtimeClosure": "strict", "requireLoaderSearchPath": true },
+      "smoke": { "mode": "launch-only" }
+    }
+  }
+}

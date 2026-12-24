@@ -5,3 +5,4 @@ obj/
 __pycache__/
 /target
 *.vault
+/desktop/package/dist

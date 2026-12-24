@@ -1,0 +1,9 @@
+#!/bin/sh
+# Vault brings its own GNUstep, which it finds with this.
+export GNUSTEP_CONFIG_FILE=/usr/lib/vault-app/GNUstep.conf
+# Its helpers' ports are named in the temporary folder. Keep them apart from
+# those of another GNUstep on this computer.
+if [ -d "${XDG_RUNTIME_DIR:-}" ] && mkdir -p -m 700 "$XDG_RUNTIME_DIR/vault-app"; then
+  export TMP="$XDG_RUNTIME_DIR/vault-app"
+fi
+exec /usr/lib/vault-app/app/Vault.app/Vault "$@"

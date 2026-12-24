@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vault
+Comment=Passwords, on your computer
+Exec=vault-app
+Icon=io.github.danjboyd.Vault
+Categories=Utility;Security;
+StartupWMClass=Vault
+Terminal=false

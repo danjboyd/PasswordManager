@@ -1,0 +1,16 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Vault
+Source: https://github.com/danjboyd/PasswordManager
+Comment: The texts are in the licenses folder beside this file. The libraries are
+ separate files, so another version can be put in their place.
+
+Files: *
+Copyright: The PasswordManager authors
+License: ISC
+
+Files: usr/lib/vault-app/runtime/*
+Copyright: The Free Software Foundation, Inc.; the Cromatica and Trellis authors;
+ David Chisnall and contributors (libobjc2, MIT); Apple Inc. and the Swift project
+ authors (libdispatch, Apache-2.0); and those named in licenses/debian-*.txt
+License: LGPL-2.1+
+Comment: Cromatica Sans is under the SIL Open Font License 1.1.

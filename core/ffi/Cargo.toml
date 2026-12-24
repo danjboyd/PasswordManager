@@ -28,7 +28,6 @@ missing_safety_doc = "allow"   # one contract for all of them, in vault.h
 
 [dependencies]
 vault-advice.workspace = true
-vault-clip.workspace = true
 vault-convert.workspace = true
 vault-crypto.workspace = true
 vault-model.workspace = true
@@ -36,6 +35,11 @@ vault-store.workspace = true
 vault-sync.workspace = true
 vault-verify.workspace = true
 zeroize.workspace = true
+
+# An iPhone app has no `vault` command beside it and no process to protect: the
+# system does both.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+vault-clip.workspace = true
 
 [dev-dependencies]
 aws-lc-rs = { version = "1", default-features = false }

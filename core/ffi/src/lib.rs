@@ -1287,11 +1287,32 @@ pub unsafe extern "C" fn vault_copy(vault: *const c_char, secret: VaultBytes) ->
     call(|| {
         // SAFETY: vault.h's contract.
         let (vault, secret) = unsafe { (string(vault)?, secret.get()?) };
-        vault_clip::copy(Path::new(vault), secret).map_err(|_| VaultStatus::NoClipboard)
+        copy(Path::new(vault), secret)
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn vault_protect_process() -> VaultStatus {
-    call(|| vault_clip::protect_process().map_err(|_| VaultStatus::Storage))
+    call(protect)
+}
+
+#[cfg(not(target_os = "ios"))]
+fn copy(vault: &Path, secret: &[u8]) -> Result<(), VaultStatus> {
+    vault_clip::copy(vault, secret).map_err(|_| VaultStatus::NoClipboard)
+}
+
+#[cfg(not(target_os = "ios"))]
+fn protect() -> Result<(), VaultStatus> {
+    vault_clip::protect_process().map_err(|_| VaultStatus::Storage)
+}
+
+/// An iPhone app copies through the system, which clears it in time.
+#[cfg(target_os = "ios")]
+fn copy(_: &Path, _: &[u8]) -> Result<(), VaultStatus> {
+    Err(VaultStatus::NoClipboard)
+}
+
+#[cfg(target_os = "ios")]
+fn protect() -> Result<(), VaultStatus> {
+    Ok(())
 }

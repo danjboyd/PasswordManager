@@ -201,6 +201,8 @@ main(int argc, const char **argv)
     {
       static VTApp *app;
 
+      /* Unless someone chose another theme for all their apps. */
+      [[NSUserDefaults standardUserDefaults] registerDefaults: @{ @"GSTheme": @"Cromatica" }];
       [NSApplication sharedApplication];
       app = [[VTApp alloc] init];
       [NSApp setDelegate: app];

@@ -1,0 +1,76 @@
+#!/bin/bash
+# Lay out the app with everything it needs that a desktop may not have: the
+# patched GNUstep, the Cromatica theme, Trellis and their libraries. Both
+# installers are made from this folder. Usage: stage.sh FOLDER
+# Needs patchelf, and TRELLIS and CROMATICA like build.sh.
+set -euo pipefail
+umask 022
+here=$(cd "$(dirname "$0")" && pwd)
+stage=$(mkdir -p "$1" && cd "$1" && pwd)
+trellis=${TRELLIS:-$HOME/git/gnustep-trellis}
+theme=${CROMATICA:-$HOME/git/cromatica-theme}/theme/Cromatica.theme
+: "${GNUSTEP_MAKEFILES:?source GNUstep.sh first}"
+gs=$(gnustep-config --variable=GNUSTEP_LOCAL_LIBRARY)
+tools=$(gnustep-config --variable=GNUSTEP_LOCAL_TOOLS)
+export LD_LIBRARY_PATH=$trellis/obj:${LD_LIBRARY_PATH:-}
+
+rm -rf "${stage:?}"/*
+lib=$stage/runtime/lib system=$stage/runtime/System licenses=$stage/metadata/licenses
+mkdir -p "$stage/app" "$lib" "$system/Library/Libraries" "$system/Library/Themes" \
+  "$system/Library/Bundles" "$system/Tools" "$stage/metadata/icons" "$licenses" "$stage/logs"
+
+cp -rL "$here/../Vault.app" "$stage/app/"
+cp -rL "$theme" "$system/Library/Themes/"
+for d in libgnustep-back-032.bundle GSPrinting; do cp -rL "$gs/Bundles/$d" "$system/Library/Bundles/"; done
+for d in ColorPickers Images KeyBindings PostScript; do cp -rL "$gs/$d" "$system/Library/"; done
+for d in gnustep-base gnustep-gui; do cp -rL "$gs/Libraries/$d" "$system/Library/Libraries/"; done
+cp -L "$tools"/{gdnc,gpbs,make_services,defaults} "$system/Tools/"
+find "$stage" -name stamp.make -delete
+find "$stage" -name Headers -prune -exec rm -r {} +
+
+elves() { find "$stage" -type f -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -print; }
+
+# What every desktop has, and what must match its drivers, stays theirs.
+theirs='^(linux-vdso|ld-linux.*|lib(c|m|dl|rt|pthread|gcc_s|stdc\+\+|X11|xcb|Xau|Xdmcp|ICE|SM|uuid|fontconfig|freetype|expat|z|resolv))\.so'
+declare -A from
+while read -r name path; do
+  [[ $name =~ $theirs ]] && continue
+  [[ -e $path ]] || { echo "stage.sh: $name isn't on this computer" >&2; exit 1; }
+  from[$name]=$path
+done < <(elves | xargs ldd 2>/dev/null | awk '$2 == "=>" { print $1, $3 }' | sort -u)
+for name in "${!from[@]}"; do cp -L "${from[$name]}" "$lib/$name"; done
+
+# Each file finds the libraries by itself. A search path in the environment
+# would reach the browser and other programs that the app starts.
+while read -r f; do
+  strip --strip-debug "$f"
+  [[ $f == */Resources/vault ]] && continue
+  patchelf --set-rpath "\$ORIGIN/$(realpath --relative-to="$(dirname "$f")" "$lib")" "$f"
+done < <(elves)
+
+# ---- Licenses ----
+cp "$here/../../LICENSE" "$licenses/Vault.txt"
+cp "$trellis/COPYING.LIB" "$licenses/LGPL-2.1.txt"
+cp "$theme/../../NOTICE" "$licenses/Cromatica.txt"
+cp "$theme/Resources/Fonts/OFL.txt" "$licenses/CromaticaSans-OFL.txt"
+cp "$theme/Resources/Fonts/FONTLOG.txt" "$licenses/CromaticaSans-FONTLOG.txt"
+for f in "$system"/Library/Themes/Cromatica.theme/Resources/Fonts/{OFL,FONTLOG}.txt; do
+  [[ -s $f ]] || { echo "stage.sh: the font's $(basename "$f") must go along" >&2; exit 1; }
+done
+cat >"$licenses/GNUstep.txt" <<'END'
+GNUstep's base, gui and back libraries and its tools, Copyright the Free
+Software Foundation, Inc., and Trellis: LGPL-2.1-or-later, see LGPL-2.1.txt.
+The tools gdnc, gpbs, make_services and defaults: GPL-3.0-or-later.
+libobjc2, Copyright David Chisnall and contributors: MIT.
+libdispatch and libBlocksRuntime, Copyright Apple Inc. and the Swift project
+authors: Apache-2.0 with the Swift runtime library exception.
+
+These are separate files, so you can put your own build in their place.
+Source: https://github.com/danjboyd/PasswordManager says where each is from.
+END
+for name in "${!from[@]}"; do
+  pkg=$(dpkg -S "$(realpath "${from[$name]}")" 2>/dev/null | cut -d: -f1 | head -1) || true
+  [[ -z $pkg ]] || cp -L "/usr/share/doc/$pkg/copyright" "$licenses/debian-$pkg.txt"
+done
+rsvg-convert -w 256 -h 256 "$here/vault.svg" -o "$stage/metadata/icons/vault.png"
+echo "Laid out $(du -sh "$stage" | cut -f1) in $stage"
