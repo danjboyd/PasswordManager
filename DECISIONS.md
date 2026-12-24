@@ -308,3 +308,7 @@ in `core/store/tests/removed.rs` repeat the worst of the attacks.
 - **A slow server could keep the app from locking.** Locking now waits for nothing.
 - **Locking while the vault was being opened** did nothing. And the app said it locks with
   the screen on desktops that never tell it.
+
+## The page in real browsers (Dec 24, 2026)
+
+Tried in Firefox 153 and Chromium 156 on Debian 13, with the code read from a picture of the screen and the password sent by the command. It arrived, and Show, Copy and Done work. After Done, a minute, or leaving and pressing Back, the password is gone, and a code can't be used twice. Not tried: Safari, Windows, a phone's camera, or a real certificate (it was `http://localhost`).
