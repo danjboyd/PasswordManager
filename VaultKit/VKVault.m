@@ -1,0 +1,1239 @@
+#import "VKVault.h"
+#include "vault.h"
+
+NSString *const VKErrorDomain = @"VaultKit";
+NSString *const VKVaultDidLockNotification = @"VKVaultDidLock";
+NSString *const VKVaultDidChangeNotification = @"VKVaultDidChange";
+
+#pragma mark Words
+
+NSString *
+VKFieldLabel(VKField field)
+{
+  switch (field)
+    {
+      case VKFieldTitle: return @"Name";
+      case VKFieldCategory: return @"Category";
+      case VKFieldUsername: return @"Sign-in name";
+      case VKFieldSite: return @"Site";
+      case VKFieldNetwork: return @"Network";
+      case VKFieldPassword: return @"Password";
+      case VKFieldOneTimeCode: return @"One-time code";
+      case VKFieldNotes: return @"Notes";
+      case VKFieldSecurity: return @"Security";
+      case VKFieldCardName: return @"Name on card";
+      case VKFieldCardNumber: return @"Card number";
+      case VKFieldCardExpiry: return @"Expires";
+      case VKFieldCardCode: return @"Security code";
+      case VKFieldText: return @"Note";
+    }
+  return @"";
+}
+
+BOOL
+VKFieldIsHidden(VKField field)
+{
+  return field == VKFieldPassword || field == VKFieldCardNumber
+    || field == VKFieldCardCode || field == VKFieldOneTimeCode;
+}
+
+NSArray *
+VKMainFieldsOfKind(VKKind kind)
+{
+  switch (kind)
+    {
+      case VKKindLogin:
+        return @[@(VKFieldUsername), @(VKFieldPassword), @(VKFieldSite)];
+      case VKKindWiFi:
+        return @[@(VKFieldNetwork), @(VKFieldPassword)];
+      case VKKindCard:
+        return @[@(VKFieldCardNumber), @(VKFieldCardExpiry), @(VKFieldCardCode),
+                 @(VKFieldCardName)];
+      case VKKindNote:
+        return @[@(VKFieldText)];
+    }
+  return @[];
+}
+
+NSArray *
+VKFieldsOfKind(VKKind kind)
+{
+  NSArray *more = @[@(VKFieldCategory), @(VKFieldNotes)];
+
+  if (kind == VKKindLogin)
+    more = @[@(VKFieldOneTimeCode), @(VKFieldCategory), @(VKFieldNotes)];
+  else if (kind == VKKindWiFi)
+    more = @[@(VKFieldSecurity), @(VKFieldCategory), @(VKFieldNotes)];
+  else if (kind == VKKindNote)
+    more = @[@(VKFieldCategory)];
+  return [VKMainFieldsOfKind(kind) arrayByAddingObjectsFromArray: more];
+}
+
+VKField
+VKMainSecretOfKind(VKKind kind)
+{
+  if (kind == VKKindCard)
+    return VKFieldCardNumber;
+  return kind == VKKindNote ? VKFieldText : VKFieldPassword;
+}
+
+NSString *
+VKKindName(VKKind kind)
+{
+  switch (kind)
+    {
+      case VKKindLogin: return @"Login";
+      case VKKindWiFi: return @"Wi-Fi";
+      case VKKindCard: return @"Card";
+      case VKKindNote: return @"Note";
+    }
+  return @"";
+}
+
+NSString *
+VKAgo(NSTimeInterval seconds, NSDate *now)
+{
+  NSCalendar *cal = [NSCalendar currentCalendar];
+  NSCalendarUnit units = NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay;
+  NSDateComponents *a, *b;
+  NSInteger days, years;
+
+  if (seconds <= 0)
+    return @"";
+  /* Midnight to midnight, so last night is yesterday. */
+  a = [cal components: units fromDate: [NSDate dateWithTimeIntervalSince1970: seconds]];
+  b = [cal components: units fromDate: now];
+  days = lround([[cal dateFromComponents: b]
+    timeIntervalSinceDate: [cal dateFromComponents: a]] / 86400.0);
+  if (days <= 0)
+    return @"today";
+  if (days == 1)
+    return @"yesterday";
+  if (days < 730)
+    return [NSString stringWithFormat: @"%ld days ago", (long)days];
+  years = (NSInteger)(days / 365.25);
+  return [NSString stringWithFormat: @"%ld years ago", (long)years];
+}
+
+static NSString *
+words(VaultStatus s)
+{
+  switch (s)
+    {
+      case VAULT_OK: return @"";
+      case VAULT_WRONG_KEY: return @"That isn’t the right passphrase.";
+      case VAULT_NOT_FOUND: return @"It isn’t there any more.";
+      case VAULT_EXISTS: return @"There is already a file with that name.";
+      case VAULT_READ_ONLY: return @"This copy can be read but not changed.";
+      case VAULT_IN_USE: return @"This vault is open in another program. Close it there first.";
+      case VAULT_NOT_A_VAULT: return @"This file isn’t a vault, or a newer version made it.";
+      case VAULT_DAMAGED: return @"Something in this vault was damaged or changed from outside. Nothing was overwritten.";
+      case VAULT_TOO_LARGE: return @"That’s too long. An entry holds up to 64 KB.";
+      case VAULT_STORAGE: return @"The file couldn’t be read or written. Check that the disk isn’t full.";
+      case VAULT_CRYPTO: return @"This computer wouldn’t lock any more memory for secrets. Close something and try again.";
+      case VAULT_BAD_ARGUMENT: return @"That can’t be used here.";
+      case VAULT_UNREADABLE: return @"This file can’t be read. It may be damaged, or of a kind Vault doesn’t know.";
+      case VAULT_NO_CLIPBOARD: return @"Nothing could be copied, because the clipboard isn’t available.";
+      case VAULT_BUG: return @"Something went wrong inside Vault. Lock it and unlock it again.";
+    }
+  return @"";
+}
+
+static BOOL
+check(VaultStatus s, NSError **error)
+{
+  if (s == VAULT_OK)
+    return YES;
+  if (error != NULL)
+    *error = [NSError errorWithDomain: VKErrorDomain code: s
+                             userInfo: @{NSLocalizedDescriptionKey: words(s)}];
+  return NO;
+}
+
+#pragma mark Bytes and IDs
+
+static NSString *
+string(VaultBytes b)
+{
+  if (b.data == NULL || b.length == 0)
+    return @"";
+  return [[NSString alloc] initWithBytes: b.data length: b.length
+                                encoding: NSUTF8StringEncoding] ?: @"";
+}
+
+/* Lend a string's bytes, and wipe them afterwards. */
+static VaultStatus
+withBytes(NSString *s, VaultStatus (^use)(VaultBytes))
+{
+  NSUInteger most = [s maximumLengthOfBytesUsingEncoding: NSUTF8StringEncoding];
+  NSMutableData *d = [NSMutableData dataWithLength: most + 1];
+  NSUInteger used = 0;
+  VaultStatus r;
+
+  if ([s length] > 0
+      && ![s getCString: [d mutableBytes] maxLength: most + 1 encoding: NSUTF8StringEncoding])
+    return VAULT_BAD_ARGUMENT;
+  used = strlen([d bytes]);
+  if (used != [s lengthOfBytesUsingEncoding: NSUTF8StringEncoding])
+    return VAULT_BAD_ARGUMENT;           /* a zero inside it */
+  r = use((VaultBytes){ [d bytes], used });
+  {
+    volatile uint8_t *p = [d mutableBytes];
+
+    for (NSUInteger i = 0; i < used; i++)
+      p[i] = 0;
+  }
+  return r;
+}
+
+static NSString *
+keyOf(VaultID i)
+{
+  char hex[33];
+
+  for (int n = 0; n < 16; n++)
+    snprintf(hex + 2 * n, 3, "%02x", i.bytes[n]);
+  return [NSString stringWithUTF8String: hex];
+}
+
+static VaultID
+idOf(NSString *key)
+{
+  VaultID i = { { 0 } };
+  const char *s = [key UTF8String];
+
+  if ([key length] == 32)
+    for (int n = 0; n < 16; n++)
+      {
+        unsigned v = 0;
+
+        sscanf(s + 2 * n, "%2x", &v);
+        i.bytes[n] = (uint8_t)v;
+      }
+  return i;
+}
+
+static NSString *
+folded(NSString *s)
+{
+  /* GNUstep has no -stringByFoldingWithOptions:. Take letters apart from
+   * their accents, and leave the accents out. */
+  NSString *apart = [[s lowercaseString] decomposedStringWithCanonicalMapping];
+  NSCharacterSet *accents = [NSCharacterSet characterSetWithRange: NSMakeRange(0x300, 0x70)];
+
+  if ([apart rangeOfCharacterFromSet: accents].location == NSNotFound)
+    return apart;
+  return [[apart componentsSeparatedByCharactersInSet: accents] componentsJoinedByString: @""];
+}
+
+/* The site without what every address has. */
+static NSString *
+tidySite(NSString *s)
+{
+  s = [s stringByTrimmingCharactersInSet: [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  for (NSString *p in @[@"https://", @"http://"])
+    if ([[s lowercaseString] hasPrefix: p])
+      s = [s substringFromIndex: [p length]];
+  return [s hasSuffix: @"/"] ? [s substringToIndex: [s length] - 1] : s;
+}
+
+#pragma mark -
+
+@interface VKRow ()
+@property (readwrite) NSString *key, *title, *username, *category, *network, *site;
+@property (readwrite) VKKind kind;
+@property (readwrite) BOOL needsChoice, isDraft;
+@property NSString *foldedTitle, *foldedAll;
+@end
+
+@implementation VKRow
+- (NSString *) subtitle
+{
+  return _username ?: @"";
+}
+@end
+
+@interface VKEarlier ()
+@property (readwrite) NSInteger index;
+@property (readwrite) NSString *when;
+@end
+@implementation VKEarlier
+@end
+
+@interface VKReport ()
+@property (readwrite) NSInteger added, already;
+@property (readwrite) NSArray *lines;
+@end
+@implementation VKReport
+@end
+
+@implementation VKEntry
+{
+  @package
+  VaultEntry *_entry;
+}
+
+- (instancetype) initWithEntry: (VaultEntry *)e key: (NSString *)key
+{
+  if ((self = [super init]) != nil)
+    {
+      _entry = e;
+      _key = key;
+    }
+  return self;
+}
+
+- (void) dealloc
+{
+  vault_entry_free(_entry);
+}
+
+- (VKKind) kind
+{
+  return (VKKind)vault_entry_kind(_entry);
+}
+
+- (VaultBytes) bytesForField: (VKField)f
+{
+  return f == VKFieldSite ? vault_entry_site(_entry, 0) : vault_entry_text(_entry, f);
+}
+
+- (NSString *) title
+{
+  return [self textForField: VKFieldTitle];
+}
+
+- (BOOL) hasField: (VKField)f
+{
+  return [self bytesForField: f].length > 0;
+}
+
+- (NSString *) textForField: (VKField)f
+{
+  if (f == VKFieldSite)
+    {
+      NSMutableArray *all = [NSMutableArray array];
+
+      for (size_t i = 0; i < vault_entry_site_count(_entry); i++)
+        [all addObject: string(vault_entry_site(_entry, i))];
+      return [all componentsJoinedByString: @", "];
+    }
+  return string([self bytesForField: f]);
+}
+
+- (NSUInteger) lengthOfField: (VKField)f
+{
+  return [self bytesForField: f].length;
+}
+
+- (NSString *) changedText
+{
+  uint64_t t = [self hasField: VKFieldPassword] ? vault_entry_password_changed(_entry) : 0;
+
+  if (t == 0)
+    t = vault_entry_changed(_entry);
+  if (t == 0)
+    return @"";
+  return [@"Changed " stringByAppendingString: VKAgo((NSTimeInterval)t, [NSDate date])];
+}
+
+- (NSArray *) earlier
+{
+  NSMutableArray *all = [NSMutableArray array];
+  NSDate *now = [NSDate date];
+
+  for (size_t i = 0; i < vault_entry_earlier_count(_entry, VAULT_PASSWORD); i++)
+    {
+      VKEarlier *e = [VKEarlier new];
+      uint64_t t = 0;
+
+      (void)vault_entry_earlier(_entry, VAULT_PASSWORD, i, &t);
+      e.index = (NSInteger)i;
+      e.when = VKAgo((NSTimeInterval)t, now);
+      [all addObject: e];
+    }
+  return all;
+}
+
+- (NSString *) earlierPassword: (NSInteger)i
+{
+  return string(vault_entry_earlier(_entry, VAULT_PASSWORD, (size_t)i, NULL));
+}
+
+- (NSArray *) choicesForField: (VKField)f
+{
+  NSMutableArray *all = [NSMutableArray array];
+
+  for (size_t i = 0; i < vault_entry_choice_count(_entry, f); i++)
+    [all addObject: string(vault_entry_choice(_entry, f, i, NULL))];
+  return all;
+}
+@end
+
+#pragma mark -
+
+@implementation VKDraft
+{
+  @package
+  NSMutableDictionary *_text;     /* NSNumber field -> NSString */
+  NSString *_made;                /* the password we made, not typed */
+}
+
+- (instancetype) init
+{
+  if ((self = [super init]) != nil)
+    {
+      _kind = VKKindLogin;
+      _text = [NSMutableDictionary dictionary];
+    }
+  return self;
+}
+
+- (NSString *) textForField: (VKField)f
+{
+  return _text[@(f)] ?: @"";
+}
+
+- (void) setText: (NSString *)t forField: (VKField)f
+{
+  if ([t length] > 0)
+    _text[@(f)] = [t copy];
+  else
+    [_text removeObjectForKey: @(f)];
+}
+
+- (BOOL) isTouched
+{
+  for (NSNumber *f in _text)
+    if (!([f integerValue] == VKFieldPassword && [_text[f] isEqual: _made]))
+      return YES;
+  return NO;
+}
+
+/* For the encrypted setting that keeps it through a lock. */
+- (NSString *) archived
+{
+  NSMutableDictionary *d = [NSMutableDictionary dictionary];
+  NSData *json;
+
+  for (NSNumber *f in _text)
+    d[[f stringValue]] = _text[f];
+  d[@"kind"] = @(_kind);
+  if (_made != nil)
+    d[@"made"] = _made;
+  json = [NSJSONSerialization dataWithJSONObject: d options: 0 error: NULL];
+  return [[NSString alloc] initWithData: json encoding: NSUTF8StringEncoding];
+}
+
++ (instancetype) fromArchived: (VaultBytes)b
+{
+  NSData *json = [NSData dataWithBytesNoCopy: (void *)(uintptr_t)b.data length: b.length
+                                freeWhenDone: NO];
+  NSDictionary *d = [NSJSONSerialization JSONObjectWithData: json options: 0 error: NULL];
+  VKDraft *draft;
+
+  if (![d isKindOfClass: [NSDictionary class]])
+    return nil;
+  draft = [self new];
+  for (NSString *k in d)
+    if ([k integerValue] > 0 && [d[k] isKindOfClass: [NSString class]])
+      draft->_text[@([k integerValue])] = d[k];
+  if ([d[@"kind"] integerValue] >= VKKindLogin && [d[@"kind"] integerValue] <= VKKindNote)
+    draft->_kind = [d[@"kind"] integerValue];
+  draft->_made = d[@"made"];
+  return draft;
+}
+@end
+
+#pragma mark -
+
+static NSString *const draftKey = @"draft";
+static const NSUInteger undoMost = 50;
+
+@implementation VKVault
+{
+  VaultSession *_session;
+  NSString *_tool;
+  NSArray *_all;              /* VKRow, sorted, for _showsDeleted */
+  NSArray *_shown;            /* after the search, with the draft */
+  NSInteger _live;            /* entries that aren't deleted */
+  NSMutableArray *_undo;      /* NSValue of VaultUndo */
+  NSString *_message;
+  NSDate *_lastSeen;
+  NSInteger _secondsLeft;     /* shown when under a minute */
+}
+
+- (instancetype) initWithPath: (NSString *)path vaultTool: (NSString *)tool
+{
+  if ((self = [super init]) != nil)
+    {
+      _path = [path copy];
+      _tool = [tool copy];
+      _lockAfter = 300;
+      [self forget];
+    }
+  return self;
+}
+
+- (void) dealloc
+{
+  vault_session_free(_session);
+}
+
+- (void) forget
+{
+  _all = @[];
+  _shown = @[];
+  _live = 0;
+  _undo = [NSMutableArray array];
+  _message = @"";
+  _search = @"";
+  _showsDeleted = NO;
+  _draft = nil;
+  _secondsLeft = 0;
+}
+
++ (NSString *) defaultPath
+{
+  NSString *data = [[[NSProcessInfo processInfo] environment] objectForKey: @"XDG_DATA_HOME"];
+
+  if (![data isAbsolutePath])
+    data = [NSHomeDirectory() stringByAppendingPathComponent: @".local/share"];
+  return [data stringByAppendingPathComponent: @"Vault/Vault.db"];
+}
+
+- (BOOL) exists
+{
+  /* A file left by a start that was cut short is empty, and isn't a vault. */
+  NSDictionary *a = [[NSFileManager defaultManager] attributesOfItemAtPath: _path error: NULL];
+
+  return [a fileSize] > 0;
+}
+
+- (BOOL) isUnlocked
+{
+  return _session != NULL;
+}
+
+- (void) changed
+{
+  [[NSNotificationCenter defaultCenter] postNotificationName: VKVaultDidChangeNotification
+                                                      object: self];
+}
+
+#pragma mark Opening and locking
+
+- (void) openWith: (VaultStatus (^)(VaultSession **))open done: (VKDone)done
+{
+  if (_session != NULL || _isBusy)
+    return;
+  _isBusy = YES;
+  [self changed];
+  [NSThread detachNewThreadSelector: @selector(openInBackground:) toTarget: self
+                         withObject: @[[open copy], [done copy]]];
+}
+
+- (void) openInBackground: (NSArray *)work
+{
+  @autoreleasepool
+    {
+      VaultSession *session = NULL;
+      VaultStatus s = ((VaultStatus (^)(VaultSession **))work[0])(&session);
+
+      [self performSelectorOnMainThread: @selector(opened:)
+                             withObject: @[@(s), [NSValue valueWithPointer: session], work[1]]
+                          waitUntilDone: NO];
+    }
+}
+
+- (void) opened: (NSArray *)result
+{
+  NSError *error = nil;
+
+  _isBusy = NO;
+  if (check((VaultStatus)[result[0] intValue], &error))
+    {
+      VaultText *kept = NULL;
+
+      _session = [result[1] pointerValue];
+      if (vault_setting(_session, [draftKey UTF8String], &kept) == VAULT_OK)
+        _draft = [VKDraft fromArchived: vault_text_bytes(kept)];
+      vault_text_free(kept);
+      [self userIsHere];
+      [self reload];
+    }
+  ((VKDone)result[2])(error);
+  [self changed];
+}
+
+- (NSString *) deviceName
+{
+  return [[NSProcessInfo processInfo] hostName] ?: @"";
+}
+
+- (BOOL) makeFolder
+{
+  return [[NSFileManager defaultManager]
+    createDirectoryAtPath: [_path stringByDeletingLastPathComponent]
+    withIntermediateDirectories: YES attributes: @{NSFilePosixPermissions: @0700} error: NULL];
+}
+
+- (void) createWithPassphrase: (NSString *)p done: (VKDone)done
+{
+  NSString *path = _path, *name = [self deviceName];
+
+  [self makeFolder];
+  [self openWith: ^(VaultSession **out) {
+    return withBytes(p, ^(VaultBytes b) {
+      return vault_create([path fileSystemRepresentation], b, [name UTF8String], out);
+    });
+  } done: done];
+}
+
+- (void) unlockWithPassphrase: (NSString *)p done: (VKDone)done
+{
+  NSString *path = _path;
+
+  [self openWith: ^(VaultSession **out) {
+    return withBytes(p, ^(VaultBytes b) {
+      return vault_unlock([path fileSystemRepresentation], b, out);
+    });
+  } done: done];
+}
+
+- (void) restoreCopy: (NSString *)copy recoveryCode: (NSString *)code
+          passphrase: (NSString *)p done: (VKDone)done
+{
+  NSString *path = _path, *name = [self deviceName];
+
+  [self makeFolder];
+  [self openWith: ^(VaultSession **out) {
+    return withBytes(code, ^(VaultBytes c) {
+      return withBytes(p, ^(VaultBytes b) {
+        return vault_restore_copy([path fileSystemRepresentation],
+                                  [copy fileSystemRepresentation], c, b,
+                                  [name UTF8String], out);
+      });
+    });
+  } done: done];
+}
+
+- (void) lock
+{
+  if (_session == NULL)
+    return;
+  /* An empty value removes it. */
+  (void)withBytes([_draft isTouched] ? [_draft archived] : @"", ^(VaultBytes b) {
+    return vault_set_setting(self->_session, [draftKey UTF8String], b);
+  });
+  vault_session_free(_session);
+  _session = NULL;
+  [self forget];
+  [[NSNotificationCenter defaultCenter] postNotificationName: VKVaultDidLockNotification
+                                                      object: self];
+}
+
+- (void) userIsHere
+{
+  _lastSeen = [NSDate date];
+  if (_secondsLeft != 0)
+    {
+      _secondsLeft = 0;
+      [self changed];
+    }
+}
+
+- (void) tick
+{
+  NSTimeInterval left;
+
+  if (_session == NULL || _lockAfter <= 0)
+    return;
+  /* The wall clock keeps running through sleep, so waking late locks too. */
+  left = _lockAfter + [_lastSeen timeIntervalSinceNow];
+  if (left <= 0 || left > _lockAfter + 60)
+    [self lock];
+  else if (left < 60)
+    {
+      _secondsLeft = (NSInteger)ceil(left);
+      [self changed];
+    }
+}
+
+#pragma mark Reading
+
+- (void) reload
+{
+  VaultList *list = NULL;
+  NSMutableArray *all = [NSMutableArray array];
+
+  _hasCategories = NO;
+  if (vault_list(_session, _showsDeleted, &list) == VAULT_OK)
+    {
+      size_t n = vault_list_count(list);
+
+      for (size_t i = 0; i < n; i++)
+        {
+          VaultRow r;
+          VKRow *row = [VKRow new];
+
+          if (vault_list_row(list, i, &r) != VAULT_OK)
+            continue;
+          row.key = keyOf(r.id);
+          row.kind = (VKKind)r.kind;
+          row.title = string(r.title);
+          row.username = string(r.username);
+          row.category = string(r.category);
+          row.network = string(r.network);
+          row.site = string(r.site);
+          row.needsChoice = r.needs_choice;
+          row.foldedTitle = folded(row.title);
+          row.foldedAll = folded([@[row.title, row.username, row.site, row.category, row.network]
+            componentsJoinedByString: @"\n"]);
+          if ([row.category length] > 0)
+            _hasCategories = YES;
+          [all addObject: row];
+        }
+    }
+  vault_list_free(list);
+  /* The core sorts by letters alone; people expect é beside e. */
+  _all = [all sortedArrayUsingComparator: ^(VKRow *a, VKRow *b) {
+    NSComparisonResult r = [a.foldedTitle compare: b.foldedTitle];
+
+    return r != NSOrderedSame ? r : [a.key compare: b.key];
+  }];
+  if (_showsDeleted)
+    {
+      VaultList *live = NULL;
+
+      if (vault_list(_session, false, &live) == VAULT_OK)
+        _live = (NSInteger)vault_list_count(live);
+      vault_list_free(live);
+    }
+  else
+    _live = (NSInteger)[_all count];
+  [self filter];
+}
+
+- (void) filter
+{
+  NSMutableArray *first = [NSMutableArray array], *rest = [NSMutableArray array];
+  NSArray *want = [[folded(_search) componentsSeparatedByCharactersInSet:
+    [NSCharacterSet whitespaceCharacterSet]]
+    filteredArrayUsingPredicate: [NSPredicate predicateWithFormat: @"length > 0"]];
+  NSString *start = [folded(_search) stringByTrimmingCharactersInSet:
+    [NSCharacterSet whitespaceCharacterSet]];
+
+  for (VKRow *r in _all)
+    {
+      BOOL all = YES;
+
+      for (NSString *w in want)
+        if ([r.foldedAll rangeOfString: w].location == NSNotFound)
+          {
+            all = NO;
+            break;
+          }
+      if (!all)
+        continue;
+      if ([want count] > 0 && [r.foldedTitle hasPrefix: start])
+        [first addObject: r];
+      else
+        [rest addObject: r];
+    }
+  if ([want count] == 0 && _hasCategories)
+    /* Uncategorised entries come first, without a heading. Stable, so each
+     * group stays sorted by name. */
+    [rest sortWithOptions: NSSortStable usingComparator: ^(VKRow *a, VKRow *b) {
+      return [folded(a.category) compare: folded(b.category)];
+    }];
+  [first addObjectsFromArray: rest];
+  if (_draft != nil && !_showsDeleted)
+    {
+      VKRow *d = [VKRow new];
+
+      d.key = draftKey;
+      d.kind = _draft.kind;
+      d.title = _draft.kind == VKKindLogin ? @"New password"
+        : [NSString stringWithFormat: @"New %@", _draft.kind == VKKindWiFi ? @"Wi-Fi"
+                                                  : [VKKindName(_draft.kind) lowercaseString]];
+      d.username = d.category = d.network = d.site = @"";
+      d.isDraft = YES;
+      [first insertObject: d atIndex: 0];
+    }
+  _shown = first;
+}
+
+- (NSArray *) rows
+{
+  return _shown;
+}
+
+- (NSInteger) count
+{
+  return _live;
+}
+
+- (void) setSearch: (NSString *)s
+{
+  _search = [s copy] ?: @"";
+  [self filter];
+  [self changed];
+}
+
+- (void) setShowsDeleted: (BOOL)f
+{
+  _showsDeleted = f;
+  [self reload];
+  [self changed];
+}
+
+- (VKRow *) rowForKey: (NSString *)key
+{
+  for (VKRow *r in _shown)
+    if ([r.key isEqual: key])
+      return r;
+  return nil;
+}
+
+- (VKEntry *) entryForKey: (NSString *)key
+{
+  VaultID i = idOf(key);
+  VaultEntry *e = NULL;
+
+  if (_session == NULL || vault_entry(_session, &i, &e) != VAULT_OK)
+    return nil;
+  return [[VKEntry alloc] initWithEntry: e key: key];
+}
+
+- (NSArray *) titlesUsingPassword: (NSString *)password except: (NSString *)key
+{
+  NSMutableArray *titles = [NSMutableArray array];
+
+  if ([password length] == 0)
+    return titles;
+  (void)withBytes(password, ^(VaultBytes want) {
+    for (VKRow *r in self->_all)
+      {
+        VKEntry *e = [r.key isEqual: key] ? nil : [self entryForKey: r.key];
+        VaultBytes have = e != nil ? vault_entry_text(e->_entry, VAULT_PASSWORD)
+                                   : (VaultBytes){ NULL, 0 };
+
+        if (have.length == want.length && have.length > 0
+            && memcmp(have.data, want.data, have.length) == 0)
+          [titles addObject: r.title];
+      }
+    return VAULT_OK;
+  });
+  return titles;
+}
+
+#pragma mark Changing
+
+- (void) say: (NSString *)m
+{
+  _message = [m copy] ?: @"";
+  [self changed];
+}
+
+- (void) did: (NSString *)m undo: (VaultUndo)u
+{
+  [_undo addObject: [NSValue valueWithBytes: &u objCType: @encode(VaultUndo)]];
+  if ([_undo count] > undoMost)
+    [_undo removeObjectAtIndex: 0];
+  _message = m;
+  [self reload];
+  [self changed];
+}
+
+- (VKDraft *) startDraft
+{
+  if (_draft == nil)
+    {
+      _draft = [VKDraft new];
+      _draft->_made = [self generatePassword];
+      [_draft setText: _draft->_made forField: VKFieldPassword];
+      [self filter];
+      [self changed];
+    }
+  return _draft;
+}
+
+- (void) discardDraft
+{
+  _draft = nil;
+  if (_session != NULL)
+    (void)vault_set_setting(_session, [draftKey UTF8String], (VaultBytes){ NULL, 0 });
+  [self filter];
+  [self changed];
+}
+
+static VaultStatus
+setField(VaultEdit *edit, VKField f, NSString *text)
+{
+  NSMutableArray *sites = [NSMutableArray array];
+  NSMutableData *all;
+  NSUInteger n = 0;
+
+  if (f != VKFieldSite)
+    return withBytes(text, ^(VaultBytes b) { return vault_edit_text(edit, f, b); });
+  for (NSString *s in [text componentsSeparatedByString: @","])
+    if ([tidySite(s) length] > 0)
+      [sites addObject: [tidySite(s) dataUsingEncoding: NSUTF8StringEncoding]];
+  all = [NSMutableData dataWithLength: MAX([sites count], 1) * sizeof(VaultBytes)];
+  for (NSData *d in sites)
+    ((VaultBytes *)[all mutableBytes])[n++] = (VaultBytes){ [d bytes], [d length] };
+  return vault_edit_sites(edit, [all bytes], [sites count]);
+}
+
+- (NSString *) saveDraft: (NSError **)error
+{
+  VKDraft *d = _draft;
+  VaultEdit *edit;
+  VaultUndo undo;
+  VaultStatus s;
+  NSString *title;
+
+  if (d == nil || _session == NULL)
+    {
+      check(VAULT_NOT_FOUND, error);
+      return nil;
+    }
+  title = [[d textForField: VKFieldTitle] stringByTrimmingCharactersInSet:
+    [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if ([title length] == 0)
+    title = tidySite([d textForField: VKFieldSite]);
+  if ([title length] == 0)
+    title = [d textForField: VKFieldNetwork];
+  if ([title length] == 0)
+    {
+      if (error != NULL)
+        *error = [NSError errorWithDomain: VKErrorDomain code: VAULT_BAD_ARGUMENT
+          userInfo: @{NSLocalizedDescriptionKey: @"Give it a name, so you can find it again."}];
+      return nil;
+    }
+  edit = vault_edit_new();
+  s = vault_edit_kind(edit, (VaultKind)d.kind);
+  if (s == VAULT_OK)
+    s = setField(edit, VKFieldTitle, title);
+  /* What was typed for another kind before the user changed their mind
+   * doesn't come along. */
+  for (NSNumber *f in VKFieldsOfKind(d.kind))
+    if (s == VAULT_OK && [[d textForField: [f integerValue]] length] > 0)
+      s = setField(edit, [f integerValue], [d textForField: [f integerValue]]);
+  if (s == VAULT_OK)
+    s = vault_add(_session, edit, &undo);
+  vault_edit_free(edit);
+  if (!check(s, error))
+    return nil;
+  [self discardDraft];
+  [self did: [NSString stringWithFormat: @"Added %@.", title] undo: undo];
+  return keyOf(undo.entry);
+}
+
+- (BOOL) setText: (NSString *)text forField: (VKField)f ofKey: (NSString *)key
+           error: (NSError **)error
+{
+  VaultID i = idOf(key);
+  VaultEdit *edit;
+  VaultUndo undo;
+  bool changed = false;
+  VaultStatus s;
+
+  if (f != VKFieldText && f != VKFieldNotes && f != VKFieldPassword)
+    text = [text stringByTrimmingCharactersInSet:
+      [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+  if (f == VKFieldTitle && [text length] == 0)
+    {
+      if (error != NULL)
+        *error = [NSError errorWithDomain: VKErrorDomain code: VAULT_BAD_ARGUMENT
+          userInfo: @{NSLocalizedDescriptionKey: @"An entry needs a name."}];
+      return NO;
+    }
+  edit = vault_edit_new();
+  s = setField(edit, f, text);
+  if (s == VAULT_OK)
+    s = vault_change(_session, &i, edit, &changed, &undo);
+  vault_edit_free(edit);
+  if (!check(s, error))
+    return NO;
+  if (changed)
+    {
+      NSString *what = f == VKFieldPassword ? @"Password replaced."
+        : [NSString stringWithFormat: [text length] > 0 ? @"%@ changed." : @"%@ removed.",
+                    VKFieldLabel(f)];
+
+      [self did: what undo: undo];
+    }
+  return YES;
+}
+
+- (NSString *) titleOf: (NSString *)key
+{
+  return [self entryForKey: key].title ?: @"";
+}
+
+- (BOOL) deleteKey: (NSString *)key error: (NSError **)error
+{
+  VaultID i = idOf(key);
+  VaultUndo undo;
+  NSString *title = [self titleOf: key];
+
+  if (!check(vault_delete(_session, &i, &undo), error))
+    return NO;
+  [self did: [NSString stringWithFormat: @"Deleted %@. It can be brought back for 30 days.", title]
+       undo: undo];
+  return YES;
+}
+
+- (BOOL) restoreKey: (NSString *)key error: (NSError **)error
+{
+  VaultID i = idOf(key);
+  VaultUndo undo;
+  NSString *title = [self titleOf: key];
+
+  if (!check(vault_restore(_session, &i, &undo), error))
+    return NO;
+  [self did: [NSString stringWithFormat: @"%@ is back.", title] undo: undo];
+  return YES;
+}
+
+- (BOOL) purgeKey: (NSString *)key error: (NSError **)error
+{
+  VaultID i = idOf(key);
+  NSString *title = [self titleOf: key];
+
+  if (!check(vault_purge(_session, &i), error))
+    return NO;
+  /* Nothing before this about the entry can be undone any more. */
+  [_undo filterUsingPredicate: [NSPredicate predicateWithBlock: ^BOOL(NSValue *v, NSDictionary *b) {
+    VaultUndo u;
+
+    (void)b;
+    [v getValue: &u];
+    return memcmp(u.entry.bytes, i.bytes, 16) != 0;
+  }]];
+  _message = [NSString stringWithFormat: @"Deleted %@ forever.", title];
+  [self reload];
+  [self changed];
+  return YES;
+}
+
+- (BOOL) canUndo
+{
+  return [_undo count] > 0;
+}
+
+- (NSString *) undo: (NSError **)error
+{
+  VaultUndo u, again;
+
+  if (![self canUndo])
+    return nil;
+  [[_undo lastObject] getValue: &u];
+  if (!check(vault_undo(_session, &u, &again), error))
+    return nil;
+  [_undo removeLastObject];
+  _message = @"Undone.";
+  [self reload];
+  [self changed];
+  return keyOf(u.entry);
+}
+
+- (NSString *) generatePassword
+{
+  VaultText *t = NULL;
+  NSString *s;
+
+  if (vault_generate(&t) != VAULT_OK)
+    return @"";
+  s = string(vault_text_bytes(t));
+  vault_text_free(t);
+  return s;
+}
+
+#pragma mark Copying
+
+- (BOOL) copyBytes: (VaultBytes)b named: (NSString *)name error: (NSError **)error
+{
+  if (b.length == 0)
+    return check(VAULT_NOT_FOUND, error);
+  if (!check(vault_copy([_tool fileSystemRepresentation], b), error))
+    return NO;
+  [self say: [NSString stringWithFormat:
+    @"%@ copied. It leaves the clipboard in 30 seconds.", name]];
+  return YES;
+}
+
+- (BOOL) copyField: (VKField)f ofKey: (NSString *)key error: (NSError **)error
+{
+  VKEntry *e = [self entryForKey: key];
+
+  if (e == nil)
+    return check(VAULT_NOT_FOUND, error);
+  if (![e hasField: f])
+    {
+      if (error != NULL)
+        *error = [NSError errorWithDomain: VKErrorDomain code: VAULT_NOT_FOUND userInfo:
+          @{NSLocalizedDescriptionKey: [NSString stringWithFormat: @"%@ has no %@ to copy.",
+            e.title, [VKFieldLabel(f) lowercaseString]]}];
+      return NO;
+    }
+  return [self copyBytes: [e bytesForField: f] named: VKFieldLabel(f) error: error];
+}
+
+- (BOOL) copyEarlier: (NSInteger)index ofKey: (NSString *)key error: (NSError **)error
+{
+  VKEntry *e = [self entryForKey: key];
+
+  if (e == nil)
+    return check(VAULT_NOT_FOUND, error);
+  return [self copyBytes: vault_entry_earlier(e->_entry, VAULT_PASSWORD, (size_t)index, NULL)
+                   named: @"Earlier password" error: error];
+}
+
+- (BOOL) copyText: (NSString *)text named: (NSString *)name error: (NSError **)error
+{
+  __block BOOL ok = NO;
+  __block NSError *why = nil;
+
+  (void)withBytes(text, ^(VaultBytes b) {
+    NSError *e = nil;
+
+    ok = [self copyBytes: b named: name error: &e];
+    why = e;
+    return VAULT_OK;
+  });
+  if (!ok && error != NULL)
+    *error = why;
+  return ok;
+}
+
+#pragma mark Safety and files
+
+- (BOOL) hasRecoveryCode
+{
+  return vault_has_recovery_code(_session);
+}
+
+- (BOOL) hasSavedCopy
+{
+  VaultText *t = NULL;
+  BOOL has = _session != NULL && vault_setting(_session, "saved-copy", &t) == VAULT_OK;
+
+  vault_text_free(t);
+  return has;
+}
+
+- (NSString *) addRecoveryCode: (NSError **)error
+{
+  VaultText *t = NULL;
+  NSString *code;
+
+  if (!check(vault_add_recovery_code(_session, &t), error))
+    return nil;
+  code = string(vault_text_bytes(t));
+  vault_text_free(t);
+  /* Copies made before now don't know the code. */
+  (void)vault_set_setting(_session, "saved-copy", (VaultBytes){ NULL, 0 });
+  [self changed];
+  return code;
+}
+
+- (BOOL) writeCopyTo: (NSString *)path error: (NSError **)error
+{
+  NSString *now = [NSString stringWithFormat: @"%.0f", [[NSDate date] timeIntervalSince1970]];
+
+  if (!check(vault_write_copy(_session, [path fileSystemRepresentation]), error))
+    return NO;
+  (void)withBytes(now, ^(VaultBytes b) {
+    return vault_set_setting(self->_session, "saved-copy", b);
+  });
+  [self say: [NSString stringWithFormat: @"Saved a copy as %@.", [path lastPathComponent]]];
+  return YES;
+}
+
+- (BOOL) exportKeePassTo: (NSString *)path password: (NSString *)p error: (NSError **)error
+{
+  VaultStatus s = withBytes(p, ^(VaultBytes b) {
+    return vault_export_keepass(self->_session, [path fileSystemRepresentation], b);
+  });
+
+  if (!check(s, error))
+    return NO;
+  [self say: [NSString stringWithFormat: @"Wrote %@.", [path lastPathComponent]]];
+  return YES;
+}
+
+- (BOOL) exportCSVTo: (NSString *)path error: (NSError **)error
+{
+  if (!check(vault_export_csv(_session, [path fileSystemRepresentation]), error))
+    return NO;
+  [self say: [NSString stringWithFormat:
+    @"Wrote %@. Anyone who opens it can read every password.", [path lastPathComponent]]];
+  return YES;
+}
+
++ (BOOL) fileNeedsPassword: (NSString *)path
+{
+  return vault_is_keepass([path fileSystemRepresentation]);
+}
+
+- (void) importFile: (NSString *)path password: (NSString *)p
+               done: (void (^)(VKReport *, NSError *))done
+{
+  __block VaultReport *r = NULL;
+  VKReport *report = nil;
+  NSError *error = nil;
+  VaultStatus s = withBytes(p, ^(VaultBytes b) {
+    return vault_import(self->_session, [path fileSystemRepresentation], b, NULL, &r);
+  });
+
+  if (s == VAULT_WRONG_KEY)
+    error = [NSError errorWithDomain: VKErrorDomain code: s userInfo:
+      @{NSLocalizedDescriptionKey: @"That password doesn’t open this file."}];
+  else if (check(s, &error))
+    {
+      NSMutableArray *lines = [NSMutableArray array];
+
+      for (size_t i = 0; i < vault_report_line_count(r); i++)
+        [lines addObject: string(vault_report_line(r, i))];
+      report = [VKReport new];
+      report.added = (NSInteger)vault_report_added(r);
+      report.already = (NSInteger)vault_report_already(r);
+      report.lines = lines;
+      [self reload];
+      [self say: report.added == 1 ? @"Brought in 1 entry."
+        : [NSString stringWithFormat: @"Brought in %ld entries.", (long)report.added]];
+    }
+  vault_report_free(r);
+  done(report, error);
+}
+
+#pragma mark The status bar
+
+- (NSString *) message
+{
+  return _message;
+}
+
+- (NSString *) reminder
+{
+  if (_session == NULL)
+    return @"";
+  if (_secondsLeft > 0)
+    return [NSString stringWithFormat: @"Locks in %ld seconds", (long)_secondsLeft];
+  if (![self hasRecoveryCode])
+    return @"No recovery code yet";
+  if (![self hasSavedCopy])
+    return @"No saved copy yet";
+  return @"";
+}
+
+@end
+
+void
+VKProtectProcess(void)
+{
+  (void)vault_protect_process();
+}

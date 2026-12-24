@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["core/crypto-use", "core/model", "core/verify", "core/store", "core/convert", "cli"]
+members = ["core/crypto-use", "core/model", "core/verify", "core/store", "core/convert", "core/clip", "core/ffi", "cli"]
 
 [workspace.package]
 version = "0.0.1"
@@ -19,6 +19,7 @@ vault-model = { path = "core/model" }
 vault-verify = { path = "core/verify" }
 vault-store = { path = "core/store" }
 vault-convert = { path = "core/convert" }
+vault-clip = { path = "core/clip" }
 zeroize = "1.9.2"
 
 [workspace.lints.rust]

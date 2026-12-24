@@ -1,14 +1,13 @@
 //! `vault`, the command-line tool. It does what the apps do.
 
 mod ask;
-mod clip;
 
 use lexopt::prelude::*;
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use vault_convert::{csv, keepass};
+use vault_clip as clip;
+use vault_convert::{csv, keepass, save};
 use vault_crypto::passphrase::Cost;
 use vault_model::entry::Editor;
 use vault_model::{EntryId, Kind, Summary, Value, field};
@@ -325,7 +324,7 @@ fn get(s: &Session, a: &Args, words: &[String]) -> Outcome {
         if a.show {
             writeln!(out, "{text}")?;
         } else {
-            clip::copy(text.as_bytes())?;
+            clip::copy(&std::env::current_exe()?, text.as_bytes())?;
             eprintln!(
                 "Copied. It leaves the clipboard in {} seconds.",
                 clip::SECONDS
@@ -422,7 +421,7 @@ fn import(s: &mut Session, a: &Args) -> Outcome {
     let path = Path::new(a.words.get(1).ok_or("which file?")?);
     let file = Zeroizing::new(std::fs::read(path)?);
     let vault = s.default_vault()?;
-    let read = if file.starts_with(&[0x03, 0xd9, 0xa2, 0x9a]) {
+    let read = if keepass::is(&file) {
         let password = ask::secret("KeePass password")?;
         let password = core::str::from_utf8(password.as_slice())?;
         let key = a.key_file.as_ref().map(std::fs::read).transpose()?;
@@ -449,29 +448,6 @@ fn import(s: &mut Session, a: &Args) -> Outcome {
     Ok(())
 }
 
-/// Write a file only its owner can read, all of it or none, over nothing.
-fn save(path: &Path, bytes: &[u8]) -> Outcome {
-    if path.exists() {
-        return Err(format!("{} already exists", path.display()).into());
-    }
-    let dir = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    // Made with mode 0600.
-    let mut f = tempfile::NamedTempFile::new_in(dir)?;
-    f.write_all(bytes)?;
-    f.as_file().sync_all()?;
-    f.persist_noclobber(path)?;
-    std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(0)
-        .open(dir)?
-        .sync_all()?;
-    println!("Wrote {}.", path.display());
-    Ok(())
-}
-
 fn export(s: &Session, words: &[String]) -> Outcome {
     let path = Path::new(words.first().ok_or("write to which file?")?);
     if path.exists() {
@@ -490,18 +466,20 @@ fn export(s: &Session, words: &[String]) -> Outcome {
             save(
                 path,
                 &keepass::write(s, core::str::from_utf8(password.as_slice())?)?,
-            )
+            )?;
         }
         "csv" => {
             eprintln!("Anyone who gets a CSV file can read every password in it.");
             if ask::is_terminal() && !ask::yes("Write it anyway?")? {
                 return Err("nothing was written".into());
             }
-            save(path, &csv::write(s)?)
+            save(path, &csv::write(s)?)?;
         }
-        "vaultcopy" => save(path, &s.saved_copy()?),
-        _ => Err("the file's name must end in .kdbx, .csv or .vaultcopy".into()),
+        "vaultcopy" => save(path, &s.saved_copy()?)?,
+        _ => return Err("the file's name must end in .kdbx, .csv or .vaultcopy".into()),
     }
+    println!("Wrote {}.", path.display());
+    Ok(())
 }
 
 fn check(s: &Session) -> Outcome {
@@ -589,10 +567,7 @@ fn run() -> Outcome {
         print!("{HELP}");
         return Ok(());
     }
-    // Keep other programs of this user from reading our memory, and keep it
-    // out of crash dumps.
-    #[cfg(target_os = "linux")]
-    rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
+    clip::protect_process()?;
     let rest = a.words.get(1..).unwrap_or_default();
     match command.as_str() {
         clip::HOLD => clip::hold(),

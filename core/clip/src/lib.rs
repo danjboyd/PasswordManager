@@ -1,20 +1,26 @@
-//! Copying a secret. A second copy of this program holds the clipboard and
-//! leaves after 30 seconds, or as soon as something else is copied.
+//! Copying a secret. A second program holds the clipboard and leaves after 30
+//! seconds, or as soon as something else is copied. When it leaves, its memory
+//! goes with it, and it still clears the clipboard if the app has crashed.
 
 use arboard::{Clipboard, SetExtLinux};
 use std::io::{self, BufRead, Read, Write};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 /// How long a copied secret stays.
 pub const SECONDS: u64 = 30;
-/// How the second copy is started. Not for people.
+/// The argument that makes the `vault` command hold the clipboard.
 pub const HOLD: &str = "hold-clipboard";
 
 /// Copy a secret, then return while a second program keeps it available.
-pub fn copy(secret: &[u8]) -> io::Result<()> {
-    let mut child = Command::new(std::env::current_exe()?)
+/// `vault` is the path of the `vault` command.
+///
+/// # Errors
+/// If the program can't be started, or there's no clipboard.
+pub fn copy(vault: &Path, secret: &[u8]) -> io::Result<()> {
+    let mut child = Command::new(vault)
         .arg(HOLD)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -29,6 +35,8 @@ pub fn copy(secret: &[u8]) -> io::Result<()> {
         io::BufReader::new(out).read_line(&mut ready)?;
     }
     if ready.trim() == "ready" {
+        // Collect it when it leaves, so an app doesn't gather dead children.
+        std::thread::spawn(move || child.wait());
         Ok(())
     } else {
         Err(io::Error::other("there is no clipboard to copy to here"))
@@ -36,6 +44,9 @@ pub fn copy(secret: &[u8]) -> io::Result<()> {
 }
 
 /// Hold the clipboard. Runs in the second program.
+///
+/// # Errors
+/// If there's no clipboard. Doesn't return otherwise.
 pub fn hold() -> Result<(), Box<dyn std::error::Error>> {
     // Closing the terminal shouldn't take the clipboard with it.
     let _ = rustix::process::setsid();
@@ -63,4 +74,15 @@ pub fn hold() -> Result<(), Box<dyn std::error::Error>> {
     // secret to the clipboard manager to keep.
     #[allow(clippy::exit)]
     std::process::exit(0)
+}
+
+/// Keep other programs of this user from reading this program's memory, and
+/// keep it out of crash dumps.
+///
+/// # Errors
+/// If the system refuses.
+pub fn protect_process() -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
+    Ok(())
 }

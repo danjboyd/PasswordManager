@@ -1,0 +1,1053 @@
+//! The C interface. `include/vault.h` is the contract: who frees what, and
+//! what may be NULL. Here every pointer is checked for NULL, every call is
+//! wrapped so a panic can't cross into C, and nothing else happens.
+
+use core::ffi::{CStr, c_char};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use vault_convert::{csv, keepass, save};
+use vault_crypto::passphrase::Cost;
+use vault_model::entry::Editor;
+use vault_model::{Blob, Entry, EntryId, Kind, Summary, Value, field};
+use vault_store::seal::{locked_blob, secret_text};
+use vault_store::session::read_recovery_code;
+use vault_store::{Locked, Session, Undo, generate};
+use zeroize::Zeroizing;
+
+/// As in `vault.h`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum VaultStatus {
+    Ok = 0,
+    WrongKey = 1,
+    NotFound = 2,
+    Exists = 3,
+    ReadOnly = 4,
+    InUse = 5,
+    NotAVault = 6,
+    Damaged = 7,
+    TooLarge = 8,
+    Storage = 9,
+    Crypto = 10,
+    BadArgument = 11,
+    Unreadable = 12,
+    NoClipboard = 13,
+    Bug = 14,
+}
+
+type Outcome<T = ()> = Result<T, VaultStatus>;
+
+impl From<vault_store::Error> for VaultStatus {
+    fn from(e: vault_store::Error) -> Self {
+        use vault_store::Error as E;
+        match e {
+            E::WrongKey => Self::WrongKey,
+            E::NotFound => Self::NotFound,
+            E::Exists => Self::Exists,
+            E::ReadOnly => Self::ReadOnly,
+            E::InUse => Self::InUse,
+            E::NotAVault => Self::NotAVault,
+            E::Damaged(_) => Self::Damaged,
+            E::TooLarge => Self::TooLarge,
+            E::Storage(_) => Self::Storage,
+            E::Crypto(_) => Self::Crypto,
+        }
+    }
+}
+
+impl From<vault_crypto::Error> for VaultStatus {
+    fn from(e: vault_crypto::Error) -> Self {
+        vault_store::Error::from(e).into()
+    }
+}
+
+impl From<vault_convert::Error> for VaultStatus {
+    fn from(e: vault_convert::Error) -> Self {
+        match e {
+            vault_convert::Error::WrongKey => Self::WrongKey,
+            vault_convert::Error::Unreadable(_) => Self::Unreadable,
+            vault_convert::Error::Vault(e) => e.into(),
+        }
+    }
+}
+
+impl From<std::io::Error> for VaultStatus {
+    fn from(e: std::io::Error) -> Self {
+        match e.kind() {
+            std::io::ErrorKind::NotFound => Self::NotFound,
+            std::io::ErrorKind::AlreadyExists => Self::Exists,
+            _ => Self::Storage,
+        }
+    }
+}
+
+/// Run a call, turning a panic into a status.
+fn call(f: impl FnOnce() -> Outcome) -> VaultStatus {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(Ok(())) => VaultStatus::Ok,
+        Ok(Err(s)) => s,
+        Err(_) => VaultStatus::Bug,
+    }
+}
+
+/// Run a call that can't fail, with a value for a panic or a NULL.
+fn ask<T>(otherwise: T, f: impl FnOnce() -> Option<T>) -> T {
+    catch_unwind(AssertUnwindSafe(f))
+        .ok()
+        .flatten()
+        .unwrap_or(otherwise)
+}
+
+/// As in `vault.h`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct VaultBytes {
+    data: *const u8,
+    length: usize,
+}
+
+impl VaultBytes {
+    const NONE: Self = Self {
+        data: core::ptr::null(),
+        length: 0,
+    };
+
+    fn of(b: &[u8]) -> Self {
+        Self {
+            data: b.as_ptr(),
+            length: b.len(),
+        }
+    }
+
+    fn of_value(v: Option<&Value>) -> Self {
+        v.and_then(Value::as_text)
+            .map_or(Self::NONE, |t| Self::of(t.as_bytes()))
+    }
+
+    /// # Safety
+    /// `data` is NULL or points to `length` bytes that live for `'a`.
+    unsafe fn get<'a>(self) -> Outcome<&'a [u8]> {
+        if self.data.is_null() {
+            return if self.length == 0 {
+                Ok(&[])
+            } else {
+                Err(VaultStatus::BadArgument)
+            };
+        }
+        if isize::try_from(self.length).is_err() {
+            return Err(VaultStatus::BadArgument);
+        }
+        // SAFETY: not NULL, not too long, and the caller vouches for the rest.
+        Ok(unsafe { core::slice::from_raw_parts(self.data, self.length) })
+    }
+
+    /// # Safety
+    /// As [`VaultBytes::get`].
+    unsafe fn text<'a>(self) -> Outcome<&'a str> {
+        // SAFETY: the caller's contract is the same.
+        let b = unsafe { self.get() }?;
+        core::str::from_utf8(b).map_err(|_| VaultStatus::BadArgument)
+    }
+}
+
+/// As in `vault.h`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct VaultId {
+    bytes: [u8; 16],
+}
+
+/// As in `vault.h`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct VaultUndo {
+    entry: VaultId,
+    revision: VaultId,
+}
+
+impl From<Undo> for VaultUndo {
+    fn from(u: Undo) -> Self {
+        Self {
+            entry: VaultId { bytes: u.entry.0 },
+            revision: VaultId {
+                bytes: u.revision.0,
+            },
+        }
+    }
+}
+
+/// # Safety
+/// `p` is NULL or points to a live `T` that nothing else is changing.
+unsafe fn object<'a, T>(p: *const T) -> Outcome<&'a T> {
+    // SAFETY: `as_ref` checks for NULL; the caller vouches for the rest.
+    unsafe { p.as_ref() }.ok_or(VaultStatus::BadArgument)
+}
+
+/// # Safety
+/// `p` is NULL or points to a live `T` that nothing else is using.
+unsafe fn object_mut<'a, T>(p: *mut T) -> Outcome<&'a mut T> {
+    // SAFETY: `as_mut` checks for NULL; the caller vouches for the rest.
+    unsafe { p.as_mut() }.ok_or(VaultStatus::BadArgument)
+}
+
+/// # Safety
+/// `p` is NULL or a C string that lives for `'a`.
+unsafe fn string<'a>(p: *const c_char) -> Outcome<&'a str> {
+    if p.is_null() {
+        return Err(VaultStatus::BadArgument);
+    }
+    // SAFETY: not NULL, and the caller vouches for the closing zero.
+    let s = unsafe { CStr::from_ptr(p) };
+    s.to_str().map_err(|_| VaultStatus::BadArgument)
+}
+
+/// Hand an object to the caller. The slot is cleared first, so it's NULL if
+/// `make` fails.
+///
+/// # Safety
+/// `out` is NULL or a place for a pointer.
+unsafe fn give<T>(out: *mut *mut T, make: impl FnOnce() -> Outcome<T>) -> Outcome {
+    if out.is_null() {
+        return Err(VaultStatus::BadArgument);
+    }
+    // SAFETY: checked above.
+    unsafe { out.write(core::ptr::null_mut()) };
+    let made = Box::into_raw(Box::new(make()?));
+    // SAFETY: as before.
+    unsafe { out.write(made) };
+    Ok(())
+}
+
+/// Put a plain value where the caller asked.
+///
+/// # Safety
+/// `out` is NULL or a place for a `T`.
+unsafe fn put<T>(out: *mut T, value: T) {
+    if !out.is_null() {
+        // SAFETY: checked above.
+        unsafe { out.write(value) };
+    }
+}
+
+/// # Safety
+/// `p` is NULL or came from [`give`] and hasn't been freed.
+unsafe fn free<T>(p: *mut T) {
+    if !p.is_null() {
+        // SAFETY: `give` made it with `Box::into_raw`.
+        let owned = unsafe { Box::from_raw(p) };
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(owned)));
+    }
+}
+
+// ---- Text ------------------------------------------------------------------
+
+/// Text the core made.
+#[derive(Debug)]
+pub struct VaultText(Blob);
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_text_bytes(text: *const VaultText) -> VaultBytes {
+    ask(VaultBytes::NONE, || {
+        // SAFETY: vault.h's contract.
+        unsafe { object(text) }
+            .ok()
+            .map(|t| VaultBytes::of(t.0.as_slice()))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_text_free(text: *mut VaultText) {
+    // SAFETY: vault.h's contract.
+    unsafe { free(text) }
+}
+
+fn text_of(v: Value) -> Outcome<VaultText> {
+    match v {
+        Value::Text(b) => Ok(VaultText(b)),
+        _ => Err(VaultStatus::Bug),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_generate(out: *mut *mut VaultText) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe { give(out, || text_of(generate::words()?)) })
+}
+
+// ---- Sessions --------------------------------------------------------------
+
+/// An unlocked vault.
+#[derive(Debug)]
+pub struct VaultSession(Session);
+
+fn name(device: &str) -> &str {
+    if device.is_empty() {
+        "This computer"
+    } else {
+        device
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_create(
+    path: *const c_char,
+    passphrase: VaultBytes,
+    device_name: *const c_char,
+    out: *mut *mut VaultSession,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract, for every pointer here.
+    call(|| unsafe {
+        give(out, || {
+            let (path, pass) = (string(path)?, passphrase.get()?);
+            let device = name(string(device_name)?);
+            if pass.is_empty() {
+                return Err(VaultStatus::BadArgument);
+            }
+            let s = Session::create(Path::new(path), pass, device, Cost::calibrate()?)?;
+            Ok(VaultSession(s))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_unlock(
+    path: *const c_char,
+    passphrase: VaultBytes,
+    out: *mut *mut VaultSession,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let locked = Locked::open(Path::new(string(path)?))?;
+            let mut s = locked.unlock(passphrase.get()?).map_err(|(_, e)| e)?;
+            s.tidy()?;
+            Ok(VaultSession(s))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_restore_copy(
+    path: *const c_char,
+    copy: *const c_char,
+    recovery_code: VaultBytes,
+    passphrase: VaultBytes,
+    device_name: *const c_char,
+    out: *mut *mut VaultSession,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let file = std::fs::read(string(copy)?)?;
+            let code = read_recovery_code(recovery_code.text()?)?;
+            let pass = passphrase.get()?;
+            if pass.is_empty() {
+                return Err(VaultStatus::BadArgument);
+            }
+            let s = Session::restore_copy(
+                Path::new(string(path)?),
+                &file,
+                code.as_slice(),
+                pass,
+                name(string(device_name)?),
+                Cost::calibrate()?,
+            )?;
+            Ok(VaultSession(s))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_session_free(session: *mut VaultSession) {
+    // SAFETY: vault.h's contract.
+    unsafe { free(session) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_set_passphrase(
+    session: *mut VaultSession,
+    passphrase: VaultBytes,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (s, pass) = unsafe { (object_mut(session)?, passphrase.get()?) };
+        if pass.is_empty() {
+            return Err(VaultStatus::BadArgument);
+        }
+        Ok(s.0.set_passphrase(pass, Cost::calibrate()?)?)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_is_passphrase(
+    session: *const VaultSession,
+    passphrase: VaultBytes,
+    out: *mut bool,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        put(out, false);
+        put(out, object(session)?.0.is_passphrase(passphrase.get()?)?);
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_has_recovery_code(session: *const VaultSession) -> bool {
+    ask(false, || {
+        // SAFETY: vault.h's contract.
+        unsafe { object(session) }
+            .ok()
+            .map(|s| s.0.has_recovery_code())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_add_recovery_code(
+    session: *mut VaultSession,
+    out: *mut *mut VaultText,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let code = object_mut(session)?.0.add_recovery_code()?;
+            text_of(secret_text(&code)?)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_setting(
+    session: *const VaultSession,
+    name: *const c_char,
+    out: *mut *mut VaultText,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let v = object(session)?.0.setting(string(name)?)?;
+            v.filter(|v| !v.is_empty())
+                .map(|v| VaultText(locked_blob(v)))
+                .ok_or(VaultStatus::NotFound)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_set_setting(
+    session: *mut VaultSession,
+    name: *const c_char,
+    value: VaultBytes,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        Ok(object_mut(session)?
+            .0
+            .set_setting(string(name)?, value.get()?)?)
+    })
+}
+
+// ---- The list --------------------------------------------------------------
+
+/// The list as it was when asked for.
+#[derive(Debug)]
+pub struct VaultList(Vec<(EntryId, Summary, bool)>);
+
+/// As in `vault.h`.
+#[repr(C)]
+#[derive(Debug)]
+pub struct VaultRow {
+    id: VaultId,
+    kind: i32,
+    needs_choice: bool,
+    changed: u64,
+    title: VaultBytes,
+    username: VaultBytes,
+    category: VaultBytes,
+    network: VaultBytes,
+    site: VaultBytes,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_list(
+    session: *const VaultSession,
+    deleted: bool,
+    out: *mut *mut VaultList,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let s = &object(session)?.0;
+            let rows = if deleted { s.deleted() } else { s.list() };
+            rows.into_iter()
+                .map(|l| Ok((l.id, l.summary.clone(), s.needs_choice(l.id)?)))
+                .collect::<Outcome<_>>()
+                .map(VaultList)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_list_count(list: *const VaultList) -> usize {
+    // SAFETY: vault.h's contract.
+    ask(0, || unsafe { object(list) }.ok().map(|l| l.0.len()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_list_row(
+    list: *const VaultList,
+    index: usize,
+    out: *mut VaultRow,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let list = unsafe { object(list)? };
+        let (id, s, needs_choice) = list.0.get(index).ok_or(VaultStatus::NotFound)?;
+        let text = |f| VaultBytes::of_value(s.get(f));
+        let row = VaultRow {
+            id: VaultId { bytes: id.0 },
+            kind: s.kind() as i32,
+            needs_choice: *needs_choice,
+            changed: s.time(field::CHANGED).unwrap_or(0),
+            title: text(field::TITLE),
+            username: text(field::USERNAME),
+            category: text(field::CATEGORY),
+            network: text(field::NETWORK),
+            site: s
+                .sites()
+                .first()
+                .map_or(VaultBytes::NONE, |t| VaultBytes::of(t.as_bytes())),
+        };
+        // SAFETY: vault.h's contract.
+        unsafe { put(out, row) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_list_free(list: *mut VaultList) {
+    // SAFETY: vault.h's contract.
+    unsafe { free(list) }
+}
+
+// ---- One entry -------------------------------------------------------------
+
+/// An opened entry.
+#[derive(Debug)]
+pub struct VaultEntry(Entry);
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry(
+    session: *const VaultSession,
+    id: *const VaultId,
+    out: *mut *mut VaultEntry,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let id = EntryId(object(id)?.bytes);
+            Ok(VaultEntry(object(session)?.0.entry(id)?))
+        })
+    })
+}
+
+/// Read something from an entry.
+///
+/// # Safety
+/// `entry` is NULL or a live entry.
+unsafe fn read<T>(
+    entry: *const VaultEntry,
+    otherwise: T,
+    f: impl FnOnce(&'static Entry) -> Option<T>,
+) -> T {
+    ask(otherwise, || {
+        // SAFETY: the caller's contract. `'static` stands for "until freed":
+        // what `f` borrows leaves only in a `VaultBytes`, with the same rule.
+        unsafe { object(entry) }.ok().and_then(|e| f(&e.0))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_kind(entry: *const VaultEntry) -> i32 {
+    // SAFETY: vault.h's contract.
+    unsafe { read(entry, 1, |e| Some(e.summary.kind() as i32)) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_changed(entry: *const VaultEntry) -> u64 {
+    // SAFETY: vault.h's contract.
+    unsafe { read(entry, 0, |e| e.summary.time(field::CHANGED)) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_password_changed(entry: *const VaultEntry) -> u64 {
+    // SAFETY: vault.h's contract.
+    unsafe { read(entry, 0, |e| e.summary.time(field::PASSWORD_CHANGED)) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_text(entry: *const VaultEntry, f: u64) -> VaultBytes {
+    // SAFETY: vault.h's contract.
+    unsafe {
+        read(entry, VaultBytes::NONE, |e| {
+            Some(VaultBytes::of_value(if f < field::FIRST_SECRET {
+                e.summary.get(f)
+            } else {
+                e.secrets.get(f)
+            }))
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_site_count(entry: *const VaultEntry) -> usize {
+    // SAFETY: vault.h's contract.
+    unsafe { read(entry, 0, |e| Some(e.summary.sites().len())) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_site(entry: *const VaultEntry, index: usize) -> VaultBytes {
+    // SAFETY: vault.h's contract.
+    unsafe {
+        read(entry, VaultBytes::NONE, |e| {
+            e.summary
+                .sites()
+                .get(index)
+                .map(|s| VaultBytes::of(s.as_bytes()))
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_choice_count(entry: *const VaultEntry, f: u64) -> usize {
+    // SAFETY: vault.h's contract.
+    unsafe { read(entry, 0, |e| Some(e.secrets.choices(f).len())) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_choice(
+    entry: *const VaultEntry,
+    f: u64,
+    index: usize,
+    time: *mut u64,
+) -> VaultBytes {
+    // SAFETY: vault.h's contract.
+    unsafe {
+        put(time, 0);
+        read(entry, VaultBytes::NONE, |e| {
+            let set = *e.secrets.choices(f).get(index)?;
+            put(time, set.time);
+            Some(VaultBytes::of_value(Some(&set.value)))
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_earlier_count(entry: *const VaultEntry, f: u64) -> usize {
+    // SAFETY: vault.h's contract.
+    unsafe { read(entry, 0, |e| Some(e.secrets.earlier(f).count())) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_earlier(
+    entry: *const VaultEntry,
+    f: u64,
+    index: usize,
+    time: *mut u64,
+) -> VaultBytes {
+    // SAFETY: vault.h's contract.
+    unsafe {
+        put(time, 0);
+        read(entry, VaultBytes::NONE, |e| {
+            let set = e.secrets.earlier(f).nth(index)?;
+            put(time, set.time);
+            Some(VaultBytes::of_value(Some(&set.value)))
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_free(entry: *mut VaultEntry) {
+    // SAFETY: vault.h's contract.
+    unsafe { free(entry) }
+}
+
+// ---- Changes ---------------------------------------------------------------
+
+/// Values waiting to be set.
+#[derive(Debug, Default)]
+pub struct VaultEdit {
+    kind: Option<Kind>,
+    sites: Option<Vec<String>>,
+    fields: Vec<(u64, Value)>,
+}
+
+impl VaultEdit {
+    fn apply(&self, e: &mut Editor) {
+        if let Some(k) = self.kind {
+            e.set_kind(k);
+        }
+        if let Some(s) = &self.sites {
+            e.set_sites(s);
+        }
+        for (f, v) in &self.fields {
+            e.set(*f, v.clone());
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn vault_edit_new() -> *mut VaultEdit {
+    Box::into_raw(Box::default())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_edit_kind(edit: *mut VaultEdit, kind: i32) -> VaultStatus {
+    call(|| {
+        let kind = u64::try_from(kind).ok().and_then(Kind::from_number);
+        // SAFETY: vault.h's contract.
+        unsafe { object_mut(edit)? }.kind = Some(kind.ok_or(VaultStatus::BadArgument)?);
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_edit_text(
+    edit: *mut VaultEdit,
+    f: u64,
+    value: VaultBytes,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (edit, text) = unsafe { (object_mut(edit)?, value.text()?) };
+        let v = match f {
+            field::TITLE | field::CATEGORY | field::USERNAME | field::NETWORK => Value::text(text),
+            field::PASSWORD..=field::CARD_CODE | field::TEXT => secret_text(text)?,
+            _ => return Err(VaultStatus::BadArgument),
+        };
+        edit.fields.retain(|(have, _)| *have != f);
+        edit.fields.push((f, v));
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_edit_sites(
+    edit: *mut VaultEdit,
+    sites: *const VaultBytes,
+    count: usize,
+) -> VaultStatus {
+    call(|| {
+        let mut all = Vec::new();
+        if count > 0 {
+            if sites.is_null() || count > 1000 {
+                return Err(VaultStatus::BadArgument);
+            }
+            // SAFETY: vault.h's contract: `count` of them, checked for NULL.
+            for s in unsafe { core::slice::from_raw_parts(sites, count) } {
+                // SAFETY: vault.h's contract.
+                all.push(unsafe { s.text()? }.to_owned());
+            }
+        }
+        // SAFETY: vault.h's contract.
+        unsafe { object_mut(edit)? }.sites = Some(all);
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_edit_free(edit: *mut VaultEdit) {
+    // SAFETY: vault.h's contract.
+    unsafe { free(edit) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_add(
+    session: *mut VaultSession,
+    edit: *const VaultEdit,
+    out: *mut VaultUndo,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (s, edit) = unsafe { (&mut object_mut(session)?.0, object(edit)?) };
+        let vault = s.default_vault()?;
+        let undo = s.add(vault, |e| edit.apply(e))?;
+        // SAFETY: vault.h's contract.
+        unsafe { put(out, undo.into()) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_change(
+    session: *mut VaultSession,
+    id: *const VaultId,
+    edit: *const VaultEdit,
+    changed: *mut bool,
+    out: *mut VaultUndo,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (s, id, edit) = unsafe { (object_mut(session)?, object(id)?, object(edit)?) };
+        let done = s.0.edit(EntryId(id.bytes), |e| edit.apply(e))?;
+        // SAFETY: vault.h's contract.
+        unsafe {
+            put(changed, done.is_some());
+            if let Some(u) = done {
+                put(out, u.into());
+            }
+        }
+        Ok(())
+    })
+}
+
+/// A change to one entry that can be undone.
+///
+/// # Safety
+/// The pointers follow `vault.h`.
+unsafe fn act(
+    session: *mut VaultSession,
+    id: *const VaultId,
+    out: *mut VaultUndo,
+    f: impl FnOnce(&mut Session, EntryId) -> vault_store::Result<Undo>,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: the caller's contract.
+        let (s, id) = unsafe { (object_mut(session)?, object(id)?) };
+        let undo = f(&mut s.0, EntryId(id.bytes))?;
+        // SAFETY: the caller's contract.
+        unsafe { put(out, undo.into()) };
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_delete(
+    session: *mut VaultSession,
+    id: *const VaultId,
+    out: *mut VaultUndo,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    unsafe { act(session, id, out, Session::delete) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_restore(
+    session: *mut VaultSession,
+    id: *const VaultId,
+    out: *mut VaultUndo,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    unsafe { act(session, id, out, Session::restore) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_purge(
+    session: *mut VaultSession,
+    id: *const VaultId,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe { Ok(object_mut(session)?.0.purge(EntryId(object(id)?.bytes))?) })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_undo(
+    session: *mut VaultSession,
+    undo: *const VaultUndo,
+    out: *mut VaultUndo,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (s, u) = unsafe { (object_mut(session)?, *object(undo)?) };
+        let undo = Undo {
+            entry: EntryId(u.entry.bytes),
+            revision: vault_model::RevisionId(u.revision.bytes),
+        };
+        let again = s.0.undo(&undo)?;
+        // SAFETY: vault.h's contract.
+        unsafe { put(out, again.into()) };
+        Ok(())
+    })
+}
+
+// ---- Files -----------------------------------------------------------------
+
+/// What an import or a check found.
+#[derive(Debug)]
+pub struct VaultReport {
+    added: usize,
+    already: usize,
+    lines: Vec<String>,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_report_added(report: *const VaultReport) -> usize {
+    // SAFETY: vault.h's contract.
+    ask(0, || unsafe { object(report) }.ok().map(|r| r.added))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_report_already(report: *const VaultReport) -> usize {
+    // SAFETY: vault.h's contract.
+    ask(0, || unsafe { object(report) }.ok().map(|r| r.already))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_report_line_count(report: *const VaultReport) -> usize {
+    // SAFETY: vault.h's contract.
+    ask(0, || unsafe { object(report) }.ok().map(|r| r.lines.len()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_report_line(report: *const VaultReport, index: usize) -> VaultBytes {
+    ask(VaultBytes::NONE, || {
+        // SAFETY: vault.h's contract.
+        let r = unsafe { object(report) }.ok()?;
+        r.lines.get(index).map(|l| VaultBytes::of(l.as_bytes()))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_report_free(report: *mut VaultReport) {
+    // SAFETY: vault.h's contract.
+    unsafe { free(report) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_is_keepass(path: *const c_char) -> bool {
+    ask(false, || {
+        use std::io::Read;
+        // SAFETY: vault.h's contract.
+        let path = unsafe { string(path) }.ok()?;
+        let mut start = [0u8; 4];
+        std::fs::File::open(path)
+            .ok()?
+            .read_exact(&mut start)
+            .ok()?;
+        Some(keepass::is(&start))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_import(
+    session: *mut VaultSession,
+    path: *const c_char,
+    password: VaultBytes,
+    key_file: *const c_char,
+    out: *mut *mut VaultReport,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let s = &mut object_mut(session)?.0;
+            let file = Zeroizing::new(std::fs::read(string(path)?)?);
+            let vault = s.default_vault()?;
+            let read = if keepass::is(&file) {
+                let key = if key_file.is_null() {
+                    None
+                } else {
+                    Some(Zeroizing::new(std::fs::read(string(key_file)?)?))
+                };
+                keepass::read(&file, password.text()?, key.as_ref().map(|k| &k[..]), vault)?
+            } else {
+                csv::read(&file, vault)?
+            };
+            let done = read.import(s)?;
+            Ok(VaultReport {
+                added: done.added,
+                already: done.already,
+                lines: done.notes,
+            })
+        })
+    })
+}
+
+/// Write a new file from a session.
+///
+/// # Safety
+/// The pointers follow `vault.h`.
+unsafe fn write<B: AsRef<[u8]>>(
+    session: *const VaultSession,
+    path: *const c_char,
+    make: impl FnOnce(&Session) -> Outcome<B>,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: the caller's contract.
+        let (s, path) = unsafe { (object(session)?, PathBuf::from(string(path)?)) };
+        if path.exists() {
+            return Err(VaultStatus::Exists);
+        }
+        Ok(save(&path, make(&s.0)?.as_ref())?)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_write_copy(
+    session: *const VaultSession,
+    path: *const c_char,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    unsafe { write(session, path, |s| Ok(s.saved_copy()?)) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_export_keepass(
+    session: *const VaultSession,
+    path: *const c_char,
+    password: VaultBytes,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    unsafe {
+        write(session, path, |s| {
+            let password = password.text()?;
+            if password.is_empty() {
+                return Err(VaultStatus::BadArgument);
+            }
+            Ok(keepass::write(s, password)?)
+        })
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_export_csv(
+    session: *const VaultSession,
+    path: *const c_char,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    unsafe { write(session, path, |s| Ok(csv::write(s)?)) }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_check(
+    session: *const VaultSession,
+    out: *mut *mut VaultReport,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let r = object(session)?.0.check()?;
+            Ok(VaultReport {
+                added: r.entries,
+                already: 0,
+                lines: r.problems,
+            })
+        })
+    })
+}
+
+// ---- This computer ---------------------------------------------------------
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_copy(vault: *const c_char, secret: VaultBytes) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (vault, secret) = unsafe { (string(vault)?, secret.get()?) };
+        vault_clip::copy(Path::new(vault), secret).map_err(|_| VaultStatus::NoClipboard)
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn vault_protect_process() -> VaultStatus {
+    call(|| vault_clip::protect_process().map_err(|_| VaultStatus::Storage))
+}

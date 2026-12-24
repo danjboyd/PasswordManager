@@ -145,3 +145,28 @@ fn site(address: &str) -> String {
         .unwrap_or(a);
     bare.strip_suffix('/').unwrap_or(bare).to_owned()
 }
+
+/// Write a new file that only its owner can read: all of it or none, and never
+/// over another file.
+///
+/// # Errors
+/// If something is there already, or it can't be written.
+pub fn save(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if path.exists() {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
+    }
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    // Made with mode 0600.
+    let mut f = tempfile::NamedTempFile::new_in(dir)?;
+    f.write_all(bytes)?;
+    f.as_file().sync_all()?;
+    f.persist_noclobber(path)?;
+    // So the name survives a power cut too. Windows can't open a folder.
+    #[cfg(unix)]
+    std::fs::File::open(dir)?.sync_all()?;
+    Ok(())
+}

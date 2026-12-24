@@ -60,6 +60,12 @@ fn key(password: &str, key_file: Option<&[u8]>) -> Result<DatabaseKey> {
     Ok(k)
 }
 
+/// Whether a file looks like a KeePass file.
+#[must_use]
+pub fn is(file: &[u8]) -> bool {
+    file.starts_with(&[0x03, 0xd9, 0xa2, 0x9a])
+}
+
 /// Read a KeePass file. The same file always gives the same entry IDs.
 ///
 /// # Errors

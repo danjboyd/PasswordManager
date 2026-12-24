@@ -1,0 +1,17 @@
+[package]
+name = "vault-clip"
+description = "Copying a secret so that it doesn't stay."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
+rustix = { version = "1", features = ["process"] }
+zeroize.workspace = true

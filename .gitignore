@@ -1,6 +1,7 @@
-/target
-/build
-obj/
 *.app/
+/build
+*.d
+obj/
 __pycache__/
+/target
 *.vault

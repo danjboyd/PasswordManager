@@ -12,12 +12,14 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+vault-clip.workspace = true
 vault-convert.workspace = true
 vault-crypto.workspace = true
 vault-model.workspace = true
 vault-store.workspace = true
-arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 lexopt = "0.3"
 rustix = { version = "1", features = ["fs", "process", "termios"] }
-tempfile = "3"
 zeroize.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

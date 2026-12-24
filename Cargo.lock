@@ -1627,14 +1627,23 @@ dependencies = [
 name = "vault"
 version = "0.0.1"
 dependencies = [
- "arboard",
  "lexopt",
  "rustix",
  "tempfile",
+ "vault-clip",
  "vault-convert",
  "vault-crypto",
  "vault-model",
  "vault-store",
+ "zeroize",
+]
+
+[[package]]
+name = "vault-clip"
+version = "0.0.1"
+dependencies = [
+ "arboard",
+ "rustix",
  "zeroize",
 ]
 
@@ -1660,6 +1669,18 @@ dependencies = [
  "aws-lc-rs",
  "openvault-crypto",
  "openvault-memlock",
+ "zeroize",
+]
+
+[[package]]
+name = "vault-ffi"
+version = "0.0.1"
+dependencies = [
+ "vault-clip",
+ "vault-convert",
+ "vault-crypto",
+ "vault-model",
+ "vault-store",
  "zeroize",
 ]
 

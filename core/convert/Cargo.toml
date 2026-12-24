@@ -19,6 +19,4 @@ zeroize.workspace = true
 chrono = { version = "0.4", default-features = false }
 csv = "1"
 keepass = { version = "0.18.9", features = ["save_kdbx4"] }
-
-[dev-dependencies]
 tempfile = "3"

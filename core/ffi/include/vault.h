@@ -1,0 +1,230 @@
+/* The core's C interface. VaultKit is the only intended caller.
+ *
+ * Rules, the same everywhere:
+ *
+ * - A function that can fail returns a VaultStatus. On failure it leaves its
+ *   out parameters NULL or zero. Nothing here aborts, exits or prints.
+ * - What a function hands out through a `**out` belongs to the caller, who
+ *   frees it with the matching `_free` function. Freeing NULL does nothing.
+ * - A VaultBytes is borrowed: it belongs to the object it came from and dies
+ *   with it. It's UTF-8 without a closing zero. A missing value has a NULL
+ *   pointer and length 0.
+ * - Secrets go in and come out as bytes, never as C strings. The core keeps
+ *   them in locked memory and wipes them. Copies the caller makes are the
+ *   caller's to wipe.
+ * - A session isn't thread-safe, but it may be made on one thread and then
+ *   used on another. Lists, entries and texts don't change once made.
+ * - A NULL where an object is needed returns VAULT_BAD_ARGUMENT.
+ */
+#ifndef VAULT_H
+#define VAULT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum VaultStatus {
+  VAULT_OK = 0,
+  VAULT_WRONG_KEY = 1,     /* wrong passphrase, recovery code or file password */
+  VAULT_NOT_FOUND = 2,
+  VAULT_EXISTS = 3,
+  VAULT_READ_ONLY = 4,
+  VAULT_IN_USE = 5,        /* another program has this vault open */
+  VAULT_NOT_A_VAULT = 6,   /* or a newer version made it */
+  VAULT_DAMAGED = 7,       /* something doesn't open or its signature is wrong */
+  VAULT_TOO_LARGE = 8,     /* an entry over 64 KiB */
+  VAULT_STORAGE = 9,       /* the disk, or a file that can't be read or written */
+  VAULT_CRYPTO = 10,       /* no locked memory left, for instance */
+  VAULT_BAD_ARGUMENT = 11,
+  VAULT_UNREADABLE = 12,   /* a file to import that isn't what it should be */
+  VAULT_NO_CLIPBOARD = 13,
+  VAULT_BUG = 14           /* the core panicked; close the session */
+} VaultStatus;
+
+typedef struct VaultBytes {
+  const uint8_t *data;
+  size_t length;
+} VaultBytes;
+
+typedef struct VaultID {
+  uint8_t bytes[16];
+} VaultID;
+
+/* Field numbers, as in format/FORMAT.md. */
+enum {
+  VAULT_TITLE = 1,
+  VAULT_CATEGORY = 3,
+  VAULT_USERNAME = 4,
+  VAULT_NETWORK = 6,
+  VAULT_PASSWORD = 20,
+  VAULT_ONE_TIME_CODE = 21,
+  VAULT_NOTES = 22,
+  VAULT_WIFI_SECURITY = 23,
+  VAULT_CARD_NAME = 24,
+  VAULT_CARD_NUMBER = 25,
+  VAULT_CARD_EXPIRY = 26,
+  VAULT_CARD_CODE = 27,
+  VAULT_TEXT = 29
+};
+
+typedef enum VaultKind {
+  VAULT_LOGIN = 1,
+  VAULT_WIFI = 2,
+  VAULT_CARD = 3,
+  VAULT_NOTE = 4
+} VaultKind;
+
+/* ---- Text the core made: a password, a code ---------------------------- */
+
+typedef struct VaultText VaultText;
+VaultBytes vault_text_bytes(const VaultText *text);
+void vault_text_free(VaultText *text);
+
+/* Four words and a number, at least 50 bits. */
+VaultStatus vault_generate(VaultText **out);
+
+/* ---- Sessions ---------------------------------------------------------- */
+
+typedef struct VaultSession VaultSession;
+
+/* Make a vault. Takes a second or more: Argon2id is set to this computer. */
+VaultStatus vault_create(const char *path, VaultBytes passphrase,
+                         const char *device_name, VaultSession **out);
+/* Open and unlock. Takes about a second. */
+VaultStatus vault_unlock(const char *path, VaultBytes passphrase,
+                         VaultSession **out);
+/* Make a vault from a saved copy and its recovery code. */
+VaultStatus vault_restore_copy(const char *path, const char *copy,
+                               VaultBytes recovery_code, VaultBytes passphrase,
+                               const char *device_name, VaultSession **out);
+/* Lock: wipe every key and close the file. */
+void vault_session_free(VaultSession *session);
+
+VaultStatus vault_set_passphrase(VaultSession *session, VaultBytes passphrase);
+VaultStatus vault_is_passphrase(const VaultSession *session,
+                                VaultBytes passphrase, bool *out);
+bool vault_has_recovery_code(const VaultSession *session);
+VaultStatus vault_add_recovery_code(VaultSession *session, VaultText **out);
+
+/* Settings, kept encrypted. A setting that isn't there is VAULT_NOT_FOUND.
+ * Setting an empty value removes it. */
+VaultStatus vault_setting(const VaultSession *session, const char *name,
+                          VaultText **out);
+VaultStatus vault_set_setting(VaultSession *session, const char *name,
+                              VaultBytes value);
+
+/* ---- The list ---------------------------------------------------------- */
+
+typedef struct VaultList VaultList;
+typedef struct VaultRow {
+  VaultID id;
+  VaultKind kind;
+  bool needs_choice;        /* two devices set a value apart */
+  uint64_t changed;         /* seconds since 1970, or 0 */
+  VaultBytes title, username, category, network, site;
+} VaultRow;
+
+/* Every entry, sorted by title, or every deleted one. */
+VaultStatus vault_list(const VaultSession *session, bool deleted,
+                       VaultList **out);
+size_t vault_list_count(const VaultList *list);
+VaultStatus vault_list_row(const VaultList *list, size_t index, VaultRow *out);
+void vault_list_free(VaultList *list);
+
+/* ---- One entry --------------------------------------------------------- */
+
+typedef struct VaultEntry VaultEntry;
+VaultStatus vault_entry(const VaultSession *session, const VaultID *id,
+                        VaultEntry **out);
+VaultKind vault_entry_kind(const VaultEntry *entry);
+uint64_t vault_entry_changed(const VaultEntry *entry);
+/* When its password last changed, or 0. */
+uint64_t vault_entry_password_changed(const VaultEntry *entry);
+VaultBytes vault_entry_text(const VaultEntry *entry, uint64_t field);
+size_t vault_entry_site_count(const VaultEntry *entry);
+VaultBytes vault_entry_site(const VaultEntry *entry, size_t index);
+/* Values two devices set apart. 0 when there's nothing to choose. */
+size_t vault_entry_choice_count(const VaultEntry *entry, uint64_t field);
+VaultBytes vault_entry_choice(const VaultEntry *entry, uint64_t field,
+                              size_t index, uint64_t *time);
+/* Earlier values, newest first. */
+size_t vault_entry_earlier_count(const VaultEntry *entry, uint64_t field);
+VaultBytes vault_entry_earlier(const VaultEntry *entry, uint64_t field,
+                               size_t index, uint64_t *time);
+void vault_entry_free(VaultEntry *entry);
+
+/* ---- Changes ----------------------------------------------------------- */
+
+typedef struct VaultEdit VaultEdit;
+VaultEdit *vault_edit_new(void);
+VaultStatus vault_edit_kind(VaultEdit *edit, VaultKind kind);
+/* An empty value removes the field. */
+VaultStatus vault_edit_text(VaultEdit *edit, uint64_t field, VaultBytes value);
+/* Replaces the sites. */
+VaultStatus vault_edit_sites(VaultEdit *edit, const VaultBytes *sites,
+                             size_t count);
+void vault_edit_free(VaultEdit *edit);
+
+typedef struct VaultUndo {
+  VaultID entry;
+  VaultID revision;
+} VaultUndo;
+
+/* `edit` stays the caller's, and may be used again. */
+VaultStatus vault_add(VaultSession *session, const VaultEdit *edit,
+                      VaultUndo *out);
+/* `changed` is false, and nothing is written, if the values were the same. */
+VaultStatus vault_change(VaultSession *session, const VaultID *id,
+                         const VaultEdit *edit, bool *changed, VaultUndo *out);
+/* It can be brought back for 30 days. */
+VaultStatus vault_delete(VaultSession *session, const VaultID *id,
+                         VaultUndo *out);
+VaultStatus vault_restore(VaultSession *session, const VaultID *id,
+                          VaultUndo *out);
+/* Delete forever. */
+VaultStatus vault_purge(VaultSession *session, const VaultID *id);
+/* Undo that change, and only that one. `out` undoes the undo. */
+VaultStatus vault_undo(VaultSession *session, const VaultUndo *undo,
+                       VaultUndo *out);
+
+/* ---- Files ------------------------------------------------------------- */
+
+/* What an import or check found, as lines for people. */
+typedef struct VaultReport VaultReport;
+size_t vault_report_added(const VaultReport *report);
+size_t vault_report_already(const VaultReport *report);
+size_t vault_report_line_count(const VaultReport *report);
+VaultBytes vault_report_line(const VaultReport *report, size_t index);
+void vault_report_free(VaultReport *report);
+
+/* Whether a file is a KeePass file, which needs a password. */
+bool vault_is_keepass(const char *path);
+/* Bring in a KeePass or CSV file. `key_file` may be NULL. */
+VaultStatus vault_import(VaultSession *session, const char *path,
+                         VaultBytes password, const char *key_file,
+                         VaultReport **out);
+/* These never write over a file. */
+VaultStatus vault_write_copy(const VaultSession *session, const char *path);
+VaultStatus vault_export_keepass(const VaultSession *session, const char *path,
+                                 VaultBytes password);
+VaultStatus vault_export_csv(const VaultSession *session, const char *path);
+/* Check every signature and hash. No lines means all is well. */
+VaultStatus vault_check(const VaultSession *session, VaultReport **out);
+
+/* ---- This computer ----------------------------------------------------- */
+
+/* Copy a secret for 30 seconds, marked private. `vault` is the path of the
+ * `vault` command, which holds the clipboard and outlives a crash. */
+VaultStatus vault_copy(const char *vault, VaultBytes secret);
+/* Keep other programs of this user from reading this program's memory, and
+ * keep it out of crash dumps. Call it first. */
+VaultStatus vault_protect_process(void);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
