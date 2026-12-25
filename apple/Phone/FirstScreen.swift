@@ -18,7 +18,6 @@ struct FirstScreen: View {
     @State private var copyPath = ""
     @State private var print: String?
     @FocusState private var focus: Int?
-    @Environment(\.openURL) private var openURL
 
     private var vault: VKVault { model.vault }
 
@@ -195,8 +194,8 @@ struct FirstScreen: View {
     private func recover(_ p: String) {
         busy = true
         vault.recover(address: server, print: p, code: code, passphrase: pass, page: { page in
-            if let u = URL(string: page) { openURL(u) } else { vault.stopSignIn() }
-        }, done: finish)
+            WorkPage.shared.open(page, for: vault)
+        }, done: { WorkPage.shared.close(); finish($0) })
     }
 }
 

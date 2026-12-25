@@ -194,6 +194,101 @@ telling(Told done)
 - (void) phOpenHeld: (NSMutableData *)key done: (Told)done { [self unlockWithHeldKey: key done: telling(done)]; }
 - (void) phFill: (NSMutableData *)key done: (Told)done { [self openToFillWithHeldKey: key done: telling(done)]; }
 
+/* ---- Vaults and people ---- */
+
+- (NSString *) phNewVault: (NSString *)name on: (VKServer *)server
+{
+  NSError *e = nil;
+  NSString *key = [self makeVault: name on: server error: &e];
+
+  (void)[self phOK: key != nil error: e];
+  return key;
+}
+
+- (NSString *) phMove: (NSString *)key to: (NSString *)vault
+{
+  NSError *e = nil;
+  NSString *new = [self moveKey: key toVault: vault error: &e];
+
+  (void)[self phOK: new != nil error: e];
+  return new;
+}
+
+- (BOOL) phCallPerson: (NSString *)code name: (NSString *)name
+{
+  NSError *e = nil;
+
+  return [self phOK: [self callPerson: code name: name error: &e] error: e];
+}
+
+- (BOOL) phKnowWhy: (NSString *)vault
+{
+  NSError *e = nil;
+
+  return [self phOK: [self knowWhyRecoveryWasUsedIn: vault error: &e] error: e];
+}
+
+- (void) phLet: (NSString *)code name: (NSString *)name owner: (BOOL)owner vault: (NSString *)vault done: (Told)done
+{
+  [self letPerson: code named: name as: owner ? VKRoleOwner : VKRoleMember intoVault: vault done: telling(done)];
+}
+
+- (void) phShutOut: (NSString *)code vault: (NSString *)vault done: (void (^)(NSArray *, NSString *))done
+{
+  [self removePerson: code fromVault: vault done: ^(NSArray *rows, NSError *e) {
+    done([rows valueForKey: @"key"], rows != nil ? @"" : [e localizedDescription] ?: @"That didn’t work.");
+  }];
+}
+
+- (void) phRenameVault: (NSString *)vault to: (NSString *)name done: (Told)done
+{
+  [self renameVault: vault to: name done: telling(done)];
+}
+
+/* ---- More servers ---- */
+
+- (BOOL) phCallServer: (NSString *)key name: (NSString *)name
+{
+  NSError *e = nil;
+
+  return [self phOK: [self callServer: key name: name error: &e] error: e];
+}
+
+- (BOOL) phDropServer: (NSString *)key
+{
+  NSError *e = nil;
+
+  return [self phOK: [self removeServer: key error: &e] error: e];
+}
+
+- (BOOL) phBring: (BOOL)bring
+{
+  NSError *e = nil;
+
+  return [self phOK: [self bringServers: bring error: &e] error: e];
+}
+
+- (void) phJoin: (NSString *)i as: (NSString *)name done: (Told)done
+{
+  [self joinWithInvitation: i as: name done: telling(done)];
+}
+
+- (void) phSignIn: (NSString *)address print: (NSString *)print as: (NSString *)name page: (Told)page done: (Told)done
+{
+  [self signInTo: address fingerprint: print as: name open: page done: telling(done)];
+}
+
+- (void) phPair: (NSString *)address as: (NSString *)name show: (Told)show done: (Told)done
+{
+  [self pairWithServer: address as: name showCode: show done: telling(done)];
+}
+
+- (void) phRecover: (NSString *)address print: (NSString *)print code: (NSString *)code as: (NSString *)name
+              page: (Told)page done: (Told)done
+{
+  [self recoverFromServer: address fingerprint: print recoveryCode: code as: name open: page done: telling(done)];
+}
+
 @end
 
 @implementation VKEntry (Phone)
@@ -238,6 +333,16 @@ telling(Told done)
 
 - (void) phLetIn: (VKAsking *)who done: (Told)done { [self letIn: who done: telling(done)]; }
 - (void) phRemove: (NSString *)device done: (Told)done { [self removeDevice: device done: telling(done)]; }
+
+- (void) phReconnect: (NSString *)address print: (NSString *)print code: (NSString *)code done: (Told)done
+{
+  [self reconnectTo: address fingerprint: print recoveryCode: code done: telling(done)];
+}
+
+- (void) phSignIn: (NSString *)address print: (NSString *)print page: (Told)page done: (Told)done
+{
+  [self signInTo: address fingerprint: print open: page done: telling(done)];
+}
 
 @end
 

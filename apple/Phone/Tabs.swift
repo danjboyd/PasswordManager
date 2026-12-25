@@ -27,8 +27,15 @@ struct Tabs: View {
                     screen(p)
                         .toolbar(.hidden, for: .navigationBar)
                         .navigationDestination(for: String.self) { key in
-                            EntryScreen(key: key, from: p.rawValue) { go(p, nil) }
-                                .toolbar(.hidden, for: .navigationBar)
+                            Group {
+                                if let room = Room(key) {
+                                    RoomView(room: room, from: before(key, in: p), open: { paths[p, default: []].append($0) },
+                                             back: { if paths[p]?.isEmpty == false { paths[p]?.removeLast() } }, home: { go(p, nil) })
+                                } else {
+                                    EntryScreen(key: key, from: before(key, in: p)) { gone(p) }
+                                }
+                            }
+                            .toolbar(.hidden, for: .navigationBar)
                         }
                         .background(SwipeBack())
                 }
@@ -38,7 +45,7 @@ struct Tabs: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                MessageBar()
+                MessageBar { path in place = .settings; paths[.settings] = [path] }
                 TabBar(place: place, tap: tap)
             }
             .background { Look.band.ignoresSafeArea(edges: .bottom) }
@@ -51,9 +58,19 @@ struct Tabs: View {
         switch p {
         case .vault: ListScreen(top: tops[p] ?? 0) { go(p, $0) }
         case .health: HealthScreen(top: tops[p] ?? 0) { go(p, $0) }
-        case .settings: SettingsScreen(top: tops[p] ?? 0)
+        case .settings: SettingsScreen(top: tops[p] ?? 0) { go(p, $0) }
         }
     }
+
+    /// What the way back is called.
+    private func before(_ key: String, in p: Place) -> String {
+        let path = paths[p] ?? []
+        guard let at = path.firstIndex(of: key), at > 0 else { return p.rawValue }
+        return Room(path[at - 1])?.title ?? p.rawValue
+    }
+
+    /// An entry that was deleted isn't there to go back to.
+    private func gone(_ p: Place) { if paths[p]?.isEmpty == false { paths[p]?.removeLast() } }
 
     private func go(_ p: Place, _ key: String?) { paths[p] = key.map { [$0] } ?? [] }
 
@@ -106,11 +123,21 @@ private struct TabBar: View {
     }
 }
 
-/// What just happened, with Undo while it can be taken back.
+/// What just happened, with Undo while it can be taken back. Before that,
+/// whatever needs this person, with a button that starts it.
 struct MessageBar: View {
+    let open: (String) -> Void
     @EnvironmentObject private var model: Model
 
     var body: some View {
+        if let v = model.vault.vaults.first(where: \.recoveryWasUsed) {
+            notice("Recovery was used on \(v.name).", "See who") { open(Room.people(v.key).path) }
+        } else if !model.vault.isSigningIn, let s = model.vault.servers.first(where: { $0.state == .signIn }) {
+            notice(model.vault.servers.count < 2 ? "Sign in at work again to keep syncing. Everything here still opens."
+                   : "Sign in to \(s.title) again to keep syncing. Everything here still opens.", "Sign in…") {
+                Reach(vault: model.vault, sure: { _ in }, say: { model.vault.tell($0); model.look() }).signIn(s)
+            }
+        }
         let words = model.vault.message.isEmpty ? model.vault.reminder : model.vault.message
         if !words.isEmpty {
             HStack(spacing: 12) {
@@ -123,6 +150,16 @@ struct MessageBar: View {
             }
             .padding(.horizontal, 16).padding(.top, 8)
         }
+    }
+
+    private func notice(_ words: String, _ go: String, _ act: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Text(words).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.ink)
+                .accessibilityIdentifier("notice")
+            Spacer(minLength: 0)
+            Button(go, action: act).buttonStyle(CroButton())
+        }
+        .padding(.horizontal, 16).padding(.top, 8)
     }
 }
 

@@ -1,5 +1,6 @@
 // Drives the app as a person would, and keeps pictures of it. What the system
 // does on every phone has to go on working under our own bars.
+import Network
 import XCTest
 
 final class PhoneTests: XCTestCase {
@@ -246,6 +247,164 @@ final class PhoneTests: XCTestCase {
         row.tap()
         XCTAssertTrue(app.staticTexts["given"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["given"].label.contains("anna@example.com"))
+    }
+
+    /// Ask the small server on the Mac (core/sync/examples/small-server.rs) to do
+    /// something. Not with URLSession, which wants encryption.
+    private func lab(_ what: String, port: UInt16 = 17771) -> String {
+        let c = NWConnection(host: "127.0.0.1", port: .init(rawValue: port)!, using: .tcp)
+        let done = expectation(description: "the small server said something to \(what)")
+        var got = Data()
+        func more() {
+            c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { d, _, end, e in
+                if let d { got.append(d) }
+                if end || e != nil { done.fulfill() } else { more() }
+            }
+        }
+        c.start(queue: .global())
+        c.send(content: Data("GET /lab/\(what) HTTP/1.1\r\nHost: x\r\n\r\n".utf8), completion: .idempotent)
+        more()
+        wait(for: [done], timeout: 30)
+        c.cancel()
+        let text = String(decoding: got, as: UTF8.self)
+        XCTAssertTrue(text.hasPrefix("HTTP/1.1 200"), "\(what): \(text.prefix(200))")
+        return text.components(separatedBy: "\r\n\r\n").dropFirst().joined()
+    }
+
+    private func saying(_ words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+
+    private func sees(_ words: String, _ why: String = "", file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(saying(words).waitForExistence(timeout: 20), "no “\(words)” \(why)", file: file, line: line)
+    }
+
+    private func form(_ texts: [String]) {
+        for (i, t) in texts.enumerated() {
+            let f = app.descendants(matching: .any)["form-\(i)"].firstMatch
+            type(t, into: f)
+        }
+        app.buttons["form-go"].tap()
+    }
+
+    /// The system asks whether Vault may open that server's page.
+    private func goOnSigningIn() {
+        let go = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Continue"]
+        XCTAssertTrue(go.waitForExistence(timeout: 20), "the system's own question")
+        go.tap()
+    }
+
+    /// With a server that really answers, and other people on it.
+    func testServersAndPeople() {
+        start("servers")
+        makeVault()
+        addLogin("Mail", "anna@example.com")
+        addLogin("Rail pass", "anna@example.com")
+        tabs.settings.tap()
+        picture("50-not-connected")
+        app.buttons["Use it…"].firstMatch.tap()
+        form([lab("invitation")])
+        sees("Synced")
+        picture("51-connected")
+
+        // Bo shares a vault, and the company lets somebody into it.
+        starting("Vaults and people").tap()
+        sees("Your code,")
+        let label = saying("Your code,").label
+        let code = label.range(of: "[0-9A-Z]{4}(-[0-9A-Z]{4}){4}", options: .regularExpression).map { String(label[$0]) } ?? ""
+        XCTAssertFalse(code.isEmpty, label)
+        _ = lab("family?\(code)")
+        sees("Family", "after it was shared")
+        picture("52-vaults")
+        app.buttons["People"].firstMatch.tap()
+        sees("Owner")
+        app.buttons["Name…"].firstMatch.tap()
+        form(["Bo"])
+        sees("Bo, Owner")
+        picture("53-people")
+        _ = lab("rescue")
+        sees("Recovery was used on Family")
+        sees("Your company can recover this vault")
+        picture("54-recovery")
+        app.buttons["I know why"].tap()
+        XCTAssertTrue(app.staticTexts["notice"].waitForNonExistence(timeout: 10))
+        app.buttons["back"].tap()
+
+        // One of her own, with Bo in it.
+        app.buttons["New vault…"].tap()
+        form(["Holiday"])
+        sees("1 person")
+        app.buttons["Add someone…"].tap()
+        form(["AAAA-AAAA-AAAA-AAAA-AAAA", "Bo"])
+        XCTAssertTrue(app.buttons["form-go"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["form-go"].waitForExistence(timeout: 20), "a wrong code comes back to be corrected")
+        picture("55-wrong-code")
+        app.buttons["Cancel"].tap()
+        app.buttons["Add someone…"].tap()
+        form([lab("person"), "Bo"])
+        sees("2 people")
+        picture("56-shared")
+
+        // A password moves there, and Bo has it.
+        tabs.vault.tap()
+        picture("57-list-with-vaults")
+        app.buttons["chooser"].tap()
+        app.buttons["Private"].tap()
+        XCTAssertTrue(app.buttons["row-Door"].waitForNonExistence(timeout: 5), "only one vault is shown")
+        app.buttons["row-Rail pass"].tap()
+        app.buttons["Move…"].tap()
+        let to = starting("Holiday (")
+        XCTAssertTrue(to.waitForExistence(timeout: 5))
+        picture("58-move")
+        to.tap()
+        for _ in 0..<20 where !lab("sees").contains("Rail pass") { Thread.sleep(forTimeInterval: 0.5) }
+        XCTAssertTrue(lab("sees").contains("Rail pass"))
+        app.buttons["chooser"].tap()
+        app.buttons["All vaults"].tap()
+        app.buttons["row-Rail pass"].tap()
+        sees("In Holiday, with 1 other")
+        picture("59-shared-entry")
+
+        // He's removed, so what he saw is listed.
+        tabs.settings.tap()
+        app.buttons["Remove…"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Remove Bo"].waitForExistence(timeout: 5))
+        picture("60-remove")
+        app.buttons["Remove Bo"].tap()
+        sees("Change these")
+        sees("Rail pass")
+        picture("61-change-these")
+        app.buttons["Open"].firstMatch.tap()
+        app.buttons["field-20"].tap()
+        XCTAssertTrue(app.buttons["Replace password"].waitForExistence(timeout: 5))
+        app.buttons["Replace password"].tap()
+        app.buttons["back"].tap()
+        sees("Changed")
+
+        // Another server, with a work account.
+        tabs.settings.tap()
+        app.buttons["Add…"].tap()
+        form(["Work"])
+        app.buttons["Sign in…"].firstMatch.tap()
+        form(["http://localhost:17772"])
+        goOnSigningIn()
+        sees("Bring my servers with me")
+        picture("62-two-servers")
+        starting("Work").tap()
+        sees("Rename…")
+        picture("63-one-server")
+
+        // Later, the company wants her to sign in again.
+        _ = lab("expire", port: 17772)
+        app.buttons["Sync now"].tap()
+        XCTAssertTrue(app.staticTexts["notice"].waitForExistence(timeout: 30))
+        picture("64-sign-in-again")
+        app.buttons["Sign in…"].firstMatch.tap()
+        goOnSigningIn()
+        sees("Signed in.")
+        app.buttons["OK"].tap()
+        XCTAssertTrue(app.staticTexts["notice"].waitForNonExistence(timeout: 20))
+        sees("Synced")
     }
 
     func testLargestLetters() {

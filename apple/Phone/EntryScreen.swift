@@ -11,6 +11,7 @@ struct EntryScreen: View {
     @State private var shown: Set<Int> = []
     @State private var earlier = false
     @State private var asksPurge = false
+    @State private var moves = false
     @FocusState private var typing: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -41,6 +42,32 @@ struct EntryScreen: View {
         } message: {
             Text("It can’t be brought back, except from a saved copy made before.")
         }
+        .confirmationDialog("Move it to", isPresented: $moves, titleVisibility: .visible) {
+            ForEach(others, id: \.key) { v in
+                Button(v.isPrivate ? v.name : "\(v.name) (\(v.crowd))") {
+                    if vault.move(entry: key, to: v.key) != nil { leave() }
+                }
+            }
+        } message: { Text(whoSees) }
+    }
+
+    private var home: VKVaultInfo? {
+        let r = vault.row(key)
+        return vault.vaults.first { $0.key == r?.vaultKey }
+    }
+
+    /// The vaults it could go to.
+    private var others: [VKVaultInfo] {
+        let here = home?.key
+        return vault.openVaults.filter { $0.key != here }
+    }
+
+    private var whoSees: String {
+        let alone = others.filter(\.isPrivate).count
+        let seen = alone == 0 ? "Everyone in that vault will be able to see and change it."
+            : alone == others.count ? "Only you will see it there."
+            : "Everyone in that vault will be able to see and change it, if it’s a shared one."
+        return home.map { $0.isPrivate ? seen : "\(seen) People in \($0.name) may still know it." } ?? seen
     }
 
     // MARK: The card
@@ -274,7 +301,10 @@ struct EntryScreen: View {
     private var cancel: some View { Button("Cancel") { fresh = nil }.buttonStyle(CroButton()) }
     private var replace: some View {
         Button("Replace password") {
-            if vault.set(text: fresh ?? "", field: .password, of: key) { fresh = nil }
+            if vault.set(text: fresh ?? "", field: .password, of: key) {
+                fresh = nil
+                if model.toChange.contains(key) { model.changed.insert(key) }
+            }
         }
         .buttonStyle(CroButton(family: .cinnabar))
     }
@@ -287,6 +317,7 @@ struct EntryScreen: View {
                 Button("Delete forever…") { asksPurge = true }.buttonStyle(CroButton(family: .saffron))
                 Button("Put back") { if vault.putBack(key) { leave() } }.buttonStyle(CroButton())
             } else if fresh == nil {
+                if !others.isEmpty { Button("Move…") { keep(); moves = true }.buttonStyle(CroButton()) }
                 Button("Delete") { editing = nil; if vault.remove(key) { leave() } }
                     .buttonStyle(CroButton(family: .saffron))
             }
@@ -294,9 +325,9 @@ struct EntryScreen: View {
     }
 
     private var place: String {
-        guard let r = vault.row(key), let v = vault.vaults.first(where: { $0.key == r.vaultKey }),
-              let s = vault.servers.first(where: { $0.key == v.serverKey }), s.address != nil else { return "On this iPhone only" }
-        return s.hasName ? "On your \(s.title) server" : "On \(s.title)"
+        guard let v = home, let s = vault.servers.first(where: { $0.key == v.serverKey }), s.address != nil else { return "On this iPhone only" }
+        let on = s.hasName ? "On your \(s.title) server" : "On \(s.title)"
+        return v.isPrivate ? on : "In \(v.ownName), with \(v.people.count - 1 == 1 ? "1 other" : "\(v.people.count - 1) others"). \(on)"
     }
 }
 
@@ -348,6 +379,7 @@ struct NewSheet: View {
                         ForEach([VKKind.login, .wiFi, .card, .note], id: \.rawValue) { Text(VKKindName($0)).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    if vault.openVaults.count > 1 { whichVault }
                     ForEach(all.filter { f in !missing.contains(f) }, id: \.rawValue) { field($0) }
                     if !missing.isEmpty {
                         ViewThatFits(in: .horizontal) {
@@ -389,6 +421,23 @@ struct NewSheet: View {
         Button("Keep it for later") { done(nil) }.buttonStyle(CroButton(family: .petrol))
         Button("Discard") { vault.discardDraft(); done(nil) }.buttonStyle(CroButton(family: .saffron))
         Button("Go on typing") { asks = false }.buttonStyle(CroButton())
+    }
+
+    /// A new entry is private unless they say otherwise.
+    private var whichVault: some View {
+        let all = vault.openVaults
+        let now = Binding(get: { vault.draft?.vaultKey ?? all[0].key }, set: { k in
+            vault.draft?.vaultKey = k == all[0].key ? nil : k
+            model.look()
+        })
+        return HStack {
+            Text("Vault").font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.quiet)
+            Spacer()
+            Picker("Vault", selection: now) {
+                ForEach(all, id: \.key) { Text($0.isPrivate ? $0.name : "\($0.name) (\($0.crowd))").tag($0.key) }
+            }
+            .accessibilityIdentifier("new-vault")
+        }
     }
 
     private func more(_ fields: [VKField]) -> some View {

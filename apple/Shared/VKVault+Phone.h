@@ -55,6 +55,35 @@ NS_ASSUME_NONNULL_BEGIN
 /* Both wipe the key. */
 - (void) phOpenHeld: (NSMutableData *)key done: (void (^)(NSString *problem))done NS_SWIFT_NAME(open(key:done:));
 - (void) phFill: (NSMutableData *)key done: (void (^)(NSString *problem))done NS_SWIFT_NAME(openToFill(key:done:));
+
+/* Vaults and people. What returns nil or NO has said why in the message. */
+- (nullable NSString *) phNewVault: (NSString *)name on: (VKServer *)server NS_SWIFT_NAME(newVault(named:on:));
+- (nullable NSString *) phMove: (NSString *)key to: (NSString *)vault NS_SWIFT_NAME(move(entry:to:));
+- (BOOL) phCallPerson: (NSString *)code name: (NSString *)name NS_SWIFT_NAME(call(person:name:));
+- (BOOL) phKnowWhy: (NSString *)vault NS_SWIFT_NAME(knowWhy(in:));
+- (void) phLet: (NSString *)code name: (NSString *)name owner: (BOOL)owner vault: (NSString *)vault
+          done: (void (^)(NSString *problem))done NS_SWIFT_NAME(letIn(person:name:owner:vault:done:));
+/* The keys of what they could read, which should be changed. */
+- (void) phShutOut: (NSString *)code vault: (NSString *)vault
+              done: (void (^)(NSArray<NSString *> *_Nullable keys, NSString *problem))done
+  NS_SWIFT_NAME(shutOut(person:vault:done:));
+- (void) phRenameVault: (NSString *)vault to: (NSString *)name done: (void (^)(NSString *problem))done
+  NS_SWIFT_NAME(rename(vault:to:done:));
+
+/* More servers. */
+- (BOOL) phCallServer: (NSString *)key name: (NSString *)name NS_SWIFT_NAME(call(server:name:));
+- (BOOL) phDropServer: (NSString *)key NS_SWIFT_NAME(drop(server:));
+- (BOOL) phBring: (BOOL)bring NS_SWIFT_NAME(bring(servers:));
+- (void) phJoin: (NSString *)invitation as: (NSString *)name done: (void (^)(NSString *problem))done
+  NS_SWIFT_NAME(join(invitation:as:done:));
+- (void) phSignIn: (NSString *)address print: (NSString *)print as: (NSString *)name
+             page: (void (^)(NSString *))page done: (void (^)(NSString *problem))done
+  NS_SWIFT_NAME(signIn(address:print:as:page:done:));
+- (void) phPair: (NSString *)address as: (NSString *)name show: (void (^)(NSString *))show
+           done: (void (^)(NSString *problem))done NS_SWIFT_NAME(pair(address:as:show:done:));
+- (void) phRecover: (NSString *)address print: (NSString *)print code: (NSString *)code as: (NSString *)name
+              page: (void (^)(NSString *))page done: (void (^)(NSString *problem))done
+  NS_SWIFT_NAME(recover(address:print:code:as:page:done:));
 @end
 
 @interface VKEntry (Phone)
@@ -78,6 +107,11 @@ NS_ASSUME_NONNULL_BEGIN
   NS_SWIFT_NAME(find(code:done:));
 - (void) phLetIn: (VKAsking *)who done: (void (^)(NSString *problem))done NS_SWIFT_NAME(letIn(_:done:));
 - (void) phRemove: (NSString *)device done: (void (^)(NSString *problem))done NS_SWIFT_NAME(remove(device:done:));
+- (void) phReconnect: (NSString *)address print: (NSString *)print code: (NSString *)code
+                done: (void (^)(NSString *problem))done NS_SWIFT_NAME(reconnect(address:print:code:done:));
+/* Without an address, again to the one it has. */
+- (void) phSignIn: (nullable NSString *)address print: (NSString *)print page: (void (^)(NSString *))page
+             done: (void (^)(NSString *problem))done NS_SWIFT_NAME(signIn(address:print:page:done:));
 @end
 
 /* How hard it is to guess, from 0 to 4. */

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct SettingsScreen: View {
     let top: Int
+    let open: (String) -> Void
     @EnvironmentObject private var model: Model
     @State private var code: String?
     @State private var asks: Asking?
@@ -13,12 +14,13 @@ struct SettingsScreen: View {
     @State private var picks = false
     @State private var file = ""
     @State private var copy: URL?
-    @State private var guest: (VKServer, VKAsking)?
-    @State private var leaving: (VKServer, VKDevice)?
+    @State private var form: Typing?
+    @State private var sure: Sure?
+    @State private var busy = false
 
     enum Asking: Identifiable {
-        case invitation(VKServer), pairing(VKServer), passphrase, file, face
-        var id: Int { switch self { case .invitation: 0; case .pairing: 1; case .passphrase: 2; case .file: 3; case .face: 4 } }
+        case passphrase, file, face
+        var id: Self { self }
     }
 
     private var vault: VKVault { model.vault }
@@ -52,7 +54,7 @@ struct SettingsScreen: View {
             .onChange(of: top) { withAnimation { reader.scrollTo("Servers", anchor: .top) } }
             .safeAreaInset(edge: .top, spacing: 0) { Header(title: "Settings") { EmptyView() } }
         }
-        .alert(words, isPresented: Binding(get: { !words.isEmpty }, set: { if !$0 { words = "" } })) {}
+        .asks($form, $sure, $words)
         .sheet(isPresented: Binding(get: { code != nil }, set: { if !$0 { code = nil } })) { CodeSheet(code: code ?? "") { code = nil } }
         .sheet(item: $asks, onDismiss: { typed = ""; second = ""; third = "" }) { sheet($0) }
         .fileImporter(isPresented: $picks, allowedContentTypes: [.data, .commaSeparatedText]) { r in
@@ -61,20 +63,6 @@ struct SettingsScreen: View {
             if VKVault.needsPassword(path) { asks = .file } else { bringIn("") }
         }
         .fileMover(isPresented: Binding(get: { copy != nil }, set: { if !$0 { copy = nil } }), file: copy) { _ in copy = nil }
-        .confirmationDialog(guest.map { "Let “\($0.1.name)” in?" } ?? "", isPresented: Binding(get: { guest != nil }, set: { if !$0 { guest = nil } }),
-                            titleVisibility: .visible) {
-            Button("Let it in") { if let (s, who) = guest { s.letIn(who) { words = $0.isEmpty ? "It’s in." : $0 } } }
-        } message: { Text("It will be able to read all your passwords.") }
-        .confirmationDialog(leaving.map { "Remove “\($0.1.name)”?" } ?? "", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
-                            titleVisibility: .visible) {
-            Button("Remove", role: .destructive) {
-                if let (s, d) = leaving { s.remove(device: d.key) { words = $0.isEmpty ? "Removed." : $0 } }
-            }
-        } message: {
-            Text((leaving?.1.letIn.isEmpty ?? true)
-                ? "It gets nothing new from now on. What it already has stays on it, so change important passwords."
-                : "It gets nothing new from now on, and neither do those it let in: \(leaving?.1.letIn.joined(separator: ", ") ?? ""). What they already have stays on them.")
-        }
     }
 
     private func name(_ s: TimeInterval) -> String {
@@ -107,41 +95,96 @@ struct SettingsScreen: View {
         }
     }
 
+    private var reach: Reach { Reach(vault: vault, sure: { sure = $0 }, say: { busy = false; words = $0; model.look() }) }
+
     @ViewBuilder private var servers: some View {
+        let all = vault.servers
+
         section("Servers")
-        ForEach(vault.servers, id: \.key) { s in
-            if s.address == nil {
-                RowView(title: "Not connected", under: "Your passwords are on this iPhone only. A server brings them to your other devices, and never sees what’s in them.", lines: nil).plainRow()
-                tap("Connect with an invitation", "") { asks = .invitation(s) }
-            } else {
-                Button { s.syncNow() } label: { RowView(title: s.title, under: s.problem.isEmpty ? s.stateText : s.problem, lines: nil) }
-                    .buttonStyle(RowPress()).plainRow().accessibilityHint("Syncs now")
-                ForEach(s.devices, id: \.key) { d in
-                    HStack {
-                        RowView(title: d.name, under: d.isThis ? "This iPhone" : "", lines: nil)
-                        if !d.isThis { Button("Remove") { leaving = (s, d) }.buttonStyle(CroButton()).padding(.trailing, 14) }
-                    }
-                    .plainRow()
+        if all.count == 1, all[0].address == nil {
+            RowView(title: busy ? "Connecting…" : "Not connected", under: "Your passwords are on this iPhone only. A server brings them to your other devices, and lets you share some. It can’t read any.", lines: nil).plainRow()
+            if !busy {
+                WaysIn(invitation: { invite(all[0]) }, work: { work(all[0]) }, busy: vault.isSigningIn)
+                FactRow(title: "I had this vault on a server before", under: "With your recovery code") {
+                    Button("Connect again…") { again(all[0]) }.buttonStyle(CroButton())
                 }
-                if !s.isElsewhere { tap("Let a computer in", "Type the code that it shows") { asks = .pairing(s) } }
+            }
+        } else {
+            ForEach(all, id: \.key) { s in
+                if s.isElsewhere {
+                    FactRow(title: s.title, under: "Only on your other devices") {
+                        Button("Connect…") { open(Room.add(name: s.title, address: s.address).path) }.buttonStyle(CroButton())
+                        Button("Remove…") {
+                            sure = Sure(title: "Remove “\(s.title)”?", text: s.whatGoes, go: "Remove", destroys: true) { _ = vault.drop(server: s.key); model.look() }
+                        }
+                        .buttonStyle(CroButton())
+                    }
+                } else {
+                    tap(s.title, s.problem.isEmpty ? s.stateText : s.problem) { open(Room.server(s.key).path) }
+                }
+            }
+            FactRow(title: "Another server", under: "Such as one at work beside one at home") {
+                Button("Add…", action: more).buttonStyle(CroButton())
+            }
+            if all.count > 1 {
+                tap("Bring my servers with me", vault.bringsServers ? "On. Your other devices know this list" : "Off. Only this iPhone knows this list") {
+                    _ = vault.bring(servers: !vault.bringsServers)
+                    model.look()
+                }
+            }
+        }
+        tap("Vaults and people", vault.vaults.count < 2 ? "Share some passwords with others" : "\(vault.vaults.count) vaults") { open(Room.vaults.path) }
+    }
+
+    private func connected(_ why: String) {
+        WorkPage.shared.close()
+        busy = false
+        if why.isEmpty { vault.tell("Connected. Your passwords are being sent, encrypted.") } else { words = why }
+        model.look()
+    }
+
+    private func invite(_ s: VKServer) {
+        form = Typing(title: "Connect a server", text: "Paste the invitation its administrator gave you.", fields: [.init(label: "Invitation")], go: "Connect") { t, _ in
+            busy = true
+            s.join(invitation: t[0], done: connected)
+        }
+    }
+
+    private func work(_ s: VKServer) {
+        form = Typing(title: "Sign in at work", text: "Your company’s own page opens. Ask your administrator for the server’s address.",
+                    fields: [.init(label: "Server’s address")], go: "Go on") { t, _ in
+            reach.meet(t[0], "Your administrator can read you this") { p in
+                busy = true
+                s.signIn(address: t[0], print: p, page: { WorkPage.shared.open($0, for: vault) }, done: connected)
+            }
+        }
+    }
+
+    private func again(_ s: VKServer) {
+        form = Typing(title: "Connect again", text: "For passwords you brought back with a recovery code. The server knows them by that code.",
+                    fields: [.init(label: "Server’s address"), .init(label: "Recovery code")], go: "Connect") { t, _ in
+            reach.meet(t[0], "An invitation from its administrator ends with this") { p in
+                busy = true
+                s.reconnect(address: t[0], print: p, code: t[1], done: connected)
+            }
+        }
+    }
+
+    private func more() {
+        form = Typing(title: "Add another server", text: "What do you call it? The name is shown under the passwords that are there.",
+                    fields: [.init(label: "Name", capitals: true)], go: "Go on") { t, _ in
+            if vault.servers.contains(where: { $0.title.caseInsensitiveCompare(t[0]) == .orderedSame }) {
+                words = "You call another server that. Give it a different name."
+            } else if t[0].count > 80 {
+                words = "Give it a name of up to 80 letters, such as Work."
+            } else {
+                open(Room.add(name: t[0], address: nil).path)
             }
         }
     }
 
     @ViewBuilder private func sheet(_ a: Asking) -> some View {
         switch a {
-        case .invitation(let s):
-            AskSheet(title: "Connect a server", text: "Paste the invitation its administrator gave you.", fields: [("Invitation", $typed, false)], go: "Connect") {
-                let i = typed
-                asks = nil
-                s.join(invitation: i) { words = $0.isEmpty ? "Connected." : $0 }
-            }
-        case .pairing(let s):
-            AskSheet(title: "Let a computer in", text: "Type the code that it shows.", fields: [("Code", $typed, false)], go: "Go on") {
-                let c = typed
-                asks = nil
-                s.find(code: c) { who, why in if let who { guest = (s, who) } else { words = why } }
-            }
         case .passphrase:
             AskSheet(title: "Change the passphrase", text: "It opens the vault on this iPhone.",
                      fields: [("Now", $typed, true), ("New", $second, true), ("The same again", $third, true)], go: "Change") {

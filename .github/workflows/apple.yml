@@ -60,7 +60,11 @@ jobs:
           xcrun simctl spawn "$id" notifyutil -p com.apple.BiometricKit.enrollmentChanged
           (while sleep 2; do xcrun simctl spawn "$id" notifyutil -p com.apple.BiometricKit_Sim.pearl.match || true; done) &
           faces=$!
-          trap 'kill $faces' EXIT
+          # Servers with invented people on them, for the simulator to reach.
+          cargo build --locked -q --example small-server -p vault-sync
+          target/debug/examples/small-server 17771 & one=$!
+          target/debug/examples/small-server 17772 & two=$!
+          trap 'kill $faces $one $two' EXIT
           # Signed for the simulator only, so that the app and its extension share a folder.
           xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination "id=$id" \
             -derivedDataPath build -resultBundlePath phone.xcresult \

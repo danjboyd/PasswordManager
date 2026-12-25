@@ -70,6 +70,10 @@ final class Model: ObservableObject {
     @Published private(set) var changes = 0
     /// Locked with the button: then it doesn't ask for a face by itself.
     private(set) var lockedByHand = false
+    /// What someone who was removed from a vault could see, and which of those
+    /// have a new password since.
+    @Published var toChange: [String] = []
+    @Published var changed: Set<String> = []
     private var timer: Timer?
 
     init() {
@@ -107,6 +111,7 @@ final class Model: ObservableObject {
     func look() {
         changes += 1
         if isOpen != vault.isUnlocked { isOpen = vault.isUnlocked }
+        if !isOpen, !toChange.isEmpty { toChange = []; changed = [] }
         Suggestions.follow(vault)
     }
 

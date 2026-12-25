@@ -48,6 +48,7 @@ struct ListScreen: View {
                                 .accessibilityHint("Adds a password")
                         }
                     }
+                    if vault.vaults.count > 1, !vault.showsDeleted { chooser }
                     if searches { field }
                 }
             }
@@ -60,6 +61,26 @@ struct ListScreen: View {
             .environmentObject(model)
         }
         .onAppear { search = vault.search }
+    }
+
+    /// Which vault the list shows, for someone with several.
+    private var chooser: some View {
+        let all = vault.vaults
+        let now = all.first { $0.key == vault.shownVault }
+        return Menu {
+            Button("All vaults") { vault.shownVault = nil; model.look() }
+            ForEach(all, id: \.key) { v in Button(v.name) { vault.shownVault = v.key; model.look() } }
+        } label: {
+            HStack(spacing: 8) {
+                Text(now?.name ?? "All vaults").font(Look.text(16, .medium)).lineLimit(1)
+                Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
+                Spacer()
+                if let now, !now.isPrivate { Text(now.crowd).font(Look.text(14, .regular, .footnote)).foregroundStyle(Look.quiet) }
+            }
+            .foregroundStyle(Look.ink).padding(.horizontal, 16).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("chooser").accessibilityLabel("Vault shown").accessibilityValue(now?.name ?? "All vaults")
+        .background(Look.band).overlay(alignment: .bottom) { Look.rule.frame(height: 0.5) }
     }
 
     private var count: String {
