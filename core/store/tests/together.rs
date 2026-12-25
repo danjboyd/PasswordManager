@@ -50,13 +50,16 @@ fn titles(t: &Together) -> Vec<String> {
 }
 
 fn files(lab: &Lab) -> usize {
-    // An open file has a journal beside it.
+    // An open file has a journal beside it, and on a Mac a file that says who
+    // has it. That one counts if its vault is gone.
     let all = std::fs::read_dir(lab.dir.path()).unwrap();
-    all.filter(|f| {
-        let name = f.as_ref().unwrap().file_name();
-        !name.to_string_lossy().ends_with("-journal")
-    })
-    .count()
+    all.map(|f| f.unwrap().path().to_string_lossy().into_owned())
+        .filter(|name| !name.ends_with("-journal"))
+        .filter(|name| {
+            let vault = name.strip_suffix("-owner");
+            vault.is_none_or(|v| !Path::new(v).exists())
+        })
+        .count()
 }
 
 fn own(t: &Together, place: Place) -> VaultId {
@@ -340,7 +343,11 @@ fn a_file_that_doesnt_open_keeps_nothing_else_closed() {
     drop(t);
     let dir = std::fs::read_dir(home.dir.path()).unwrap();
     let mut names = dir.map(|f| f.unwrap().path());
-    let file = names.find(|p| p.to_string_lossy().contains("a-")).unwrap();
+    let other = |p: &std::path::PathBuf| {
+        let name = p.file_name().unwrap().to_string_lossy();
+        name.starts_with("a-") && !name.ends_with("-owner")
+    };
+    let file = names.find(other).unwrap();
     let kept = std::fs::read(&file).unwrap();
     std::fs::write(&file, b"not a vault at all").unwrap();
     let t = open(&home.path("a"), PASS);

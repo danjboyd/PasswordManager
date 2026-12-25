@@ -285,7 +285,7 @@ impl Together {
             if unused {
                 // Something stopped it from ever being connected.
                 drop(session);
-                let _ = std::fs::remove_file(file);
+                crate::db::remove(&file);
                 changed = true;
             } else {
                 // Stopped after it was connected and before it was written down.
@@ -751,8 +751,7 @@ impl Together {
             return Err(e);
         }
         drop(one);
-        // Without its key it's only noise, so nothing is lost if this fails.
-        let _ = std::fs::remove_file(file);
+        crate::db::remove(&file);
         Ok(())
     }
 

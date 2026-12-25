@@ -20,6 +20,8 @@ jobs:
           persist-credentials: false
       - run: rustup show
       - run: make -C mac
+      - name: No test switches in the real build
+        run: "! grep -rlE 'VAULT_(FILE|FILL|FRESH|TOOL)' mac/build/Vault.app"
       - run: make -C mac pictures
       - if: always()
         uses: actions/upload-artifact@v4
@@ -39,6 +41,11 @@ jobs:
         run: |
           xcodebuild -project apple/Phone.xcodeproj -scheme Phone -configuration Release \
             -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
+      - name: No test switches in the real build
+        run: |
+          app=build/Build/Products/Release-iphoneos/Vault.app
+          test -d "$app" || { ls build/Build/Products/*; exit 1; }
+          ! grep -rlE 'VAULT_(FILE|FILL|FRESH)' "$app"
       - name: Drive it in the simulator
         run: |
           xcrun simctl list devices available | grep iPhone

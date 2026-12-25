@@ -153,7 +153,7 @@ fn fill(
     let done = session.open()?.fill(at, s);
     if matches!(done, Err(vault_store::Error::NotFound)) {
         // Locked meanwhile, so its key is gone, and nobody can open it.
-        let _ = std::fs::remove_file(&slot.path);
+        vault_store::db::remove(&slot.path);
     }
     done?;
     Ok(true)

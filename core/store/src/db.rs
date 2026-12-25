@@ -53,6 +53,20 @@ fn number(n: u64) -> Result<i64> {
     i64::try_from(n).map_err(|_| Error::Damaged(vault_verify::Fault::Malformed))
 }
 
+/// The file beside a vault that says which program may write it, on a Mac.
+fn owner_file(path: &Path) -> std::path::PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push("-owner");
+    name.into()
+}
+
+/// Remove a closed vault that nobody can open any more, and what's beside it.
+/// It's only noise without its key, so nothing is lost if this fails.
+pub fn remove(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_file(owner_file(path));
+}
+
 impl Db {
     /// Create a new file that only this user can read, with its first contents.
     /// Everything happens in one transaction, so a file that was never
@@ -110,14 +124,12 @@ impl Db {
 
     /// Let others read the file, but only this program write it.
     fn share(c: Connection, path: &Path) -> Result<Self> {
-        let mut name = path.as_os_str().to_owned();
-        name.push("-owner");
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(false);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let owner = options
-            .open(name)
+            .open(owner_file(path))
             .map_err(|e| Error::Storage(e.to_string()))?;
         match owner.try_lock() {
             Ok(()) => {}
