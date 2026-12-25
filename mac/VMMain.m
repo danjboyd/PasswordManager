@@ -40,7 +40,7 @@
   NSButton *_undo, *_answer;
   NSPopUpButton *_vaults;
   NSSearchToolbarItem *_search;
-  BOOL _filling;
+  BOOL _filling, _cardWaits;
 }
 
 - (instancetype) initWithVault: (VKVault *)vault
@@ -303,7 +303,8 @@
       [_list reloadData];
       [self mark];
       _filling = NO;
-      [_card refresh];
+      if (!_cardWaits)
+        [_card refresh];
     }
   {
     NSString *title = nil, *notice = [self noticeWithButton: &title];
@@ -488,7 +489,22 @@
     [_list deselectAll: nil];
 }
 
+/* Making the card takes longer than searching, so it waits for a pause in the
+ * typing. Whatever acts on it calls this first. */
+- (void) showCard
+{
+  [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(showCard) object: nil];
+  _cardWaits = NO;
+  [_card setKey: _selected];
+}
+
 - (void) selectKey: (NSString *)key
+{
+  [self markKey: key];
+  [self showCard];
+}
+
+- (void) markKey: (NSString *)key
 {
   _selected = [key copy];
   _filling = YES;
@@ -496,7 +512,6 @@
   _filling = NO;
   if ([_list selectedRow] >= 0)
     [_list scrollRowToVisible: [_list selectedRow]];
-  [_card setKey: key];
 }
 
 /* The card says what to show next: nil is the one now in the old one's place. */
@@ -578,7 +593,7 @@
   if (_filling || r == nil)
     return;
   _selected = r.isDraft ? VMDraftKey : r.key;
-  [_card setKey: _selected];
+  [self showCard];
 }
 
 /* ---- Searching ---- */
@@ -588,9 +603,12 @@
   if ([n object] != [self searchField])
     return;
   [_card commit];
+  _cardWaits = YES;
   /* This tells -changed:, which shows it. */
   [_vault setSearch: [[self searchField] stringValue]];
-  [self selectKey: [self firstKey]];
+  [self markKey: [self firstKey]];
+  [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(showCard) object: nil];
+  [self performSelector: @selector(showCard) withObject: nil afterDelay: 0.12];
 }
 
 - (BOOL) control: (NSControl *)c textView: (NSTextView *)t doCommandBySelector: (SEL)a
@@ -664,8 +682,8 @@
     }
 }
 
-- (IBAction) deleteEntry: (id)sender { (void)sender; [_card deleteEntry]; }
-- (IBAction) copyMain: (id)sender { (void)sender; [_card copyMain]; }
+- (IBAction) deleteEntry: (id)sender { (void)sender; [self showCard]; [_card deleteEntry]; }
+- (IBAction) copyMain: (id)sender { (void)sender; [self showCard]; [_card copyMain]; }
 
 - (IBAction) copyUsername: (id)sender
 {

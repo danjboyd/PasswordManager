@@ -125,6 +125,19 @@ timeApp(VMApp *app, NSString *keyFile)
   check(t < 1, [NSString stringWithFormat: @"after Touch ID, the list is there in %.2f s", t]);
   check([[v rows] count] == 5000, @"with 5,000 entries");
   typeInto(app.main.searchField, (id<NSControlTextEditingDelegate>)app.main, w, @"place 1234", @"the app");
+  {
+    /* Return right after a letter copies from the entry that's chosen now, not
+     * from the one that the card still shows. */
+    VKRow *r = nil;
+
+    [app.main.searchField setStringValue: @"place 12"];
+    [(id<NSControlTextEditingDelegate>)app.main controlTextDidChange:
+      [NSNotification notificationWithName: NSControlTextDidChangeNotification object: app.main.searchField]];
+    r = [app.main.list selectedRow] >= 0 ? [v rows][(NSUInteger)[app.main.list selectedRow]] : nil;
+    check(r != nil && ![app.main.card.key isEqual: r.key], @"the card waits for a pause in the typing");
+    [app.main copyMain: nil];
+    check([app.main.card.key isEqual: r.key], @"but a command acts on what's chosen now");
+  }
   printf("      the app uses %.0f MB, and %.0f at most\n", megabytes(), peak());
 }
 

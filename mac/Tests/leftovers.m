@@ -174,6 +174,13 @@ holders(uintptr_t of, int depth)
         {
           printf("%*s<- %s+%zu of %zu\n", 6 + depth * 3, "", kind(&blocks[i]), j, blocks[i].size);
           shown++;
+          if (depth < 6 && strcmp(kind(&blocks[i]), "NSCache") == 0)
+            {
+              NSCache *c = (__bridge NSCache *)(void *)blocks[i].at;
+
+              printf("%*s   called “%s”, holds at most %lu (cost %lu)\n", 6 + depth * 3, "", [[c name] UTF8String],
+                     (unsigned long)[c countLimit], (unsigned long)[c totalCostLimit]);
+            }
           if (depth < 4)
             holders(blocks[i].at, depth + 1);
           break;

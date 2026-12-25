@@ -158,7 +158,7 @@ group(NSMenu *bar, NSString *title)
  * give it others until ours are gone. */
 - (void) forgetMeasuredText
 {
-  NSDictionary *a = @{ NSFontAttributeName: [NSFont systemFontOfSize: 12] };
+  NSTextField *one = [NSTextField labelWithString: @""], *more = [NSTextField wrappingLabelWithString: @""];
 
   if ([_vault isUnlocked])
     return;
@@ -169,9 +169,12 @@ group(NSMenu *bar, NSString *title)
           {
             NSString *s = [NSString stringWithFormat: @"%d", i * 50 + j];
 
-            [s sizeWithAttributes: a];
-            [s boundingRectWithSize: NSMakeSize(100, 100) options: NSStringDrawingUsesLineFragmentOrigin
-                         attributes: a context: nil];
+            for (NSTextField *f in @[one, more])
+              {
+                [f setStringValue: s];
+                (void)[f intrinsicContentSize];
+                (void)[[f cell] cellSizeForBounds: NSMakeRect(0, 0, 100, 100)];
+              }
           }
       }
 }
