@@ -10,13 +10,25 @@
 - (void) sendEvent: (NSEvent *)e
 {
   NSEventType t = [e type];
+  id before;
 
   if (t == NSKeyDown || t == NSLeftMouseDown || t == NSRightMouseDown
       || t == NSOtherMouseDown || t == NSScrollWheel)
     [_vault userIsHere];
   if (t == NSKeyDown && [_screenOwner screenKeyDown: e])
     return;
+  before = [self fieldWithKeyboard];
   [super sendEvent: e];
+  if (t == NSLeftMouseDown && [self fieldWithKeyboard] != before
+      && [_screenOwner respondsToSelector: @selector(screenClicked)])
+    [_screenOwner screenClicked];
+}
+
+- (id) fieldWithKeyboard
+{
+  id r = [self firstResponder];
+
+  return [r isKindOfClass: [NSText class]] && [r isFieldEditor] ? (id)[r delegate] : r;
 }
 
 - (TRMarkupDocument *) showScreen: (NSString *)name owner: (id<VTScreen>)owner

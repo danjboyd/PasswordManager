@@ -315,6 +315,9 @@ typedef void (^VKDone)(NSError *_Nullable error);
 @property (readonly) NSUInteger listNumber;
 - (void) restoreCopy: (NSString *)copyPath recoveryCode: (NSString *)code
           passphrase: (NSString *)passphrase done: (VKDone)done;
+/* This vault itself, when its passphrase is forgotten. A server has to be
+ * connected again afterwards, with the same code. */
+- (void) recoverWithCode: (NSString *)code newPassphrase: (NSString *)passphrase done: (VKDone)done;
 /* From the server with the recovery code alone, when every computer is lost.
  * `fingerprint` comes from -meetServer:done:, and a person has compared it.
  * `open` is only called if a work account must sign in first. See -stopSignIn. */
@@ -350,7 +353,9 @@ typedef void (^VKDone)(NSError *_Nullable error);
 /* ---- Changing. Each says what it did in `message`, with Undo. ---- */
 
 @property (readonly, nullable) VKDraft *draft;
-- (VKDraft *) startDraft;                    /* or the one there is */
+- (VKDraft *) startDraft;
+/* Another password that Vault made. */
+- (void) remakeDraftPassword;                    /* or the one there is */
 /* Change what the draft is. What was typed stays. */
 - (void) setDraftKind: (VKKind)kind;
 - (void) discardDraft;
@@ -387,6 +392,8 @@ typedef void (^VKDone)(NSError *_Nullable error);
 
 @property (readonly) BOOL hasRecoveryCode;
 @property (readonly) BOOL hasSavedCopy;
+/* "Saved yesterday", or "None yet". */
+- (NSString *) savedCopyText;
 /* The main server's. The others' are apart: see VKServer. */
 - (void) addRecoveryCode: (void (^)(NSString *_Nullable code, NSError *_Nullable error))done;
 /* One file for each server: the others' names go after the file's own. */

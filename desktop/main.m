@@ -230,6 +230,7 @@ freePart(NSScreen *screen)
 
 - (IBAction) lock: (id)sender
 {
+  [_main commitEdit];
   [_vault lock];
 }
 

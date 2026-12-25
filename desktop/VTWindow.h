@@ -10,6 +10,10 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol VTScreen <NSObject>
 /* YES if the key was handled. */
 - (BOOL) screenKeyDown: (NSEvent *)event;
+@optional
+/* After a click gave the keyboard to something else. */
+- (void) screenClicked;
+@required
 /* The screen is in the window. Put the keyboard where it belongs. */
 - (void) screenDidAppear;
 /* The screen is going: let go of anything secret. */

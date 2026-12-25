@@ -10,6 +10,7 @@
         <button id="goButton" kind="primary" action="unlock:">Unlock</button>
       </row>
       <text id="problem" class="problem"/>
+      <row><button kind="secondary" action="forgot:">Forgot your passphrase?</button></row>
       <row id="otherWay" hidden="yes"><button kind="secondary" action="usePassphrase:">Use the passphrase</button></row>
     </column>
   </column>

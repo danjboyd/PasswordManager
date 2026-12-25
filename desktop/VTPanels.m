@@ -1,5 +1,6 @@
 /* The cards for the server and computers, for locking, and for Health. */
 #import "VTMainPrivate.h"
+#include "vault.h"
 
 /* What's in a field, which is then emptied. */
 static NSString *
@@ -704,8 +705,8 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
                            action: @selector(setPIN:) tag: 0]];
   [lines addSubview: [self fact: @"Recovery code" value: [_vault hasRecoveryCode] ? @"You have one"
                          : @"None yet" button: @"New code…" action: @selector(makeRecoveryCode:) tag: 0]];
-  [lines addSubview: [self fact: @"Saved copy" value: [_vault hasSavedCopy] ? @"You have one"
-                         : @"None yet" button: @"Save a copy…" action: @selector(saveCopy:) tag: 0]];
+  [lines addSubview: [self fact: @"Saved copy" value: [_vault savedCopyText]
+                         button: @"Save a copy…" action: @selector(saveCopy:) tag: 0]];
   /* Only what this computer really tells us. */
   if ([also count] > 0)
     [lines addSubview: [self sentence: [NSString stringWithFormat: @"It also locks when %@.",
@@ -733,6 +734,15 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
 - (IBAction) changePassphrase: (id)sender
 {
   [self clearPanelFields];
+  [self changePassphraseSaying: @"Only this computer uses it. Your other computers keep their own." to: nil];
+}
+
+/* `new` was typed before, when only the current one was wrong. */
+- (void) changePassphraseSaying: (NSString *)why to: (NSString *)typed
+{
+  [self.passphrase setText: why];
+  [self.changedField setStringValue: typed ?: @""];
+  [self.changedAgainField setStringValue: typed ?: @""];
   [self.changedField setDelegate: self];
   [self ask: self.passphrase first: self.currentField then: ^{
     /* Not trimmed: a space may be part of it. */
@@ -742,12 +752,18 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
     [self clearPanelFields];
     if ([new length] == 0 || !same)
       {
-        [self->_vault say: same ? @"Type a new passphrase. Nothing was changed."
-          : @"The two new ones don’t match. Nothing was changed."];
+        [self changePassphraseSaying: same ? @"Type a new passphrase too."
+          : @"The two new ones didn’t match. Type them again." to: nil];
         return;
       }
     [self->_vault say: @"Changing it…"];
     [self->_vault changePassphrase: now to: new done: ^(NSError *error) {
+      if ([error code] == VAULT_WRONG_KEY && [self->_vault isUnlocked] && [self->_window screenOwner] == self)
+        {
+          [self->_vault say: @""];
+          [self changePassphraseSaying: @"That wasn’t your current passphrase. Nothing was changed yet." to: new];
+          return;
+        }
       if ([self check: error == nil error: error])
         [self->_vault say: @"Your passphrase is changed."];
     }];

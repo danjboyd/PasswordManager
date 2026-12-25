@@ -654,6 +654,32 @@ pub unsafe extern "C" fn vault_drop_pin(session: *mut VaultSession) -> VaultStat
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_recover_here(
+    path: *const c_char,
+    recovery_code: VaultBytes,
+    passphrase: VaultBytes,
+    device_name: *const c_char,
+    out: *mut *mut VaultSession,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let code = read_recovery_code(recovery_code.text()?)?;
+            let pass = passphrase.get()?;
+            if pass.is_empty() {
+                return Err(VaultStatus::BadArgument);
+            }
+            let path = Path::new(string(path)?);
+            let device = name(string(device_name)?);
+            let s = Locked::open(path)?
+                .recover(code.as_slice(), pass, device, Cost::calibrate()?)
+                .map_err(|(_, e)| e)?;
+            together(path, s)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_restore_copy(
     path: *const c_char,
     copy: *const c_char,
@@ -982,6 +1008,17 @@ pub unsafe extern "C" fn vault_entry_text(entry: *const VaultEntry, f: u64) -> V
             }))
         })
     }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_makes_codes(text: VaultBytes) -> bool {
+    let mut makes = false;
+    let _ = call(|| {
+        // SAFETY: vault.h's contract.
+        makes = onetime::code(unsafe { text.text()? }, 0).is_some();
+        Ok(())
+    });
+    makes
 }
 
 #[unsafe(no_mangle)]

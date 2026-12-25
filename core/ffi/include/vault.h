@@ -142,6 +142,11 @@ VaultStatus vault_let_go(VaultSession *session);
 VaultStatus vault_restore_copy(const char *path, const char *copy,
                                VaultBytes recovery_code, VaultBytes passphrase,
                                const char *device_name, VaultSession **out);
+/* Or open the file that's here with it, when the passphrase is forgotten. It
+ * gets a new passphrase, and connects to its server again afterwards. */
+VaultStatus vault_recover_here(const char *path, VaultBytes recovery_code,
+                               VaultBytes passphrase, const char *device_name,
+                               VaultSession **out);
 /* Lock: wipe every key and close the file. It never waits: if another thread
  * is in the middle of something, that happens as soon as it's done. */
 void vault_session_free(VaultSession *session);
@@ -566,6 +571,8 @@ void vault_sign_in_free(VaultSignIn *sign_in);
 /* How hard a password is to guess, from 0 (at once) to 4 (not in a lifetime).
  * Below 3 is weak. */
 uint32_t vault_strength(VaultBytes password);
+/* Whether one-time codes can be made from this. */
+bool vault_makes_codes(VaultBytes text);
 
 /* Entries whose passwords are reused, weak or unchanged for three years, or
  * could still be known to someone who was removed from their vault.

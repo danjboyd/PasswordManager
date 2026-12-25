@@ -12,6 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) bringInFile: (NSString *)path;
 
 /* The app menu's commands. */
+/* Keep what's being typed on the card. */
+- (void) commitEdit;
 - (IBAction) showPasswords: (nullable id)sender;
 - (IBAction) showDeleted: (nullable id)sender;
 - (IBAction) showHealth: (nullable id)sender;

@@ -58,7 +58,7 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Export</button>
   </dialog>
-  <dialog id="plainExport" title="Export without a lock?" text="A CSV file isn’t encrypted. Any program or person with the file can read every password in it. Delete it as soon as you’re done.">
+  <dialog id="plainExport" title="Export a file anyone can read?" text="A CSV file isn’t encrypted. Any program or person with the file can read every password in it. Delete it as soon as you’re done.">
     <button kind="secondary">Cancel</button>
     <button kind="destructive" action="noop:">Export anyway</button>
   </dialog>
@@ -106,8 +106,8 @@
     <button kind="primary" action="noop:">Send it back</button>
   </dialog>
   <dialog id="passphrase" title="Change your passphrase" text="Only this computer uses it. Your other computers keep their own.">
-    <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Passphrase now</label>
-    <field id="currentField" secure="yes" a11y-label="Passphrase now" style="width: 432px; height: 36px"/>
+    <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Current passphrase</label>
+    <field id="currentField" secure="yes" a11y-label="Current passphrase" style="width: 432px; height: 36px"/>
     <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">New passphrase</label>
     <field id="changedField" secure="yes" a11y-label="New passphrase" style="width: 432px; height: 36px"/>
     <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">The same again</label>
@@ -244,7 +244,7 @@
   </row>
 </template>
 
-<template id="hint"><column><text id="reuse" class="hint"/></column></template>
+<template id="hint"><row class="hint-row"><text id="reuse" class="hint"/><button id="another" class="small" action="makeAnother:">Make another</button></row></template>
 
 <template id="report-line"><column class="report"><text id="words" class="report-words"/></column></template>
 
@@ -274,6 +274,7 @@
     <box id="weak" class="mark cinnabar"><label class="mark-words">Weak</label></box>
     <box id="seen" class="mark aubergine"><label class="mark-words">Seen</label></box>
     <box id="old" class="mark plain"><label class="mark-words dark">Old</label></box>
+    <label class="go" icon="chevron-right"/>
   </row>
 </template>
 
@@ -368,6 +369,7 @@
 <template id="replace-foot">
   <row class="replace-foot">
     <label id="words" class="grow quiet" wraps="yes">Change it on the site first.</label>
+    <button class="small" action="makeAnother:">Make another</button>
     <button class="big-button" action="cancelEdit:">Cancel</button>
     <button id="replaceButton" class="big-button" kind="primary" action="replacePassword:">Replace password</button>
   </row>
@@ -412,9 +414,9 @@
 
 <template id="deleted-foot">
   <row class="foot-row">
-    <button class="big-button" kind="destructive" action="purgeEntry:">Delete forever</button>
+    <button class="big-button" action="purgeEntry:">Delete forever…</button>
     <spacer/>
-    <button class="big-button" action="restoreEntry:">Put it back</button>
+    <button class="big-button" kind="primary" action="restoreEntry:">Put it back</button>
   </row>
 </template>
 
@@ -490,7 +492,8 @@
   .saffron { background-color: var(--tr-cro-saffron-face, #b87400); }
   .cinnabar { background-color: var(--tr-cro-cinnabar-face, #a62518); }
   .plain { border: 1px solid var(--tr-cro-rule-strong, var(--tr-border)); }
-  .hint { margin: 0 0 8px 118px; font-size: 15px; color: var(--tr-cro-muted, GrayText); }
+  .hint-row { margin: 0 0 8px 118px; gap: 10px; align-items: center; min-height: 28px; }
+  .hint { flex: 1; min-width: 0; font-size: 15px; color: var(--tr-cro-muted, GrayText); }
   .kinds-row { padding: 14px 0 8px 0; }
   .kinds { flex: none; height: 30px; }
   .empty-first { width: 200px; margin-top: 18px; }

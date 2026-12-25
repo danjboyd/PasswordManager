@@ -38,6 +38,9 @@ static NSString *const draftKey = @"draft";
   [_list setAutohidesScrollers: YES];
   [_list setHasHorizontalScroller: NO];
   [_searchField setDelegate: self];
+  /* Its × says so only this way. */
+  [_searchField setTarget: self];
+  [_searchField setAction: @selector(searchPressed:)];
   _shownRows = nil;
   [self fitWidth];
   [self refreshChooser];
@@ -848,6 +851,8 @@ sameStop(NSView *a, NSView *b)
         [lines addSubview: [self inputFor: field text: [e textForField: field]]];
       else if ([choices count] > 1 && !deleted)
         [self addChoices: choices field: field to: lines];
+      else if (!has && field == VKFieldPassword && _generated != nil)
+        ;
       else if (!has && ![main containsObject: n])
         [missing addObject: n];
       else
@@ -977,6 +982,8 @@ sameStop(NSView *a, NSView *b)
   [input setDelegate: self];
   [input tr_setAccessibilityLabel: @"New password"];
   _input = input;
+  if (![[_vault entryForKey: _selected] hasField: VKFieldPassword])
+    [VTFind(f, @"replaceButton") setTitle: @"Keep password"];
   VTAim(f, self, 0);
   [lines addSubview: l];
   [lines addSubview: f];
@@ -1058,6 +1065,8 @@ sameStop(NSView *a, NSView *b)
     {
       [input setStringValue: text];
       [input setTag: field];
+      if (field == VKFieldOneTimeCode)
+        [[input cell] setPlaceholderString: @"The setup key the site shows"];
     }
   [input setDelegate: self];
   [input tr_setAccessibilityLabel: VKFieldLabel(field)];
@@ -1072,7 +1081,8 @@ sameStop(NSView *a, NSView *b)
     return;
   if (_editing != 0)
     [self commitEdit];
-  if (field == VKFieldPassword && [[_vault entryForKey: _selected] hasField: field])
+  if (field == VKFieldPassword && ([[_vault entryForKey: _selected] hasField: field]
+                                   || [[_vault entryForKey: _selected] kind] == VKKindLogin))
     _generated = _offered = [_vault generatePassword];
   else
     _editing = field;
@@ -1197,6 +1207,51 @@ textIn(id input)
     }
 }
 
+- (IBAction) searchPressed: (id)sender
+{
+  if ([_vault isUnlocked] && ![[_searchField stringValue] isEqual: [_vault search] ?: @""])
+    {
+      [_vault setSearch: [_searchField stringValue]];
+      [self searchChanged];
+    }
+}
+
+/* The first click into a password that Vault made takes all of it, so that
+ * typing replaces it. */
+- (void) screenClicked
+{
+  NSText *t = (id)[_window firstResponder];
+  NSTextField *f = [t isKindOfClass: [NSText class]] && [t isFieldEditor] ? (id)[t delegate] : nil;
+
+  if (f == nil || f == _searchField || [t selectedRange].length > 0)
+    return;
+  if (([_selected isEqual: draftKey] && [f tag] == VKFieldPassword && [[_vault draft] hasMadePassword])
+      || (_generated != nil && f == _input && [_generated isEqual: _offered]))
+    [t selectAll: nil];
+}
+
+- (IBAction) makeAnother: (id)sender
+{
+  NSTextField *f = nil;
+
+  if (_generated != nil)
+    {
+      f = (NSTextField *)_input;
+      _generated = _offered = [_vault generatePassword];
+      [f setStringValue: _generated];
+      [self hintReuse: _generated under: _cardHolder except: _selected];
+    }
+  else if ([_selected isEqual: draftKey])
+    {
+      [_vault remakeDraftPassword];
+      f = (id)[self draftInput: VKFieldPassword];
+      [f setStringValue: [[_vault draft] textForField: VKFieldPassword]];
+      [self hintDraft];
+    }
+  [_window makeFirstResponder: f];
+  [f selectText: nil];
+}
+
 /* The best match is selected, so Return copies its password. */
 - (void) searchChanged
 {
@@ -1221,10 +1276,21 @@ textIn(id input)
     [self reloadRows];
 }
 
+/* Keeping it reads the list anew, and the row that's being clicked would be
+ * gone before the button is let go. Choosing a row keeps it too. */
+- (void) commitSoon
+{
+  if ([[NSApp currentEvent] type] == NSLeftMouseDown)
+    [self performSelector: @selector(commitEdit) withObject: nil afterDelay: 0.2];
+  else
+    [self commitEdit];
+}
+
 - (void) controlTextDidEndEditing: (NSNotification *)n
 {
-  if ([n object] == _input && _editing != 0)
-    [self commitEdit];
+  if ([n object] != _input || _editing == 0)
+    return;
+  [self commitSoon];
 }
 
 - (void) textDidChange: (NSNotification *)n
@@ -1238,7 +1304,7 @@ textIn(id input)
 - (void) textDidEndEditing: (NSNotification *)n
 {
   if ([n object] == _input && _editing != 0)
-    [self commitEdit];
+    [self commitSoon];
 }
 
 /* A draft shows at most one of these. */
@@ -1288,7 +1354,7 @@ textIn(id input)
           continue;
         }
       [lines addSubview: [self inputFor: [n integerValue] text: text]];
-      if ([n integerValue] == VKFieldPassword)
+      if ([n integerValue] == VKFieldPassword && d.kind == VKKindLogin)
         {
           h = [self make: @"hint"];
           [lines addSubview: h];
@@ -1311,8 +1377,10 @@ textIn(id input)
 
   if (h == nil)
     return;
-  [h setStringValue: s];
-  [(TRBoxView *)[h superview] setHidden: [s length] == 0 forSubview: h];
+  if ([d hasMadePassword])
+    s = @"Made for you, or type your own.";
+  /* Always one line, so that the form doesn't move while someone types. */
+  [h setStringValue: [s length] > 0 ? s : @"Leave it empty if there isn’t one."];
 }
 
 - (NSView *) draftInput: (VKField)field
@@ -1385,10 +1453,19 @@ textIn(id input)
     {
       if ([[[_vault draft] textForField: VKFieldTitle] length] == 0)
         [_window makeFirstResponder: [self draftInput: VKFieldTitle]];
+      else if ([[[_vault draft] textForField: VKFieldOneTimeCode] length] > 0)
+        [_window makeFirstResponder: [self draftInput: VKFieldOneTimeCode]];
       return;
     }
   [_asked removeAllObjects];
   [self refreshList];
+  /* What was just added has to be seen. */
+  if ([self indexOfKey: key] == NSNotFound && [[_vault search] length] > 0)
+    {
+      [_searchField setStringValue: @""];
+      [_vault setSearch: @""];
+      [self refreshList];
+    }
   [self selectKey: key];
   [_window makeFirstResponder: _searchField];
 }
@@ -1526,12 +1603,21 @@ textIn(id input)
     [self showList: nil];
 }
 
+/* The next entry comes under the same button, and a double click would take
+ * that one too. */
+- (BOOL) isSecondClick
+{
+  NSEvent *e = [NSApp currentEvent];
+
+  return ([e type] == NSLeftMouseUp || [e type] == NSLeftMouseDown) && [e clickCount] > 1;
+}
+
 - (IBAction) deleteEntry: (id)sender
 {
   NSError *error = nil;
   NSInteger i = [self indexOfKey: _selected];
 
-  if (i == NSNotFound || [_selected isEqual: draftKey] || [_vault showsDeleted])
+  if (i == NSNotFound || [_selected isEqual: draftKey] || [_vault showsDeleted] || [self isSecondClick])
     return;
   if ([self check: [_vault deleteKey: _selected error: &error] error: error])
     [self afterRemovingAt: i];
@@ -1542,7 +1628,7 @@ textIn(id input)
   NSError *error = nil;
   NSInteger i = [self indexOfKey: _selected];
 
-  if (i != NSNotFound && [self check: [_vault restoreKey: _selected error: &error] error: error])
+  if (i != NSNotFound && ![self isSecondClick] && [self check: [_vault restoreKey: _selected error: &error] error: error])
     [self afterRemovingAt: i];
 }
 

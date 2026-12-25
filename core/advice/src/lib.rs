@@ -19,7 +19,15 @@ pub const OLD: u64 = 3 * 365 * 86400;
 pub fn strength(password: &str, known: &[&str]) -> u8 {
     // It takes longer with length, and past this it can only be a 4.
     let start: String = password.chars().take(64).collect();
-    zxcvbn::zxcvbn(&start, known).score().into()
+    let e = zxcvbn::zxcvbn(&start, known);
+    let score: u8 = e.score().into();
+    // Its best score starts at 10^10 guesses: two words and a number. That's a
+    // day's work for whoever has stolen a site's list.
+    if e.guesses_log10() < 14.0 {
+        score.min(3)
+    } else {
+        score
+    }
 }
 
 /// Below this it's called weak.

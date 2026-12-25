@@ -160,6 +160,19 @@ withServer(NSString *dir, NSString *tool)
     [c.mainServer reconnectTo: address fingerprint: print recoveryCode: paper done: k]; }) == nil);
   CHECK(until(^{ return (BOOL)([a.devices count] == 4); }));
 
+  /* The passphrase of the third is forgotten. The code opens it where it is. */
+  [c lock];
+  e = await(^(VKDone k) { [c recoverWithCode: code newPassphrase: @"new" done: k]; });
+  SAME([e localizedDescription], @"That isn’t this vault’s recovery code.");
+  CHECK(await(^(VKDone k) { [c recoverWithCode: paper newPassphrase: @"new" done: k]; }) == nil);
+  SAME(passwordOf(c, @"Offline"), @"Fourth-4");
+  CHECK(await(^(VKDone k) {
+    [c.mainServer reconnectTo: address fingerprint: print recoveryCode: paper done: k]; }) == nil);
+  CHECK(until(^{ return (BOOL)([a.devices count] == 5); }));
+  [c lock];
+  CHECK(await(^(VKDone k) { [c unlockWithPassphrase: @"three" done: k]; }) != nil);
+  CHECK(await(^(VKDone k) { [c unlockWithPassphrase: @"new" done: k]; }) == nil);
+
   /* The server is put back to before a change. Nobody accepts it unasked. */
   CHECK(run(@"backup") == 0);
   CHECK([a setText: @"Fifth-5" forField: VKFieldPassword ofKey: [a.rows[0] key] error: NULL]);

@@ -22,6 +22,7 @@
 - (IBAction) finishWithFile: (id)sender;
 - (IBAction) unlock: (id)sender;
 - (IBAction) usePassphrase: (id)sender;
+- (IBAction) forgot: (id)sender;
 @end
 
 @implementation VTFirst
@@ -32,6 +33,7 @@
   NSString *_savedCopy;   /* to restore from */
   BOOL _joins;            /* gets its passwords from another computer */
   BOOL _recovers;         /* gets them from the server, with the recovery code */
+  BOOL _forgot;           /* opens this vault with the recovery code */
   BOOL _waits;            /* for the code to be typed there */
   BOOL _stops;            /* because they pressed Stop */
   BOOL _pin;              /* the lock screen asks for the PIN */
@@ -52,7 +54,7 @@
 {
   [self screenWillGo];
   (void)[_window showScreen: [_vault exists] ? @"Unlock" : @"Start" owner: self];
-  _pin = NO;
+  _pin = _forgot = NO;
   if ([_vault takesPIN])
     [self askPIN: YES];
 }
@@ -63,7 +65,7 @@
 {
   NSView *first = _startButton;
 
-  if ([_codeField window] != nil && ![[_codeBox superview] isHidden] && (_savedCopy != nil || _recovers))
+  if ([_codeField window] != nil && ![[_codeBox superview] isHidden] && (_savedCopy != nil || _recovers || _forgot))
     first = _codeField;
   else if (_joins && [_serverField window] != nil)
     first = _serverField;
@@ -95,7 +97,7 @@
 {
   NSMutableArray *a = [NSMutableArray array];
 
-  if (_codeField != nil && (_savedCopy != nil || _recovers))
+  if (_codeField != nil && (_savedCopy != nil || _recovers || _forgot))
     [a addObject: _codeField];
   if (_serverField != nil && (_joins || _recovers))
     [a addObject: _serverField];
@@ -214,6 +216,16 @@
       [_advice setStringValue: @"Type your server’s address and the recovery code you wrote"
         @" down. Then choose a passphrase for this computer."];
       [_goButton setTitle: @"Get it back"];
+      [_window makeFirstResponder: _codeField];
+    }
+  if (_forgot)
+    {
+      [(TRBoxView *)[_codeBox superview] setHidden: NO forSubview: _codeBox];
+      [_heading setStringValue: @"Use your recovery code"];
+      [_advice setStringValue: @"It’s the long code you were shown once, to write on paper."
+        @" With it you can choose a new passphrase, and everything is still there. Without either,"
+        @" nobody can open this vault."];
+      [_goButton setTitle: @"Open"];
       [_window makeFirstResponder: _codeField];
     }
   if (_savedCopy == nil)
@@ -373,6 +385,20 @@
       [self recoverWith: p];
       return;
     }
+  if (_forgot)
+    {
+      [self busy: YES saying: @"Opening your vault…"];
+      [_vault recoverWithCode: [_codeField stringValue] newPassphrase: p done: ^(NSError *error) {
+        if (error != nil)
+          {
+            [self say: [error localizedDescription] at: self->_codeField];
+            return;
+          }
+        [self open];
+        [self->_vault say: @"Your new passphrase is set. If you used a server, connect it again in Settings."];
+      }];
+      return;
+    }
   [self busy: YES saying: _savedCopy == nil ? @"Making your vault…" : @"Restoring your passwords…"];
   if (_savedCopy != nil)
     [_vault restoreCopy: _savedCopy recoveryCode: [_codeField stringValue] passphrase: p
@@ -493,6 +519,16 @@
   [self say: @"" at: _passphraseField];
 }
 
+- (IBAction) forgot: (id)sender
+{
+  if ([_vault isBusy])
+    return;
+  _file = _savedCopy = nil;
+  _joins = _recovers = NO;
+  _forgot = YES;
+  [self askForPassphrase];
+}
+
 - (IBAction) unlock: (id)sender
 {
   NSString *p;
@@ -536,7 +572,7 @@
   NSString *f = _file;
 
   _file = _savedCopy = nil;
-  _joins = _recovers = NO;
+  _joins = _recovers = _forgot = NO;
   if (_whenOpen != nil)
     _whenOpen(f);
 }

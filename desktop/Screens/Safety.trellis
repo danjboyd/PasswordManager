@@ -3,8 +3,8 @@
 <column class="screen">
   <window-header title="This computer"/>
   <column class="middle">
-    <label class="big">In case you forget it</label>
-    <text class="say">Nobody can reset your passphrase, so make at least one way back in. You can also do this later, in Settings.</text>
+    <label class="big">In case something goes wrong</label>
+    <text class="say">Nobody can reset your passphrase or get your passwords back for you. You can also do this later, in Settings.</text>
     <column class="ways">
       <row class="way">
         <column class="about">
@@ -19,7 +19,7 @@
       <row class="way">
         <column class="about">
           <label class="what">A saved copy</label>
-          <text class="why">It brings your passwords back if this computer breaks. It’s encrypted, so a memory stick is fine.</text>
+          <text class="why">It brings your passwords back if this computer breaks. It holds what’s in Vault now, so save one again after you add more.</text>
         </column>
         <button id="saveButton" class="one" action="saveCopy:">Save a copy…</button>
       </row>

@@ -15,7 +15,7 @@ VKFieldLabel(VKField field)
       case VKFieldCategory: return @"Category";
       case VKFieldUsername: return @"Sign-in name";
       case VKFieldSite: return @"Site";
-      case VKFieldNetwork: return @"Network";
+      case VKFieldNetwork: return @"Network name";
       case VKFieldPassword: return @"Password";
       case VKFieldOneTimeCode: return @"One-time code";
       case VKFieldNotes: return @"Notes";
@@ -346,6 +346,16 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
     if (!([f integerValue] == VKFieldPassword && [_text[f] isEqual: _made]))
       return YES;
   return NO;
+}
+
+/* Someone else's network already has its password. */
+- (void) turnInto: (VKKind)kind
+{
+  if (kind != VKKindLogin && [self hasMadePassword])
+    [self setText: @"" forField: VKFieldPassword];
+  else if (kind == VKKindLogin && _text[@(VKFieldPassword)] == nil)
+    [self setText: _made forField: VKFieldPassword];
+  _kind = kind;
 }
 
 - (BOOL) hasMadePassword
@@ -868,6 +878,22 @@ static const NSUInteger undoMost = 50;
   } done: done];
 }
 
+- (void) recoverWithCode: (NSString *)code newPassphrase: (NSString *)p done: (VKDone)done
+{
+  NSString *path = _path, *name = [self deviceName];
+
+  [self openWith: ^(VaultSession **out) {
+    return VKWithBytes(code, ^(VaultBytes c) {
+      return VKWithBytes(p, ^(VaultBytes b) {
+        return vault_recover_here(VKPath(path), c, b, [name UTF8String], out);
+      });
+    });
+  } done: ^(NSError *error) {
+    done([error code] == VAULT_WRONG_KEY
+      ? VKSaying(VAULT_WRONG_KEY, @"That isn’t this vault’s recovery code.") : error);
+  }];
+}
+
 - (void) recoverFromServer: (NSString *)address fingerprint: (NSString *)print
               recoveryCode: (NSString *)code passphrase: (NSString *)p
                       open: (void (^)(NSString *))open done: (VKDone)done
@@ -1246,11 +1272,17 @@ static const NSUInteger undoMost = 50;
   return _draft;
 }
 
+- (void) remakeDraftPassword
+{
+  _draft->_made = [self generatePassword];
+  [_draft setText: _draft->_made forField: VKFieldPassword];
+}
+
 - (void) setDraftKind: (VKKind)kind
 {
   if (_draft == nil || _draft.kind == kind)
     return;
-  _draft.kind = kind;
+  [_draft turnInto: kind];
   [self filter];
   [self changed];
 }
@@ -1262,6 +1294,18 @@ static const NSUInteger undoMost = 50;
     (void)vault_set_setting(_session, [draftKey UTF8String], (VaultBytes){ NULL, 0 });
   [self filter];
   [self changed];
+}
+
+static BOOL
+makesCodes(NSString *text, NSError **error)
+{
+  __block BOOL ok = NO;
+
+  (void)VKWithBytes(text, ^(VaultBytes b) { ok = vault_makes_codes(b); return VAULT_OK; });
+  if (!ok && error != NULL)
+    *error = VKSaying(VAULT_BAD_ARGUMENT, @"That can’t make one-time codes. Use the setup key the site"
+      @" shows beside its QR code, not a six-digit code.");
+  return ok;
 }
 
 static VaultStatus
@@ -1308,6 +1352,9 @@ setField(VaultEdit *edit, VKField f, NSString *text)
           userInfo: @{NSLocalizedDescriptionKey: @"Give it a name, so you can find it again."}];
       return nil;
     }
+  if (d.kind == VKKindLogin && [[d textForField: VKFieldOneTimeCode] length] > 0
+      && !makesCodes([d textForField: VKFieldOneTimeCode], error))
+    return nil;
   edit = vault_edit_new();
   s = vault_edit_kind(edit, (VaultKind)d.kind);
   if (s == VAULT_OK)
@@ -1351,6 +1398,8 @@ setField(VaultEdit *edit, VKField f, NSString *text)
           userInfo: @{NSLocalizedDescriptionKey: @"An entry needs a name."}];
       return NO;
     }
+  if (f == VKFieldOneTimeCode && [text length] > 0 && !makesCodes(text, error))
+    return NO;
   edit = vault_edit_new();
   s = setField(edit, f, text);
   if (s == VAULT_OK)
@@ -1710,6 +1759,17 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   return has;
 }
 
+- (NSString *) savedCopyText
+{
+  VaultText *t = NULL;
+  NSString *when = @"";
+
+  if (_session != NULL && vault_setting(_session, "saved-copy", &t) == VAULT_OK)
+    when = VKAgo([VKText(vault_text_bytes(t)) doubleValue], [NSDate date]);
+  vault_text_free(t);
+  return [when length] > 0 ? [@"Saved " stringByAppendingString: when] : @"None yet";
+}
+
 - (BOOL) writeCopyTo: (NSString *)path error: (NSError **)error
 {
   NSString *now = [NSString stringWithFormat: @"%.0f", [[NSDate date] timeIntervalSince1970]];
@@ -1733,9 +1793,11 @@ setField(VaultEdit *edit, VKField f, NSString *text)
       if (!VKCheck(vault_write_copy(_session, &place, VKPath(file)), error))
         return NO;
     }
-  (void)VKWithBytes(now, ^(VaultBytes b) {
-    return vault_set_setting(self->_session, "saved-copy", b);
-  });
+  /* A copy of an empty vault brings nothing back, so the reminder stays. */
+  if ([_all count] > 0)
+    (void)VKWithBytes(now, ^(VaultBytes b) {
+      return vault_set_setting(self->_session, "saved-copy", b);
+    });
   [self say: [NSString stringWithFormat: several ? @"Saved copies as %@ and one for each other"
     @" server beside it." : @"Saved a copy as %@.", [path lastPathComponent]]];
   return YES;
