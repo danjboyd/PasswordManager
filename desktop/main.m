@@ -280,6 +280,8 @@ main(int argc, const char **argv)
 {
   /* A program we write to may be gone already. That is an error, not our end. */
 #ifndef _WIN32
+  if (argc > 1 && strcmp(argv[1], "--file-window") == 0)
+    @autoreleasepool { return VTFileWindow([[NSProcessInfo processInfo] arguments]); }
   signal(SIGPIPE, SIG_IGN);
 #endif
   VKProtectProcess();

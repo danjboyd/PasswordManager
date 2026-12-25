@@ -1,8 +1,17 @@
 /* On Linux, the file window comes from the desktop, through its portal: GNOME
  * and KDE show their own, with the folders this person knows. Without a portal
- * it's GNUstep's. */
+ * it's GNUstep's.
+ *
+ * The portal only serves a program it can look into, and we don't let others
+ * look into ours. So the app starts itself a second time, to ask for the window
+ * and nothing else: that one never opens a vault. */
 #import "VTWindow.h"
 #import "VTBus.h"
+#include <signal.h>
+#include <sys/prctl.h>
+#include <X11/Xlib.h>
+#include <X11/Xatom.h>
+#include <X11/Xutil.h>
 
 static const char *const portal = "org.freedesktop.portal.Desktop";
 static const char *const request = "org.freedesktop.portal.Request";
@@ -121,71 +130,140 @@ chosen(DBusMessage *m)
   return nil;
 }
 
-/* The answer to this request, if it has come. */
-static DBusMessage *
-answer(DBusConnection *c, NSString *path)
+enum { Chosen = 0, Changed = 1, NoWindow = 2 };
+
+/* The second program: --file-window PARENT TITLE NAME KIND..., where an empty
+ * name means a file that's there already. It writes the path. */
+int
+VTFileWindow(NSArray<NSString *> *a)
 {
-  DBusMessage *m;
+  DBusConnection *c;
+  DBusMessage *m, *r;
+  DBusMessageIter i, options;
+  NSString *name, *file = nil;
+  NSArray *types;
+  const char *parent, *title, *handle = NULL;
+  char path[512];
 
-  while ((m = bus->connection_pop_message(c)) != NULL)
+  if ([a count] < 6 || (bus = VTLoadBus()) == NULL || (c = VTConnect(SessionBus)) == NULL)
+    return NoWindow;
+  /* It goes when the app does, and the desktop then takes the window away. */
+  signal(SIGPIPE, SIG_DFL);
+  prctl(PR_SET_PDEATHSIG, SIGTERM);
+  parent = [a[2] UTF8String];
+  title = [a[3] UTF8String];
+  name = a[4];
+  types = [a subarrayWithRange: NSMakeRange(5, [a count] - 5)];
+  bus->bus_add_match(c, "type='signal',interface='org.freedesktop.portal.Request',member='Response'", NULL);
+  m = bus->message_new_method_call(portal, "/org/freedesktop/portal/desktop",
+    "org.freedesktop.portal.FileChooser", [name length] == 0 ? "OpenFile" : "SaveFile");
+  bus->message_iter_init_append(m, &i);
+  bus->message_iter_append_basic(&i, 's', &parent);
+  bus->message_iter_append_basic(&i, 's', &title);
+  bus->message_iter_open_container(&i, 'a', "{sv}", &options);
+  if ([name length] > 0)
+    addText(&options, "current_name", name);
+  addKinds(&options, types);
+  bus->message_iter_close_container(&i, &options);
+  r = bus->connection_send_with_reply_and_block(c, m, WAIT, NULL);
+  bus->message_unref(m);
+  if (r == NULL || !bus->message_get_args(r, NULL, 'o', &handle, 0) || handle == NULL
+      || strlen(handle) >= sizeof path)
+    return NoWindow;
+  strcpy(path, handle);
+  bus->message_unref(r);
+  for (;;)
     {
-      const char *p = bus->message_get_path(m);
+      while ((m = bus->connection_pop_message(c)) != NULL)
+        {
+          const char *p = bus->message_get_path(m);
 
-      if (bus->message_is_signal(m, request, "Response") && p != NULL && [@(p) isEqual: path])
-        return m;
-      bus->message_unref(m);
+          if (bus->message_is_signal(m, request, "Response") && p != NULL && strcmp(p, path) == 0)
+            {
+              file = chosen(m);
+              if (file == nil)
+                return Changed;
+              return printf("%s", [file UTF8String]) > 0 && fflush(stdout) == 0 ? Chosen : Changed;
+            }
+          bus->message_unref(m);
+        }
+      if (!bus->connection_read_write(c, -1))
+        return Changed;
     }
-  return NULL;
+}
+
+static int
+nothing(Display *d, XErrorEvent *e)
+{
+  return 0;
+}
+
+/* The file window belongs to another program, so the window manager may show it
+ * without the keyboard: it doesn't know that somebody here asked for it. We do.
+ * YES once it's done. */
+static BOOL
+handOver(Display *d, Window ours)
+{
+  Atom clients = XInternAtom(d, "_NET_CLIENT_LIST", False), type;
+  int format;
+  unsigned long n = 0, left;
+  unsigned char *data = NULL;
+  Window found = None, of;
+
+  if (XGetWindowProperty(d, DefaultRootWindow(d), clients, 0, 4096, False, XA_WINDOW, &type,
+                         &format, &n, &left, &data) != Success || data == NULL)
+    return NO;
+  for (unsigned long i = 0; i < n && format == 32; i++)
+    if (XGetTransientForHint(d, ((Window *)data)[i], &of) && of == ours)
+      found = ((Window *)data)[i];
+  XFree(data);
+  if (found == None)
+    return NO;
+  XEvent e = {.xclient = {.type = ClientMessage, .window = found, .format = 32,
+    .message_type = XInternAtom(d, "_NET_ACTIVE_WINDOW", False), .data.l = {2, CurrentTime, (long)ours}}};
+  XSendEvent(d, DefaultRootWindow(d), False, SubstructureRedirectMask | SubstructureNotifyMask, &e);
+  XFlush(d);
+  return YES;
 }
 
 /* YES if the desktop showed its window. */
 static BOOL
 ask(NSString *title, NSArray<NSString *> *types, NSString *name, NSString **file)
 {
-  DBusConnection *c;
-  DBusMessage *m, *r;
-  DBusMessageIter i, options;
   NSWindow *window = [NSApp mainWindow] ?: [NSApp keyWindow];
-  const char *parent, *text = [title UTF8String], *handle = NULL;
-  NSString *path = nil;
+  NSString *parent = window == nil ? @""
+    : [NSString stringWithFormat: @"x11:%lx", (unsigned long)[window windowRef]];
+  NSTask *t = [[NSTask alloc] init];
+  NSPipe *out = [NSPipe pipe];
+  NSData *d;
+  Display *x;
+  int (*before)(Display *, XErrorEvent *);
 
-  if ((bus = VTLoadBus()) == NULL || (c = VTConnect(SessionBus)) == NULL)
+  if (getenv("DBUS_SESSION_BUS_ADDRESS") == NULL)
     return NO;
-  bus->bus_add_match(c, "type='signal',interface='org.freedesktop.portal.Request',member='Response'", NULL);
-  m = bus->message_new_method_call(portal, "/org/freedesktop/portal/desktop",
-    "org.freedesktop.portal.FileChooser", name == nil ? "OpenFile" : "SaveFile");
-  parent = window == nil ? "" : [[NSString stringWithFormat: @"x11:%lx", (unsigned long)[window windowRef]] UTF8String];
-  bus->message_iter_init_append(m, &i);
-  bus->message_iter_append_basic(&i, 's', &parent);
-  bus->message_iter_append_basic(&i, 's', &text);
-  bus->message_iter_open_container(&i, 'a', "{sv}", &options);
-  if (name == nil)
-    addKinds(&options, types);
-  else
-    {
-      addText(&options, "current_name", name);
-      addKinds(&options, @[[name pathExtension]]);
-    }
-  bus->message_iter_close_container(&i, &options);
-  r = bus->connection_send_with_reply_and_block(c, m, WAIT, NULL);
-  bus->message_unref(m);
-  if (r != NULL && bus->message_get_args(r, NULL, 'o', &handle, 0) && handle != NULL)
-    path = @(handle);
-  if (r != NULL)
-    bus->message_unref(r);
-  m = NULL;
+  [t setLaunchPath: [[NSBundle mainBundle] executablePath]];
+  [t setArguments: [@[@"--file-window", parent, title, name ?: @""] arrayByAddingObjectsFromArray: types]];
+  [t setStandardInput: [NSFileHandle fileHandleWithNullDevice]];
+  [t setStandardOutput: out];
+  [t setStandardError: [NSFileHandle fileHandleWithNullDevice]];
+  @try { [t launch]; } @catch (NSException *e) { return NO; }
+  x = window != nil ? XOpenDisplay(NULL) : NULL;
+  /* A window can go while we look at it. */
+  before = XSetErrorHandler(nothing);
   /* The app goes on meanwhile: it draws, and it locks when it's time. Only
      clicks and keys in our window have to wait. */
-  while (path != nil && m == NULL && bus->connection_read_write(c, 0))
+  while ([t isRunning])
     @autoreleasepool
       {
-        NSEvent *e;
+        NSEvent *e = [NSApp nextEventMatchingMask: NSAnyEventMask
+                                        untilDate: [NSDate dateWithTimeIntervalSinceNow: 0.05]
+                                           inMode: NSModalPanelRunLoopMode dequeue: YES];
 
-        m = answer(c, path);
-        if (m != NULL)
-          break;
-        e = [NSApp nextEventMatchingMask: NSAnyEventMask untilDate: [NSDate dateWithTimeIntervalSinceNow: 0.05]
-                                  inMode: NSModalPanelRunLoopMode dequeue: YES];
+        if (x != NULL && handOver(x, (Window)[window windowRef]))
+          {
+            XCloseDisplay(x);
+            x = NULL;
+          }
         switch (e != nil ? [e type] : NSPeriodic)
           {
           case NSLeftMouseDown: case NSLeftMouseUp: case NSRightMouseDown: case NSRightMouseUp:
@@ -196,14 +274,17 @@ ask(NSString *title, NSArray<NSString *> *types, NSString *name, NSString **file
             [NSApp sendEvent: e];
           }
       }
-  if (m != NULL)
+  if (x != NULL)
+    XCloseDisplay(x);
+  XSetErrorHandler(before);
+  if ([t terminationStatus] == Chosen)
     {
-      *file = chosen(m);
-      bus->message_unref(m);
+      d = [[out fileHandleForReading] readDataToEndOfFile];
+      *file = [[NSString alloc] initWithData: d encoding: NSUTF8StringEncoding];
+      if ([*file length] == 0)
+        *file = nil;
     }
-  bus->connection_close(c);
-  bus->connection_unref(c);
-  return path != nil;
+  return [t terminationStatus] == Chosen || [t terminationStatus] == Changed;
 }
 
 NSString *
@@ -219,7 +300,7 @@ VTChooseNewFile(NSString *title, NSString *name)
 {
   NSString *file = nil, *whole;
 
-  if (!ask(title, nil, name, &file))
+  if (!ask(title, @[[name pathExtension]], name, &file))
     return VTStockFile(title, nil, name);
   /* The ending we need, unless that's another file they weren't asked about. */
   whole = [file stringByAppendingPathExtension: [name pathExtension]];

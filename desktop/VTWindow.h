@@ -41,6 +41,8 @@ NSString *_Nullable VTChooseFile(NSString *title, NSArray<NSString *> *types);
 NSString *_Nullable VTChooseNewFile(NSString *title, NSString *name);
 /* The same, in GNUstep's window. */
 NSString *_Nullable VTStockFile(NSString *title, NSArray<NSString *> *_Nullable types, NSString *_Nullable name);
+/* What the app is when it's started only to ask for a file. Its exit status. */
+int VTFileWindow(NSArray<NSString *> *arguments);
 /* What a kind of file is called. */
 NSString *VTKindOfFile(NSString *type);
 /* One of the system's own programs, ready to run, or nil if it isn't here. */
