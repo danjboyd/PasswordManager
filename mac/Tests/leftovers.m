@@ -277,6 +277,7 @@ visit(VMApp *app)
   VMMain *m = app.main;
   VKVault *v = app.vault;
   NSWindow *w = [m window];
+  NSUInteger before;
 
   until(^{ return [w isVisible]; });
 #pragma clang diagnostic push
@@ -293,6 +294,8 @@ visit(VMApp *app)
   check(look("while it's shown", 0) > 0, "the password is found while it's shown");
   press(w, @"Hide");
   press(w, @"Copy password");
+  /* The small server may have an entry from the time before. */
+  before = [[v rows] count];
   [m.card editField: VKFieldUsername];
   rest(0.4);
   key(w, @"\e", 53, 0);
@@ -305,7 +308,7 @@ visit(VMApp *app)
   key(w, @"a", 0, NSEventModifierFlagCommand);
   type(w, 6);
   press(w, @"Save");
-  check([[v rows] count] == 2 && [v draft] == nil, "a typed entry is saved");
+  check([[v rows] count] == before + 1 && [v draft] == nil, "a typed entry is saved");
   key(w, @"f", 3, NSEventModifierFlagCommand);
   rest(0.3);
   type(w, 2);

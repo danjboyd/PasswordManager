@@ -1040,7 +1040,8 @@ static const NSUInteger undoMost = 50;
           }
       if (!all)
         continue;
-      if ([want count] > 0 && [r.foldedTitle hasPrefix: start])
+      if ([want count] > 0 && [start length] > 0
+          && [r.foldedTitle rangeOfString: start options: NSLiteralSearch | NSAnchoredSearch].location != NSNotFound)
         [first addObject: r];
       else
         [rest addObject: r];

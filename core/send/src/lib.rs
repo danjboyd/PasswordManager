@@ -105,15 +105,16 @@ impl Code {
             let (at, rest) = text.rsplit_once('/')?;
             let (id, hash) = rest.split_once('.')?;
             let plain = |c: char| c.is_ascii_alphanumeric() || ".-:[]/".contains(c);
-            if at.is_empty() || !at.chars().all(plain) {
+            let (scheme, at) = match at.strip_prefix("http://") {
+                Some(at) => ("http", at),
+                None => ("https", at.strip_prefix("https://").unwrap_or(at)),
+            };
+            if at.is_empty() || at.starts_with('/') || at.contains("://") || !at.chars().all(plain)
+            {
                 return None;
             }
             Some(Self {
-                address: if at.contains("://") {
-                    at.to_owned()
-                } else {
-                    format!("https://{at}")
-                },
+                address: format!("{scheme}://{at}"),
                 id: unhex(id)?,
                 hash: unhex(hash)?,
             })
@@ -338,6 +339,9 @@ mod tests {
         );
         for bad in [
             String::new(),
+            format!("https://https://x.example/{id}.{hash}"),
+            format!("ftp://x.example/{id}.{hash}"),
+            format!("https:///{id}.{hash}"),
             "https://x.example/get".into(),
             format!("/{id}.{hash}"),
             format!("x.example/{id}.{hash}00"),

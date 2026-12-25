@@ -126,7 +126,12 @@ group(NSMenu *bar, NSString *title)
     queue: nil usingBlock: ^(NSNotification *c) { (void)c; [VMKeeper suggestFrom: vault]; }];
   /* It's made anew when it's wanted, so nothing of the vault stays in it. */
   [[NSNotificationCenter defaultCenter] addObserverForName: VKVaultDidLockNotification object: vault
-    queue: nil usingBlock: ^(NSNotification *c) { (void)c; [me forgetSettings]; }];
+    queue: nil usingBlock: ^(NSNotification *c) {
+      (void)c;
+      [me forgetSettings];
+      /* After the main window has changed too. */
+      dispatch_async(dispatch_get_main_queue(), ^{ [me forgetMeasuredText]; });
+    }];
   for (NSString *name in @[NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
                            NSWorkspaceSessionDidResignActiveNotification])
     [w addObserver: self selector: @selector(away:) name: name object: nil];
@@ -147,6 +152,28 @@ group(NSMenu *bar, NSString *title)
   [_settings.servers clear];
   [_settings.vaults clear];
   _settings = nil;
+}
+
+/* AppKit keeps the texts it measured last, and has no call to forget them. So
+ * give it others until ours are gone. */
+- (void) forgetMeasuredText
+{
+  NSDictionary *a = @{ NSFontAttributeName: [NSFont systemFontOfSize: 12] };
+
+  if ([_vault isUnlocked])
+    return;
+  for (int i = 0; i < 40; i++)
+    @autoreleasepool
+      {
+        for (int j = 0; j < 50; j++)
+          {
+            NSString *s = [NSString stringWithFormat: @"%d", i * 50 + j];
+
+            [s sizeWithAttributes: a];
+            [s boundingRectWithSize: NSMakeSize(100, 100) options: NSStringDrawingUsesLineFragmentOrigin
+                         attributes: a context: nil];
+          }
+      }
 }
 
 - (void) away: (NSNotification *)n

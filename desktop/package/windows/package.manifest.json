@@ -104,6 +104,11 @@
       "launcherFileName": "Vault.exe",
       "iconRelativePath": "metadata/icons/vault.ico",
       "fallbackRuntimeRoot": "",
+      "ignoredRuntimeDependencies": [
+        "bcryptprimitives.dll",
+        "powrprof.dll",
+        "wtsapi32.dll"
+      ],
       "runtimeSearchRoots": [
         "C:\\gs\\clang64\\bin"
       ],

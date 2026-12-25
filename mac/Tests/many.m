@@ -54,10 +54,12 @@ peak(void)
 }
 
 /* Type this into a search field, a letter at a time. The slowest letter counts. */
+static BOOL again;
+
 static void
 typeInto(NSSearchField *f, id<NSControlTextEditingDelegate> d, NSWindow *w, NSString *text, NSString *who)
 {
-  double worst = 0, sum = 0;
+  double worst = 0, sum = 0, drawing = 0;
   NSUInteger n = [text length];
 
   for (NSUInteger i = 1; i <= n; i++)
@@ -67,13 +69,32 @@ typeInto(NSSearchField *f, id<NSControlTextEditingDelegate> d, NSWindow *w, NSSt
 
         [f setStringValue: [text substringToIndex: i]];
         [d controlTextDidChange: [NSNotification notificationWithName: NSControlTextDidChangeNotification object: f]];
+        drawing -= CFAbsoluteTimeGetCurrent();
         [w displayIfNeeded];
+        drawing += CFAbsoluteTimeGetCurrent();
         t = CFAbsoluteTimeGetCurrent() - t;
         worst = MAX(worst, t);
         sum += t;
       }
+  if (again)
+    return;
   check(worst < 0.05, [NSString stringWithFormat: @"%@, a letter of a search: %.0f ms, at most %.0f ms", who,
     sum / n * 1000, worst * 1000]);
+  printf("      %.0f ms of it drawing\n", drawing / n * 1000);
+  if (worst < 0.03 || again)
+    return;
+  /* Slow: what is it doing? */
+  again = YES;
+  {
+    NSTask *s = [NSTask new];
+
+    [s setLaunchPath: @"/usr/bin/sample"];
+    [s setArguments: @[[NSString stringWithFormat: @"%d", getpid()], @"3", @"-mayDie", @"-file", @"/dev/stdout"]];
+    [s launch];
+    while ([s isRunning])
+      typeInto(f, d, w, text, who);
+  }
+  again = NO;
 }
 
 static void
