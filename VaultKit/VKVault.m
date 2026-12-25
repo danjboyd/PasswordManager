@@ -392,6 +392,33 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 }
 @end
 
+@implementation VKWaitingPage
+{
+  VaultSend *_send;
+}
+
+- (instancetype) initWithSend: (VaultSend *)s
+{
+  if ((self = [super init]) != nil)
+    _send = s;
+  return self;
+}
+
+- (void) dealloc { vault_send_free(_send); }
+- (VaultSend *) send { return _send; }
+- (NSString *) words { return VKText(vault_send_words(_send)); }
+- (NSString *) address { return VKPageAddress(VKText(vault_send_address(_send))); }
+
+@end
+
+NSString *
+VKPageAddress(NSString *address)
+{
+  /* http is only for a server on this computer, in tests. */
+  return [([address hasPrefix: @"https://"] ? [address substringFromIndex: 8] : address)
+    stringByAppendingString: @"/get"];
+}
+
 @implementation VKAsking
 {
   @package
@@ -1390,6 +1417,75 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   [self say: [NSString stringWithFormat:
     @"%@ copied. It leaves the clipboard in 30 seconds.", name]];
   return YES;
+}
+
+- (VKServer *) serverOfKey: (NSString *)key
+{
+  VKServer *s = [self serverForKey: [self vaultForKey: [self rowForKey: key].vaultKey ?: @""].serverKey ?: @""];
+
+  return s.address != nil && !s.isElsewhere ? s : nil;
+}
+
+- (void) findPageWithCode: (NSString *)code
+                     done: (void (^)(VKServer *, VKWaitingPage *, NSError *))done
+{
+  NSMutableArray *left = [NSMutableArray array];
+
+  for (VKServer *s in [self servers])
+    if (s.address != nil && !s.isElsewhere)
+      [left addObject: s];
+  if ([left count] == 0)
+    {
+      done(nil, nil, VKSaying(VAULT_NO_SERVER, @"Sending needs a server, and this vault has none."));
+      return;
+    }
+  [self findPageWithCode: [code copy] at: left after: nil done: done];
+}
+
+/* Each server knows its own addresses, so ask one after the other until one says
+ * that it's its own. One that can't be reached may be the one, so that's what's
+ * told if no other is. */
+- (void) findPageWithCode: (NSString *)code at: (NSMutableArray *)left after: (NSError *)before
+                     done: (void (^)(VKServer *, VKWaitingPage *, NSError *))done
+{
+  VKServer *s = [left firstObject];
+
+  [left removeObjectAtIndex: 0];
+  [s findPageWithCode: code done: ^(VKWaitingPage *page, NSError *error) {
+    BOOL elsewhere = [error userInfo][VKElsewhere] != nil;
+    NSError *worst = before == nil || !elsewhere ? error : before;
+
+    if (page == nil && [left count] > 0 && (elsewhere || [error code] == VAULT_OFFLINE)
+        && [self isUnlocked])
+      [self findPageWithCode: code at: left after: worst done: done];
+    else
+      done(page != nil ? s : nil, page, page != nil ? nil : worst);
+  }];
+}
+
+/* The form that phones' cameras know: WIFI:T:WPA;S:name;P:password;; */
+- (NSString *) guestCodeOfKey: (NSString *)key
+{
+  VKEntry *e = [self entryForKey: key];
+  NSMutableArray *parts = [NSMutableArray array];
+  NSString *kind;
+
+  if (e.kind != VKKindWiFi || ![e hasField: VKFieldNetwork]
+      || [[e choicesForField: VKFieldPassword] count] > 1)
+    return nil;
+  for (NSNumber *f in @[@(VKFieldNetwork), @(VKFieldPassword)])
+    {
+      NSMutableString *t = [[e textForField: [f integerValue]] mutableCopy];
+
+      for (NSString *c in @[@"\\", @";", @",", @":", @"\""])
+        [t replaceOccurrencesOfString: c withString: [@"\\" stringByAppendingString: c]
+                              options: NSLiteralSearch range: NSMakeRange(0, [t length])];
+      [parts addObject: t];
+    }
+  kind = [[[e textForField: VKFieldSecurity] uppercaseString] rangeOfString: @"WEP"].location != NSNotFound
+    ? @"WEP" : @"WPA";
+  return [parts[1] length] == 0 ? [NSString stringWithFormat: @"WIFI:T:nopass;S:%@;;", parts[0]]
+    : [NSString stringWithFormat: @"WIFI:T:%@;S:%@;P:%@;;", kind, parts[0], parts[1]];
 }
 
 - (BOOL) copyField: (VKField)f ofKey: (NSString *)key error: (NSError **)error

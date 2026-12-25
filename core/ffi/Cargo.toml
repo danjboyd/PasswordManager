@@ -36,6 +36,7 @@ vault-convert.workspace = true
 vault-crypto.workspace = true
 vault-model.workspace = true
 vault-pin.workspace = true
+vault-send.workspace = true
 vault-store.workspace = true
 vault-sync.workspace = true
 vault-verify.workspace = true

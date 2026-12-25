@@ -20,6 +20,12 @@ impl Waiting {
     pub fn words(&self) -> String {
         self.code.words()
     }
+
+    /// The address of the page, as the code gave it.
+    #[must_use]
+    pub fn address(&self) -> &str {
+        &self.code.address
+    }
 }
 
 fn told(e: vault_send::Error) -> Error {
@@ -31,7 +37,23 @@ fn told(e: vault_send::Error) -> Error {
     }
 }
 
+/// The page's own address, if the server gives it one apart from its own.
+fn page_of(wire: &mut dyn Wire) -> Result<Option<String>> {
+    let mut m = call(wire, "GET", "/v1/server", None, None)?;
+    Ok(m.0.remove(&7).and_then(|p| p.as_text().map(str::to_owned)))
+}
+
 impl Session {
+    /// The address of the server that has this vault's page, such as
+    /// `https://passwords.example`. The page itself is at `/get` there.
+    ///
+    /// # Errors
+    /// [`Error::NoServer`], or when the server can't be reached.
+    pub fn send_page(&mut self, wire: &mut dyn Wire) -> Result<String> {
+        let link = self.link()?.ok_or(Error::NoServer)?;
+        Ok(page_of(wire)?.unwrap_or(link.address))
+    }
+
     /// Look at what a code from a server's page leads to. Nothing is sent.
     ///
     /// # Errors
@@ -44,10 +66,7 @@ impl Session {
         let plain = |a: &str| a.strip_suffix(":443").unwrap_or(a).to_ascii_lowercase();
         if plain(&link.address) != plain(&code.address) {
             // Where the rest is behind a VPN, the page has an address of its own.
-            let mut m = call(wire, "GET", "/v1/server", None, None)?;
-            let page = m.0.remove(&7);
-            let page = page.as_ref().and_then(Value::as_text);
-            if page.is_none_or(|p| plain(p) != plain(&code.address)) {
+            if page_of(wire)?.is_none_or(|p| plain(&p) != plain(&code.address)) {
                 return Err(Error::Refused("send-elsewhere".into()));
             }
         }

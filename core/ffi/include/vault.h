@@ -406,6 +406,28 @@ VaultStatus vault_server_accept(const VaultServer *server,
                                 const VaultAsking *asking);
 void vault_asking_free(VaultAsking *asking);
 
+/* ---- Send to computer --------------------------------------------------- */
+
+/* Shows one password in a browser on a computer that isn't this person's. The
+ * page is at /get on the address given here, which the person opens there. */
+VaultStatus vault_server_send_page(const VaultServer *server, VaultText **out);
+/* What the code on that page leads to: a link, or the part after its #. Nothing
+ * is sent yet. VAULT_BAD_ARGUMENT if it isn't one. VAULT_REFUSED with the
+ * reason send-elsewhere if it's another server's, send-key if this one gave a
+ * false key, or not-found if it was used or is over 2 minutes old. */
+typedef struct VaultSend VaultSend;
+VaultStatus vault_server_send_look(const VaultServer *server, VaultBytes code,
+                                   VaultSend **out);
+/* Two words that the page shows too, and the server's address. */
+VaultBytes vault_send_words(const VaultSend *send);
+VaultBytes vault_send_address(const VaultSend *send);
+/* Send an entry's username and password there, and nothing else of it. The entry
+ * must be on the same server. VAULT_NOT_FOUND if it has no password, and
+ * VAULT_REFUSED with send-choice if two computers disagree about it. */
+VaultStatus vault_server_send(const VaultServer *server, const VaultSend *send,
+                              const VaultID *entry);
+void vault_send_free(VaultSend *send);
+
 /* Be that computer: show the code, then ask every few seconds whether it was
  * typed. VAULT_OK with a NULL session means not yet. */
 typedef struct VaultPairing VaultPairing;

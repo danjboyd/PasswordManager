@@ -27,6 +27,16 @@ NSError *VKNotAnAddress(void);
 - (VaultAsking *) asking;
 @end
 
+@interface VKWaitingPage ()
+- (instancetype) initWithSend: (VaultSend *)s;
+- (VaultSend *) send;
+@end
+
+/* In the error of a page that isn't on the server that was asked. */
+extern NSString *const VKElsewhere;
+/* An address as people type it: without what every one has. */
+NSString *VKPageAddress(NSString *address);
+
 @interface VKDevice ()
 @property (readwrite) NSString *key, *name;
 @property (readwrite) BOOL isThis, isRecoveryCode;

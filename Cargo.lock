@@ -2432,6 +2432,7 @@ dependencies = [
  "vault-crypto",
  "vault-model",
  "vault-pin",
+ "vault-send",
  "vault-store",
  "vault-sync",
  "vault-verify",

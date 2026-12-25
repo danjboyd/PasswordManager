@@ -139,6 +139,14 @@ extern NSString *const VKVaultDidChangeNotification;
 @property (readonly) NSString *name;
 @end
 
+/* ---- Send to computer -------------------------------------------------- */
+
+/* A page on somebody's computer that waits for one password. */
+@interface VKWaitingPage : NSObject
+@property (readonly) NSString *words;       /* "Maple 47": the page shows them too */
+@property (readonly) NSString *address;     /* "passwords.example/get" */
+@end
+
 /* ---- Vaults and the people in them ------------------------------------- */
 
 typedef NS_ENUM(NSInteger, VKRole) {
@@ -231,6 +239,14 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) findComputerWithCode: (NSString *)code
                          done: (void (^)(VKAsking *_Nullable, NSError *_Nullable))done;
 - (void) letIn: (VKAsking *)computer done: (VKDone)done;
+/* Send to computer: what to open there, such as "passwords.example/get". */
+- (void) findPage: (void (^)(NSString *_Nullable address, NSError *_Nullable error))done;
+/* What the code there leads to. Nothing is sent yet: a person must see the same
+ * words on that computer. */
+- (void) findPageWithCode: (NSString *)code
+                     done: (void (^)(VKWaitingPage *_Nullable, NSError *_Nullable))done;
+/* One entry's username and password. It must be on this server. */
+- (void) send: (NSString *)key toPage: (VKWaitingPage *)page done: (VKDone)done;
 @property (readonly) BOOL hasRecoveryCode;
 /* If it's connected it has to be told, so this can take a moment. */
 - (void) addRecoveryCode: (void (^)(NSString *_Nullable code, NSError *_Nullable error))done;
@@ -424,6 +440,15 @@ typedef void (^VKDone)(NSError *_Nullable error);
 @property (readonly) NSString *syncText, *syncProblem, *personCode;
 @property (readonly) NSArray<VKDevice *> *devices;
 - (void) joinWithInvitation: (NSString *)invitation done: (VKDone)done;
+
+/* The same for a code that could be from any of this person's servers. */
+- (void) findPageWithCode: (NSString *)code
+                     done: (void (^)(VKServer *_Nullable, VKWaitingPage *_Nullable, NSError *_Nullable))done;
+/* The server that an entry is on, or nil if it's on this computer only. */
+- (nullable VKServer *) serverOfKey: (NSString *)key;
+/* What a picture for a guest's phone says, so that it can join a Wi-Fi network.
+ * nil if it isn't one, or devices disagree about its password. */
+- (nullable NSString *) guestCodeOfKey: (NSString *)key;
 
 /* ---- Vaults and people ----
  * The private vault comes first, then the others by name. */

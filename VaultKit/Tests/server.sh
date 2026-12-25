@@ -13,7 +13,15 @@ port2=$((port + 1))
 read -r dir2 <&"${T[0]}"
 export ARLEN_DATABASE_URL="host=$dir user=vault dbname=postgres" ARLEN_APP_ROOT="$server"
 export VAULTSERVER_BACKUPS="$dir/backups"
+# Two small ones, whose pages for one password these tests can look at.
+(cd "$here/../.." && cargo build --locked -q --example small-server -p vault-sync)
+small=$here/../../target/debug/examples/small-server
+port3=$((port + 2)) port4=$((port + 3))
+"$small" $port3 >/dev/null 2>&1 & one=$!
+"$small" $port4 >/dev/null 2>&1 & two=$!
+export VAULT_TEST_SMALL="http://localhost:$port3 http://localhost:$port4"
 finish() {
+  kill $one $two || true
   "$dir/admin" stop || true
   # Its input closing is what ends the server and its database.
   eval "exec ${S[1]}>&-"

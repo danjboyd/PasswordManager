@@ -342,6 +342,83 @@
   } done: done];
 }
 
+/* ---- Send to computer ---- */
+
+- (void) findPage: (void (^)(NSString *, NSError *))done
+{
+  __block VaultText *t = NULL;
+
+  [self ask: ^(VaultServer *server) { return vault_server_send_page(server, &t); } done: ^(NSError *error) {
+    NSString *at = error == nil ? VKPageAddress(VKText(vault_text_bytes(t))) : nil;
+
+    vault_text_free(t);
+    done(at, error);
+  }];
+}
+
+NSString *const VKElsewhere = @"VKElsewhere";
+
+/* A refusal says something else here than elsewhere. */
+- (void) sending: (VKJob)job done: (VKDone)done
+{
+  __block NSString *why = @"";
+
+  [self ask: ^(VaultServer *server) {
+    VaultStatus s = job(server);
+    VaultText *t = NULL;
+
+    if (s == VAULT_REFUSED && vault_server_reason(server, &t) == VAULT_OK)
+      why = VKText(vault_text_bytes(t));
+    vault_text_free(t);
+    return s;
+  } done: ^(NSError *error) {
+    NSInteger s = [error code];
+    NSString *say = nil;
+
+    if (s == VAULT_BAD_ARGUMENT)
+      say = @"That isn’t the code of a page that waits for a password.";
+    else if (s == VAULT_NOT_FOUND)
+      say = @"There’s no password in it to send.";
+    else if (s == VAULT_TOO_LARGE)
+      say = @"That password is too long to send.";
+    else if ([why isEqual: @"not-found"])
+      say = @"That code has been used or is over 2 minutes old. Load the page again there.";
+    else if ([why isEqual: @"send-elsewhere"])
+      say = @"That page isn’t on a server of yours, so nothing was sent. Someone may be trying to get a password"
+        @" from you.";
+    else if ([why isEqual: @"send-key"])
+      say = @"The server answered for another computer than the one with this code, so nothing was sent."
+        @" Don’t use it to send passwords until you know why.";
+    else if ([why isEqual: @"send-choice"])
+      say = @"That password was changed in two places. Choose which one to keep first.";
+    if ([why isEqual: @"send-elsewhere"])
+      error = [NSError errorWithDomain: VKErrorDomain code: s
+                              userInfo: @{NSLocalizedDescriptionKey: say, VKElsewhere: @YES}];
+    else if (say != nil)
+      error = VKSaying((VaultStatus)s, say);
+    done(error);
+  }];
+}
+
+- (void) findPageWithCode: (NSString *)code done: (void (^)(VKWaitingPage *, NSError *))done
+{
+  NSString *typed = [code copy];
+  __block VaultSend *a = NULL;
+
+  [self sending: ^(VaultServer *server) {
+    return VKWithBytes(typed, ^(VaultBytes b) { return vault_server_send_look(server, b, &a); });
+  } done: ^(NSError *error) {
+    done(error == nil ? [[VKWaitingPage alloc] initWithSend: a] : nil, error);
+  }];
+}
+
+- (void) send: (NSString *)key toPage: (VKWaitingPage *)page done: (VKDone)done
+{
+  VaultID i = VKIDOf(key);
+
+  [self sending: ^(VaultServer *server) { return vault_server_send(server, [page send], &i); } done: done];
+}
+
 - (BOOL) hasRecoveryCode
 {
   return [_vault session] != NULL && vault_has_recovery_code([_vault session], &_place);

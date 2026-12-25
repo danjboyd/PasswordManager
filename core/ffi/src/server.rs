@@ -4,9 +4,11 @@ use super::people::VaultSignIn;
 use super::*;
 use std::sync::{Arc, Mutex, mpsc};
 use vault_model::DeviceId;
+use vault_send::Code;
 use vault_store::Error;
 use vault_store::pairing::{Asking, Pairing};
 use vault_store::session::relay::{Relay, Step};
+use vault_store::session::send::Waiting;
 use vault_store::session::sync::{Reply, Synced, Wire};
 use vault_sync::{Https, Invitation, Notices};
 use vault_verify::DeviceType;
@@ -525,6 +527,100 @@ pub unsafe extern "C" fn vault_server_accept(
 pub unsafe extern "C" fn vault_asking_free(asking: *mut VaultAsking) {
     // SAFETY: vault.h's contract.
     unsafe { free(asking) }
+}
+
+// ---- Send to computer --------------------------------------------------------
+
+/// The same, for what a server alone can do.
+fn with_server<T>(
+    server: &VaultServer,
+    f: impl FnOnce(&mut Session, &mut dyn Wire) -> vault_store::Result<T>,
+) -> Outcome<T> {
+    with_line(server, |s, w| w.map_or(Err(Error::NoServer), |w| f(s, w)))
+}
+
+/// A page that waits for a password, found with the code it shows.
+#[derive(Debug)]
+pub struct VaultSend {
+    to: Waiting,
+    words: String,
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_server_send_page(
+    server: *const VaultServer,
+    out: *mut *mut VaultText,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let page = with_server(object(server)?, |s, w| s.send_page(w))?;
+            Ok(VaultText(Blob::from(page.as_bytes())))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_server_send_look(
+    server: *const VaultServer,
+    code: VaultBytes,
+    out: *mut *mut VaultSend,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let server = object(server)?;
+            let code = Code::read(code.text()?).map_err(|_| VaultStatus::BadArgument)?;
+            let to = with_server(server, |s, w| s.look_at_send(w, &code))?;
+            let words = to.words();
+            Ok(VaultSend { to, words })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_send_words(send: *const VaultSend) -> VaultBytes {
+    ask(VaultBytes::NONE, || {
+        // SAFETY: vault.h's contract.
+        unsafe { object(send) }
+            .ok()
+            .map(|s| VaultBytes::of(s.words.as_bytes()))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_send_address(send: *const VaultSend) -> VaultBytes {
+    ask(VaultBytes::NONE, || {
+        // SAFETY: vault.h's contract.
+        unsafe { object(send) }
+            .ok()
+            .map(|s| VaultBytes::of(s.to.address().as_bytes()))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_server_send(
+    server: *const VaultServer,
+    send: *const VaultSend,
+    entry: *const VaultId,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (server, send, id) = unsafe {
+            (
+                object(server)?,
+                object(send)?,
+                EntryId(object(entry)?.bytes),
+            )
+        };
+        with_server(server, |s, w| s.send_to(w, &send.to, id))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_send_free(send: *mut VaultSend) {
+    // SAFETY: vault.h's contract.
+    unsafe { free(send) }
 }
 
 /// How long a new computer fetches before it shows what it has.

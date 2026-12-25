@@ -569,6 +569,82 @@ withPIN(NSString *dir, NSString *tool)
 #undef WAIT
 }
 
+/* What a small server (core/sync/examples/small-server.rs) says to this. */
+static NSString *
+lab(NSString *address, NSString *what)
+{
+  NSString *cmd = [NSString stringWithFormat: @"curl -sf '%@/lab/%@'", address, what];
+  NSMutableData *d = [NSMutableData data];
+  char some[512];
+  size_t n;
+  FILE *f = popen([cmd UTF8String], "r");
+
+  while (f != NULL && (n = fread(some, 1, sizeof some, f)) > 0)
+    [d appendBytes: some length: n];
+  CHECK(f != NULL && pclose(f) == 0);
+  return [[NSString alloc] initWithData: d encoding: NSUTF8StringEncoding];
+}
+
+/* One password goes to a page on somebody's computer. */
+static void
+withPages(NSString *dir, NSString *tool)
+{
+  NSArray *at = [[[[NSProcessInfo processInfo] environment] objectForKey: @"VAULT_TEST_SMALL"]
+    componentsSeparatedByString: @" "];
+  VKVault *v = [[VKVault alloc] initWithPath: [dir stringByAppendingPathComponent: @"send.db"] vaultTool: tool];
+  __block VKServer *on = nil;
+  __block VKWaitingPage *page = nil;
+  __block NSString *address = nil;
+  NSString *mail, *note, *work;
+  NSArray *shown;
+  NSError *e;
+  NSError *(^look)(NSString *) = ^(NSString *code) {
+    return await(^(VKDone k) {
+      [v findPageWithCode: code done: ^(VKServer *s, VKWaitingPage *p, NSError *why) { on = s; page = p; k(why); }]; });
+  };
+
+  CHECK(await(^(VKDone k) { [v createWithPassphrase: @"one" done: k]; }) == nil);
+  mail = add(v, @{@(VKFieldTitle): @"Mail", @(VKFieldUsername): @"anna", @(VKFieldPassword): @"First-1"});
+  note = add(v, @{@(VKFieldTitle): @"Nothing", @(VKFieldPassword): @""});
+  CHECK([v serverOfKey: mail] == nil);
+  SAME([look(@"x") localizedDescription], @"Sending needs a server, and this vault has none.");
+  CHECK(await(^(VKDone k) { [v joinWithInvitation: lab(at[0], @"invitation") done: k]; }) == nil);
+  CHECK([v serverOfKey: mail] == v.mainServer);
+  CHECK(await(^(VKDone k) {
+    [v.mainServer findPage: ^(NSString *s, NSError *why) { address = s; k(why); }]; }) == nil);
+  SAME(address, [at[0] stringByAppendingString: @"/get"]);
+
+  CHECK([[look(@"https://example.org/") localizedDescription] hasPrefix: @"That isn’t the code"]);
+  shown = [lab(at[0], @"page") componentsSeparatedByString: @"\n"];
+  CHECK(look(shown[0]) == nil && on == v.mainServer);
+  SAME(page.words, shown[1]);
+  SAME(page.address, address);
+  e = await(^(VKDone k) { [on send: note toPage: page done: k]; });
+  SAME([e localizedDescription], @"There’s no password in it to send.");
+  CHECK(await(^(VKDone k) { [on send: mail toPage: page done: k]; }) == nil);
+  SAME(lab(at[0], @"shown"), @"anna\nFirst-1");
+  CHECK([[look(shown[0]) localizedDescription] hasPrefix: @"That code has been used"]);
+
+  /* The other server isn't this person's yet, and then it is. */
+  shown = [lab(at[1], @"page") componentsSeparatedByString: @"\n"];
+  CHECK([[look(shown[0]) localizedDescription] hasPrefix: @"That page isn’t on a server of yours"]);
+  CHECK(await(^(VKDone k) { [v joinWithInvitation: lab(at[1], @"invitation") as: @"Work" done: k]; }) == nil);
+  shown = [lab(at[1], @"page") componentsSeparatedByString: @"\n"];
+  CHECK(look(shown[0]) == nil && on != nil && on != v.mainServer);
+  /* A password isn't sent through a server that it isn't on. */
+  CHECK(await(^(VKDone k) { [on send: mail toPage: page done: k]; }) != nil);
+  for (VKVaultInfo *i in v.vaults)
+    if ([i.serverKey isEqual: on.key])
+      {
+        work = [v moveKey: mail toVault: i.key error: NULL];
+        CHECK([v serverOfKey: work] == on);
+        CHECK(await(^(VKDone k) { [on send: work toPage: page done: k]; }) == nil);
+        SAME(lab(at[1], @"shown"), @"anna\nFirst-1");
+      }
+  CHECK(work != nil);
+  [v lock];
+}
+
 int
 main(int argc, char **argv)
 {
@@ -836,12 +912,38 @@ main(int argc, char **argv)
       [v tick];
       CHECK(!v.isUnlocked);
 
+      /* A guest's phone reads the network's name and password from a picture. */
+      {
+        VKVault *w = [[VKVault alloc] initWithPath: [dir stringByAppendingPathComponent: @"wifi.db"] vaultTool: tool];
+        NSString *(^guest)(NSString *, NSString *, NSString *) = ^(NSString *name, NSString *password, NSString *how) {
+          VKDraft *d = [w startDraft];
+
+          [w setDraftKind: VKKindWiFi];
+          d = [w draft];
+          [d setText: @"Wi-Fi" forField: VKFieldTitle];
+          [d setText: name forField: VKFieldNetwork];
+          [d setText: password forField: VKFieldPassword];
+          [d setText: how forField: VKFieldSecurity];
+          return [w guestCodeOfKey: [w saveDraft: NULL]] ?: @"none";
+        };
+
+        CHECK(await(^(VKDone k) { [w createWithPassphrase: @"one" done: k]; }) == nil);
+        SAME(guest(@"Lindenweg 4", @"seven-geese", @"WPA2"), @"WIFI:T:WPA;S:Lindenweg 4;P:seven-geese;;");
+        SAME(guest(@"a;b\\c", @"x:y,\"z\"", @""), @"WIFI:T:WPA;S:a\\;b\\\\c;P:x\\:y\\,\\\"z\\\";;");
+        SAME(guest(@"Café", @"old", @"wep"), @"WIFI:T:WEP;S:Café;P:old;;");
+        SAME(guest(@"Open", @"", @""), @"WIFI:T:nopass;S:Open;;");
+        SAME(guest(@"", @"x", @""), @"none");
+        [w lock];
+      }
+
       if (getenv("VAULT_TEST_ADDRESS") != NULL)
         {
           withServer(dir, tool);
           withServers(dir, tool);
           withPeople(dir, tool);
         }
+      if (getenv("VAULT_TEST_SMALL") != NULL)
+        withPages(dir, tool);
       if (getenv("VAULT_TPM") != NULL)
         withPIN(dir, tool);
       [[NSFileManager defaultManager] removeItemAtPath: dir error: NULL];
