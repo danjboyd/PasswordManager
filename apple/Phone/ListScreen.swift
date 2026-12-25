@@ -26,9 +26,6 @@ struct ListScreen: View {
                 if left > 0 { More(count: left) }
             }
             .listStyle(.plain)
-            // Another list for what's found: working out how 5,000 rows become a
-            // few takes longer than making those few.
-            .id(search.isEmpty)
             .environment(\.defaultMinListRowHeight, 10)
             .scrollContentBackground(.hidden)
             .background(Look.canvas)

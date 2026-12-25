@@ -36,11 +36,16 @@ final class PhoneTests: XCTestCase {
 
     private func makeVault() {
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
-        app.buttons["Start"].tap()
-        type("invented passphrase", into: app.secureTextFields["secret-1"])
-        type("invented passphrase", into: app.secureTextFields["secret-2"])
-        app.swipeDown()
-        app.buttons["Make the vault"].tap()
+        // The simulator drops a letter now and then, and the two don't match.
+        for _ in 0..<3 {
+            app.buttons["Start"].tap()
+            type("invented passphrase", into: app.secureTextFields["secret-1"])
+            type("invented passphrase", into: app.secureTextFields["secret-2"])
+            app.swipeDown()
+            app.buttons["Make the vault"].tap()
+            if !saying("don’t match").waitForExistence(timeout: 2) { break }
+            app.buttons["Back"].tap()
+        }
         XCTAssertTrue(app.buttons["New"].waitForExistence(timeout: 30))
     }
 
