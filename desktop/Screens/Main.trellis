@@ -237,6 +237,15 @@
   </row>
 </template>
 
+<!-- It has to go to the site before it's kept here. -->
+<template id="new-line">
+  <row class="line edit">
+    <label id="key" class="k">New password</label>
+    <field id="input" class="input" a11y-label="New password"/>
+    <button id="copy" class="icon" bordered="no" icon="vault-copy" a11y-label="Copy the new password" action="copyNew:"/>
+  </row>
+</template>
+
 <template id="long-line">
   <row class="line edit top">
     <label id="key" class="k k-top"/>

@@ -997,13 +997,12 @@ sameStop(NSView *a, NSView *b)
 
 - (void) addReplacementTo: (TRBoxView *)lines
 {
-  NSView *l = [self make: @"edit-line"], *f = [self make: @"replace-foot"];
+  NSView *l = [self make: @"new-line"], *f = [self make: @"replace-foot"];
   NSTextField *input = VTFind(l, @"input");
 
-  [VTFind(l, @"key") setStringValue: @"New password"];
   [input setStringValue: _generated];
   [input setDelegate: self];
-  [input tr_setAccessibilityLabel: @"New password"];
+  VTAim(l, self, 0);
   _input = input;
   if (![[_vault entryForKey: _selected] hasField: VKFieldPassword])
     [VTFind(f, @"replaceButton") setTitle: @"Keep password"];
@@ -1539,6 +1538,15 @@ textIn(id input)
   NSError *error = nil;
 
   return [self check: [_vault copyText: words named: @"Text" error: &error] error: error];
+}
+
+- (IBAction) copyNew: (id)sender
+{
+  NSError *error = nil;
+
+  (void)sender;
+  if ([_generated length] > 0)
+    [self check: [_vault copyText: _generated named: @"New password" error: &error] error: error];
 }
 
 - (IBAction) copyMain: (id)sender
