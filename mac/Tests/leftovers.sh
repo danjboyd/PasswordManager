@@ -21,7 +21,7 @@ say "$(curl -sf $lab/person)" | "$2" share --yes "${words[7]}" "${words[8]}" >/d
 cp "$VAULT_FILE" "$T/fresh.db"
 bad=0
 # Once as it is, and once with the system wiping what a program gives back.
-MallocScribble=1 "$1" "$3" "$turned" 2>&1 | sed "s/^/wiped: /"
+LEFTOVERS_CLASSES=1 MallocScribble=1 "$1" "$3" "$turned" 2>&1 | sed "s/^/wiped: /"
 rm -f "$VAULT_FILE"*; cp "$T/fresh.db" "$VAULT_FILE"
 "$1" "$3" "$turned" 2>&1 | tee "$T/home/log"; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
 for w in "${words[@]}"; do

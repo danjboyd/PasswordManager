@@ -354,6 +354,18 @@ run(VMApp *app)
     {
       @autoreleasepool { [app.vault lock]; }
       @autoreleasepool { rest(2); }
+      if (i == 0 && getenv("LEFTOVERS_CLASSES") != NULL)
+        for (unsigned j = 0; j < nclasses; j++)
+          if (strstr(class_getName(classes[j]), "StringMeasurement") != NULL)
+            for (int meta = 0; meta < 2; meta++)
+              {
+                unsigned n = 0;
+                Method *m = class_copyMethodList(meta ? object_getClass(classes[j]) : classes[j], &n);
+
+                for (unsigned k = 0; k < n; k++)
+                  printf("      %c[%s %s]\n", meta ? '+' : '-', class_getName(classes[j]), sel_getName(method_getName(m[k])));
+                free(m);
+              }
       check(look("locked", -1) == 0, i == 0 ? "nothing is left after locking" : "nor after locking again");
       if (i == 0)
         @autoreleasepool { again(app); }
