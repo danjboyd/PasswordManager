@@ -890,24 +890,17 @@ fn whole(server: &Server) {
 
 #[test]
 fn a_server_stopped_at_any_step_leaves_whole_changes() {
-    let Some(server) = Server::start() else {
+    if Server::start().is_none() {
         return;
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let library = dir.path().join("stop.so");
+    }
+    let tools = tempfile::tempdir().unwrap();
+    let library = tools.path().join("stop.so");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/stop.c");
     let cc = Command::new("cc")
         .args(["-shared", "-fPIC", "-O1", "-o"])
         .args([&library, &source])
         .status();
     assert!(cc.unwrap().success());
-    let mut w = server.line();
-    let mut a = server.first(&dir.path().join("a"));
-    let mail = add(&mut a, "Mail");
-    a.sync(&mut w).unwrap();
-    let mut b = server.pair(&mut a, &dir.path().join("b"));
-    b.sync(&mut w).unwrap();
-    a.sync(&mut w).unwrap();
     // A spread of the steps. VAULT_STEPS="2/3" takes the second of every three,
     // so that three runs side by side cover them all.
     let steps = std::env::var("VAULT_STEPS").unwrap_or_else(|_| "1/23".into());
@@ -917,65 +910,76 @@ fn a_server_stopped_at_any_step_leaves_whole_changes() {
     let from = std::env::var("VAULT_FROM").map_or(0, |f| f.parse().unwrap());
     at += from / stride * stride;
     let mut stops = 0;
-    loop {
-        if stops % 50 == 0 {
-            eprintln!("at step {at}");
-        }
-        // This pairs far more often than the limit on strangers allows.
-        server.sql("DELETE FROM limits");
-        // A change on each, a new computer, and one removed: every kind of write.
-        set(&mut a, mail, &format!("Step {at}"));
-        add(&mut b, &format!("Entry {at}"));
-        let file = dir.path().join("c");
-        let id = server.pair(&mut a, &file).device_id().unwrap();
-        std::fs::remove_file(&file).unwrap();
-        let port = server.port + 1000;
-        let mut doomed = Doomed::start(&server, &library, port, at);
-        let mut d = doomed.line();
-        let work = a
-            .sync(&mut d)
-            .and_then(|_| b.sync(&mut d))
-            .and_then(|_| a.remove_devices(&[id], Some(&mut d)))
-            .and_then(|()| a.add_recovery_code(Some(&mut d)).map(drop))
-            .and_then(|()| b.sync(&mut d));
-        // Its connections close a moment before it has quite gone.
-        let mut died = doomed.0.try_wait().unwrap().is_some();
-        for _ in 0..100 {
-            if died || work.is_ok() {
-                break;
+    'all: loop {
+        // Each round leaves more to sync. With one vault for all of them the last
+        // step moved away faster than the test came nearer.
+        eprintln!("at step {at}");
+        let server = Server::start().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = server.line();
+        let mut a = server.first(&dir.path().join("a"));
+        let mail = add(&mut a, "Mail");
+        a.sync(&mut w).unwrap();
+        let mut b = server.pair(&mut a, &dir.path().join("b"));
+        b.sync(&mut w).unwrap();
+        a.sync(&mut w).unwrap();
+        for _ in 0..25 {
+            // This pairs far more often than the limit on strangers allows.
+            server.sql("DELETE FROM limits");
+            // A change on each, a new computer, and one removed: every kind of write.
+            set(&mut a, mail, &format!("Step {at}"));
+            add(&mut b, &format!("Entry {at}"));
+            let file = dir.path().join("c");
+            let id = server.pair(&mut a, &file).device_id().unwrap();
+            std::fs::remove_file(&file).unwrap();
+            let port = server.port + 1000;
+            let mut doomed = Doomed::start(&server, &library, port, at);
+            let mut d = doomed.line();
+            let work = a
+                .sync(&mut d)
+                .and_then(|_| b.sync(&mut d))
+                .and_then(|_| a.remove_devices(&[id], Some(&mut d)))
+                .and_then(|()| a.add_recovery_code(Some(&mut d)).map(drop))
+                .and_then(|()| b.sync(&mut d));
+            // Its connections close a moment before it has quite gone.
+            let mut died = doomed.0.try_wait().unwrap().is_some();
+            for _ in 0..100 {
+                if died || work.is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                died = doomed.0.try_wait().unwrap().is_some();
             }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            died = doomed.0.try_wait().unwrap().is_some();
-        }
-        whole(&server);
-        // Whatever each was told, both carry on with a server that works.
-        for _ in 0..2 {
-            for s in [&mut a, &mut b] {
-                s.sync(&mut w).unwrap_or_else(|e| panic!("step {at}: {e}"));
-                assert_eq!(s.unsent().unwrap(), 0);
+            whole(&server);
+            // Whatever each was told, both carry on with a server that works.
+            for _ in 0..2 {
+                for s in [&mut a, &mut b] {
+                    s.sync(&mut w).unwrap_or_else(|e| panic!("step {at}: {e}"));
+                    assert_eq!(s.unsent().unwrap(), 0);
+                }
             }
+            assert_eq!(picture(&a), picture(&b), "step {at}");
+            assert!(a.check().unwrap().problems.is_empty(), "step {at}");
+            whole(&server);
+            // Keep the list of devices short.
+            let extra: Vec<_> = a
+                .devices()
+                .unwrap()
+                .iter()
+                .filter(|(d, n)| d.id == id || n.starts_with("Recovery code"))
+                .map(|(d, _)| d.id)
+                .collect();
+            if !extra.is_empty() {
+                a.remove_devices(&extra, Some(&mut w)).unwrap();
+                b.sync(&mut w).unwrap();
+            }
+            if !died {
+                work.unwrap();
+                break 'all;
+            }
+            stops += 1;
+            at += stride;
         }
-        assert_eq!(picture(&a), picture(&b), "step {at}");
-        assert!(a.check().unwrap().problems.is_empty(), "step {at}");
-        whole(&server);
-        // Keep the list of devices short.
-        let extra: Vec<_> = a
-            .devices()
-            .unwrap()
-            .iter()
-            .filter(|(d, n)| d.id == id || n.starts_with("Recovery code"))
-            .map(|(d, _)| d.id)
-            .collect();
-        if !extra.is_empty() {
-            a.remove_devices(&extra, Some(&mut w)).unwrap();
-            b.sync(&mut w).unwrap();
-        }
-        if !died {
-            work.unwrap();
-            break;
-        }
-        stops += 1;
-        at += stride;
     }
     eprintln!("stopped at {stops} steps, the last {at}");
     assert!(stops > 10, "{stops}");
