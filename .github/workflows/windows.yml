@@ -154,6 +154,8 @@ jobs:
             desktop/package/windows/dist/logs
             desktop/package/windows/dist/packages/*.txt
             desktop/package/windows/dist/packages/*.json
+            desktop/package/windows/dist/packages/*.zip
+            desktop/package/windows/dist/packages/*.msi
           if-no-files-found: ignore
       - if: always()
         shell: pwsh

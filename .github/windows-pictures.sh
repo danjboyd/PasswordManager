@@ -67,8 +67,8 @@ if [ -d "$theme" ]; then
   ps type "invented passphrase{ENTER}"; sleep 5; ps shot "$P\\12-theme-list.png"
   ps type "^n"; sleep 3; ps shot "$P\\13-theme-new.png"
   # Move it, fill the screen and come back.
-  ps drag 307,85,247,45; sleep 1; ps shot "$P\\14-moved.png"
-  ps click 827,32; sleep 2; ps shot "$P\\15-filled.png"
+  ps drag 307,30,277,50; sleep 1; ps shot "$P\\14-moved.png"
+  ps click 847,50; sleep 2; ps shot "$P\\15-filled.png"
   ps click 940,30; sleep 2; ps shot "$P\\16-back.png"
   kill -0 $app && echo "still running"; tail -30 pictures/log-cromatica.txt; kill $app; sleep 2
   # On a screen that's set to 150%, and dark.

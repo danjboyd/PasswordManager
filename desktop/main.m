@@ -255,8 +255,15 @@ forgetDrawnText(void)
 
 - (void) vaultLocked: (NSNotification *)n
 {
+  NSEvent *e = [NSEvent otherEventWithType: NSApplicationDefined location: NSZeroPoint modifierFlags: 0
+                                 timestamp: 0 windowNumber: 0 context: nil subtype: 0 data1: 0 data2: 0];
+
+  VTWipeEverywhere();
   [_first show];
   forgetDrawnText();
+  /* What the toolkit put aside to release goes with the next event, and nobody
+     may touch a locked computer for hours. */
+  [NSApp postEvent: e atStart: NO];
 }
 
 - (BOOL) validateMenuItem: (NSMenuItem *)item

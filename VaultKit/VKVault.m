@@ -121,10 +121,50 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 @property (readwrite) VKKind kind;
 @property (readwrite) BOOL needsChoice, isDraft;
 @property (readwrite) NSString *vaultKey, *vaultName;
-@property NSString *foldedTitle, *foldedAll;
+@property NSString *foldedTitle;
 @end
 
+/* What a search looks through is in memory of our own, so that it can be wiped. */
 @implementation VKRow
+{
+  char *_folded;
+  size_t _size;
+}
+
+- (void) fold: (NSArray<NSString *> *)parts
+{
+  char *at;
+
+  for (NSString *p in parts)
+    _size += strlen([VKFolded(p) UTF8String] ?: "") + 1;
+  _folded = at = calloc(1, _size + 1);
+  for (NSString *p in parts)
+    {
+      const char *u = [VKFolded(p) UTF8String] ?: "";
+      size_t n = strlen(u);
+
+      if (at == NULL)
+        return;
+      memcpy(at, u, n);
+      at[n] = '\n';
+      at += n + 1;
+    }
+}
+
+- (BOOL) has: (const char *)word
+{
+  return _folded != NULL && word != NULL && strstr(_folded, word) != NULL;
+}
+
+- (void) dealloc
+{
+  volatile char *p = _folded;
+
+  for (size_t i = 0; p != NULL && i < _size; i++)
+    p[i] = 0;
+  free(_folded);
+}
+
 - (NSString *) subtitle
 {
   return _username ?: @"";
@@ -999,8 +1039,7 @@ static const NSUInteger undoMost = 50;
           row.site = VKText(r.site);
           row.needsChoice = r.needs_choice;
           row.foldedTitle = VKFolded(row.title);
-          row.foldedAll = VKFolded([@[row.title, row.username, row.site, row.category, row.network]
-            componentsJoinedByString: @"\n"]);
+          [row fold: @[row.title, row.username, row.site, row.category, row.network]];
           if ([row.category length] > 0)
             _hasCategories = YES;
           [all addObject: row];
@@ -1040,7 +1079,7 @@ static const NSUInteger undoMost = 50;
       BOOL all = _shownVault == nil || [r.vaultKey isEqual: _shownVault];
 
       for (NSString *w in want)
-        if ([r.foldedAll rangeOfString: w options: NSLiteralSearch].location == NSNotFound)
+        if (![r has: [w UTF8String]])
           {
             all = NO;
             break;
@@ -1469,7 +1508,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
 
   for (VKRow *r in _all)
     if ((r.kind == VKKindLogin || r.kind == VKKindWiFi) && [[self serverOfRow: r].key isEqual: server.key]
-        && ([want length] == 0 || [r.foldedAll rangeOfString: want].location != NSNotFound))
+        && ([want length] == 0 || [r has: [want UTF8String]]))
       [a addObject: r];
   return a;
 }
