@@ -518,3 +518,7 @@ With 5,000 entries on Linux, measured with Performance Dashboard: a letter in th
 **Windows after locking.** Two readings of the app's memory after locking (Windows Server 2025) find none of the planted passwords, names or notes, as on Linux. The wiping replaces what gives memory back. On Windows the Objective-C runtime does that with `_aligned_free`, which was missed at first, so every object went without being wiped. What a search looks through is in memory of our own, and is wiped on locking.
 
 **Health** names the entries that share a password. An entry that's opened from there says why it's listed, until its password is replaced. The new password has its own copy button, because it has to go to the site first.
+
+**The Mac after locking: not finished.** Locking now empties the caches in which AppKit keeps measured text, through a call of the system's cache library that isn't documented. The app does without it if it's missing. That took the texts left from about 18 to between one and three. What's left hangs in `NSTextLineFragment` objects for which the test finds no owner. It was a title or a sign-in name, and once the password that the test typed. The test still fails because of that, and stays that way until it's solved: the Mac app can't claim what the Linux and Windows apps do.
+
+**The iPhone's largest letters.** A field's buttons go below it there. Beside them, a password had a column one letter wide. The bar with Undo stops growing at the first of the accessibility sizes, as the tabs do.
