@@ -398,8 +398,10 @@ final class PhoneTests: XCTestCase {
 
         // Later, the company wants her to sign in again.
         _ = lab("expire", port: 17772)
-        app.buttons["Sync now"].tap()
-        XCTAssertTrue(app.staticTexts["notice"].waitForExistence(timeout: 30))
+        // The app may have noticed by itself already.
+        let sync = app.buttons["Sync now"]
+        if sync.exists { sync.tap() }
+        XCTAssertTrue(app.buttons["Sign in…"].waitForExistence(timeout: 30))
         picture("64-sign-in-again")
         app.buttons["Sign in…"].firstMatch.tap()
         goOnSigningIn()
@@ -496,6 +498,7 @@ final class PhoneTests: XCTestCase {
         app.launch()
         type("invented passphrase\n", into: app.secureTextFields["secret-0"])
         sees("That code has been used")
+        XCTAssertTrue(app.buttons["Scan the code"].exists)
         picture("76-used-up")
         app.buttons["Cancel"].tap()
 
@@ -608,7 +611,9 @@ final class PhoneTests: XCTestCase {
         picture("32-large-entry")
         tabs.settings.tap()
         picture("33-large-settings")
-        app.buttons["Use it…"].tap()
+        let use = app.buttons["Use it…"]
+        for _ in 0..<6 where !use.isHittable { app.swipeUp() }
+        use.tap()
         picture("34-large-form")
         form([lab("invitation")])
         sees("Synced")

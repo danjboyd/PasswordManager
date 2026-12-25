@@ -91,6 +91,10 @@ jobs:
         run: |
           mkdir pictures
           xcrun xcresulttool export attachments --path phone.xcresult --output-path pictures || true
+          xcrun xcresulttool get test-results summary --path phone.xcresult --compact > pictures/summary.json || true
+          python3 -c "
+          import json
+          for f in json.load(open('pictures/summary.json')).get('testFailures', []): print('WHY', f.get('testName'), f.get('failureText'))" || true
       - if: always()
         uses: actions/upload-artifact@v4
         with:

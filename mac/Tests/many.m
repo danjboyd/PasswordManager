@@ -168,7 +168,10 @@ fill(NSString *path, NSString *keyFile)
   [w displayIfNeeded];
   t = CFAbsoluteTimeGetCurrent() - t;
   check(t < 1, [NSString stringWithFormat: @"and has the page's login in %.2f s", t]);
-  check([c.list numberOfRows] == 2, @"only that one is offered");
+  check([c.list numberOfRows] == 2, [NSString stringWithFormat: @"only that one is offered (%ld rows: %@)",
+    (long)[c.list numberOfRows], [[[[v rowsForPage: @"https://login.place1234.example/in"] valueForKey: @"title"]
+      subarrayWithRange: NSMakeRange(0, MIN([[v rowsForPage: @"https://login.place1234.example/in"] count], 5u))]
+      componentsJoinedByString: @", "]]);
   typeInto(c.searchField, c, w, @"place 4321", @"filling");
   [c fill: nil];
   check([[given textForField: VKFieldPassword] isEqual: @"invented-4321"], @"and it gives the right password");

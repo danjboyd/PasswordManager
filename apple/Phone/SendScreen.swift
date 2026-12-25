@@ -27,11 +27,14 @@ struct SendSheet: View {
     init(sending: Sending) {
         self.sending = sending
         _step = State(initialValue: sending.code == nil ? .scan : .looking)
+        _scans = State(initialValue: sending.code == nil)
     }
     @EnvironmentObject private var model: Model
     @Environment(\.dismiss) private var dismiss
     @State private var key: String?
     @State private var step: Step
+    /// After a link that didn't work, the reason is read before the camera asks.
+    @State private var scans: Bool
     @State private var address = ""
     @State private var words = ""
     @State private var wanted = ""
@@ -116,9 +119,13 @@ struct SendSheet: View {
                     .textSelection(.enabled).accessibilityIdentifier("send-address")
             } }
             quiet("Then point this iPhone at the code it shows.")
-            Scanner { look($0) }
-                .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+            if scans {
+                Scanner { look($0) }
+                    .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            } else {
+                Button("Scan the code") { scans = true }.buttonStyle(CroButton(family: .petrol))
+            }
         }
         typeInstead
     }

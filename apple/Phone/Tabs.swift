@@ -157,6 +157,7 @@ struct MessageBar: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 16).padding(.top, 8)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)  // it may not cover the page
         }
     }
 
@@ -168,6 +169,7 @@ struct MessageBar: View {
             Button(go, action: act).buttonStyle(CroButton())
         }
         .padding(.horizontal, 16).padding(.top, 8)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 }
 
