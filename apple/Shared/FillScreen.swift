@@ -3,6 +3,19 @@ import SwiftUI
 
 enum Given: Equatable { case password(String, String), code(String), nothing }
 
+/// Under the first of what a search found: more than these, and nobody reads
+/// them, but every letter would wait for them.
+struct More: View {
+    static let most = 100
+    let count: Int
+
+    var body: some View {
+        Text("And \(count) more. Keep typing to find yours.")
+            .font(Look.text(16)).foregroundStyle(Look.quiet).padding(16)
+            .plainRow(Look.canvas).listRowSeparator(.hidden)
+    }
+}
+
 struct FillScreen: View {
     let vault: VKVault
     let pages: [String]
@@ -63,7 +76,8 @@ struct FillScreen: View {
                 .focused($typing).secretTyping().croField(focused: typing).padding(14)
                 .accessibilityIdentifier("fill-search").plainRow(Look.canvas).listRowSeparator(.hidden)
             if !search.isEmpty {
-                ForEach(found, id: \.key, content: row)
+                ForEach(found.prefix(More.most), id: \.key, content: row)
+                if found.count > More.most { More(count: found.count - More.most) }
             } else if best.isEmpty {
                 Text("Nothing is saved for \(pages.first.map(host) ?? "this app"). Search if you know what you want.")
                     .font(Look.text(16)).foregroundStyle(Look.quiet).padding(16).plainRow(Look.canvas).listRowSeparator(.hidden)

@@ -12,19 +12,23 @@ struct ListScreen: View {
     private var vault: VKVault { model.vault }
 
     var body: some View {
-        let sections = grouped()
+        let (sections, left) = shown()
         ScrollViewReader { reader in
             List {
                 ForEach(sections, id: \.name) { s in
                     if !s.name.isEmpty {
-                        SectionLabel(words: s.name, count: s.rows.count, kind: s.kind)
+                        SectionLabel(words: s.name, count: s.count, kind: s.kind)
                             .plainRow(Look.canvas).listRowSeparator(.hidden)
                     }
                     ForEach(s.rows, id: \.key) { row($0) }
                 }
                 if sections.isEmpty { nothing }
+                if left > 0 { More(count: left) }
             }
             .listStyle(.plain)
+            // Another list for what's found: working out how 5,000 rows become a
+            // few takes longer than making those few.
+            .id(search.isEmpty)
             .environment(\.defaultMinListRowHeight, 10)
             .scrollContentBackground(.hidden)
             .background(Look.canvas)
@@ -114,7 +118,24 @@ struct ListScreen: View {
             .plainRow(Look.canvas).listRowSeparator(.hidden)
     }
 
-    private struct Bunch { let name: String, kind: VKKind?, rows: [VKRow] }
+    private struct Bunch {
+        let name: String, kind: VKKind?, rows: [VKRow], count: Int
+        init(name: String, kind: VKKind?, rows: [VKRow], count: Int? = nil) {
+            (self.name, self.kind, self.rows, self.count) = (name, kind, rows, count ?? rows.count)
+        }
+    }
+
+    /// All of them, or the first of what was found and how many are left.
+    private func shown() -> ([Bunch], Int) {
+        let all = grouped()
+        guard !search.isEmpty else { return (all, 0) }
+        var room = More.most, out: [Bunch] = []
+        for b in all where room > 0 {
+            out.append(Bunch(name: b.name, kind: b.kind, rows: Array(b.rows.prefix(room)), count: b.count))
+            room -= min(room, b.rows.count)
+        }
+        return (out, all.reduce(0) { $0 + $1.rows.count } - out.reduce(0) { $0 + $1.rows.count })
+    }
 
     /// By category if there are any, and by kind if not.
     private func grouped() -> [Bunch] {
