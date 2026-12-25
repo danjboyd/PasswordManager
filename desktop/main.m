@@ -11,6 +11,9 @@
 #include <X11/Xlib.h>
 #endif
 
+/* VTWipe.c */
+void VTWipeEverywhere(void);
+
 @interface VTApp : NSObject <NSApplicationDelegate>
 @end
 
@@ -121,6 +124,10 @@ group(NSMenu *menu, NSString *title)
 {
   NSRect screen = [[_window screen] ?: [NSScreen mainScreen] visibleFrame], f = [_window frame];
 
+  /* The theme and what draws were loaded after the start, and others may be. */
+  VTWipeEverywhere();
+  [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(bundleLoaded:)
+                                               name: NSBundleDidLoadNotification object: nil];
   [_first show];
   /* On a small screen, no part of it is under the taskbar. */
   if (NSWidth(screen) > 0 && (NSHeight(f) > NSHeight(screen) || NSWidth(f) > NSWidth(screen)))
@@ -197,6 +204,11 @@ forgetDrawnText(void)
       }
 }
 
+- (void) bundleLoaded: (NSNotification *)n
+{
+  VTWipeEverywhere();
+}
+
 - (void) vaultLocked: (NSNotification *)n
 {
   [_first show];
@@ -251,6 +263,7 @@ main(int argc, const char **argv)
   signal(SIGPIPE, SIG_IGN);
 #endif
   VKProtectProcess();
+  VTWipeEverywhere();
   @autoreleasepool
     {
       static VTApp *app;
