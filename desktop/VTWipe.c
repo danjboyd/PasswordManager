@@ -116,7 +116,7 @@ typedef void (*Free)(void *);
 typedef void *(*Realloc)(void *, size_t);
 typedef BOOL (WINAPI *Drop)(HANDLE, DWORD, void *);
 typedef void *(WINAPI *Resize)(HANDLE, DWORD, void *, SIZE_T);
-static Free theirFree;
+static Free theirFree, theirAlignedFree;
 static Realloc theirRealloc;
 static Drop theirDrop;
 static Resize theirResize;
@@ -127,6 +127,22 @@ ourFree(void *p)
   if (p != NULL)
     SecureZeroMemory(p, _msize(p));
   theirFree(p);
+}
+
+/* The Objective-C runtime gives back every object this way. The C library keeps
+ * the piece that it really took just before the aligned one. */
+static void
+ourAlignedFree(void *p)
+{
+  if (p != NULL)
+    {
+      char *whole = ((void **)((size_t)p & ~(sizeof(void *) - 1)))[-1];
+      size_t n = _msize(whole), before = (size_t)((char *)p - whole);
+
+      if (n != (size_t)-1 && n > before)
+        SecureZeroMemory(p, n - before);
+    }
+  theirAlignedFree(p);
 }
 
 static void *
@@ -189,6 +205,7 @@ static void
 change(void **slot)
 {
   void *ours = *slot == (void *)theirFree ? (void *)ourFree : *slot == (void *)theirRealloc ? (void *)ourRealloc
+    : *slot == (void *)theirAlignedFree ? (void *)ourAlignedFree
     : *slot == (void *)theirDrop ? (void *)ourDrop : *slot == (void *)theirResize ? (void *)ourResize : NULL;
   DWORD was;
 
@@ -211,12 +228,13 @@ VTWipeEverywhere(void)
     return;
   if (theirFree == NULL)
     {
+      theirAlignedFree = (Free)(void *)GetProcAddress(c, "_aligned_free");
       theirRealloc = (Realloc)(void *)GetProcAddress(c, "realloc");
       theirDrop = (Drop)(void *)GetProcAddress(k, "HeapFree");
       theirResize = (Resize)(void *)GetProcAddress(k, "HeapReAlloc");
       theirFree = (Free)(void *)GetProcAddress(c, "free");
     }
-  if (theirFree == NULL || theirRealloc == NULL || theirDrop == NULL || theirResize == NULL
+  if (theirFree == NULL || theirAlignedFree == NULL || theirRealloc == NULL || theirDrop == NULL || theirResize == NULL
       || !EnumProcessModules(GetCurrentProcess(), all, sizeof all, &size))
     return;
   for (DWORD i = 0; i < size / sizeof *all && i < 1024; i++)
