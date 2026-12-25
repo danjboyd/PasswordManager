@@ -485,6 +485,10 @@ The core wipes its own secrets. A toolkit's text fields and lists don't, so we l
 - Nothing was found in the vault's folder or the app's messages.
 - **What wiping costs:** glibc notices some mistakes by a mark that it leaves in freed memory, such as freeing the same piece twice. Wiping removes that mark for small pieces, so such a mistake would go unnoticed. We think names and sites left in memory are the likelier harm. With another allocator in glibc's place, nothing is wiped.
 
+## Names that others choose (Dec 25, 2026)
+
+Whoever shares a vault names it, so a name could copy one of yours and draw a password to the wrong people. Vaults that would look the same get a number, and the person's own keep their names (`tell_apart` in `core/store/src/session/shared.rs`). "Private" is taken from the start. Names lose what can't be seen, such as characters that turn text round, and end after 80. Letters of other alphabets that look like ours still pass, so the apps say how many people are in a shared vault wherever an entry can be moved.
+
 ## What a review of today's code found (Dec 25, 2026)
 
 A second agent attacked the day's additions, and proved some of what it found. It isn't an outside review. It found no way to have a password sent without the person's confirmation, through a server that the entry isn't on, or while the vault is locked.

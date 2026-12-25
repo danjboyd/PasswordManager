@@ -512,3 +512,44 @@ fn the_shared_sample_opens() {
     let s = Session::open_copy(&copy, &CopyKey::Recovery(code.as_slice())).unwrap();
     assert_eq!(tell(&s), about["vaults"]);
 }
+
+#[test]
+fn nobody_can_name_a_vault_like_one_of_yours() {
+    let lab = Lab::new();
+    let mut ann = lab.first();
+    let mut bo = lab.person("bo", "Bo's computer");
+    let own = bo.new_vault("Family").unwrap();
+    for name in [
+        "Family",
+        "fam\u{200b}ily ",
+        "Family (2)",
+        "Private",
+        "\u{202e}drowssaP\n",
+        "\u{2060}",
+        &"long".repeat(500),
+        "👨\u{200d}👩\u{200d}👧 home",
+    ] {
+        let v = ann.new_vault(name).unwrap();
+        share(&lab, &mut ann, &bo, v, Role::Member);
+    }
+    lab.sync(&mut bo);
+    let all = bo.vaults();
+    let named = |id| all.iter().find(|v| v.id == id).unwrap().name.clone();
+    assert_eq!(named(own).as_deref(), Some("Family"));
+    let names: Vec<_> = all.iter().filter_map(|v| v.name.clone()).collect();
+    let different: std::collections::BTreeSet<_> = names
+        .iter()
+        .map(|n| n.replace('\u{200b}', "").to_lowercase())
+        .collect();
+    assert_eq!(different.len(), names.len());
+    assert_eq!(names.len(), 8);
+    assert!(names.iter().all(|n| n.chars().count() <= 86));
+    assert!(names.iter().any(|n| n == "drowssaP"));
+    assert!(names.iter().any(|n| n == "Private (2)"));
+    assert!(names.iter().any(|n| n.starts_with("👨\u{200d}👩")));
+    assert!(
+        !names
+            .iter()
+            .any(|n| n.contains(['\u{202e}', '\n', '\u{200b}']))
+    );
+}

@@ -2,6 +2,7 @@
 //! the other. The server carries the messages but never sees the code.
 //! See `format/SERVER.md`, section 4.
 
+use crate::session::shared::readable;
 use crate::session::sync::{Link, Wire, call, hex};
 use crate::{Error, Result, Session};
 use std::collections::BTreeMap;
@@ -228,10 +229,7 @@ impl Session {
         let id = Device::id_for(&signing, &opening);
         let name = open_unlocked(secret.key(NAME, 32)?.as_slice(), &id.0, &name)
             .map_err(|_| Error::BadServer(Fault::Forged))?;
-        let name = String::from_utf8_lossy(&name)
-            .chars()
-            .filter(|c| !c.is_control())
-            .collect();
+        let name = readable(&String::from_utf8_lossy(&name));
         Ok(Asking {
             secret,
             offer,

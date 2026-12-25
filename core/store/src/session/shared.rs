@@ -124,6 +124,50 @@ pub(super) struct Taken {
     was_seen: bool,
 }
 
+/// Characters that show nothing. Some turn the text after them round.
+const fn unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}')
+}
+
+/// A name that someone else may have chosen, fit to be shown. What joins
+/// emoji stays.
+pub(crate) fn readable(name: &str) -> String {
+    let joins = |c| matches!(c, '\u{200d}' | '\u{fe0f}');
+    let seen = name.chars().filter(|c| joins(*c) || !unseen(*c));
+    seen.take(80).collect::<String>().trim().to_owned()
+}
+
+/// Give a number to vaults that would look the same as another. A person's own
+/// come first, so those keep their names.
+fn tell_apart(all: &mut [VaultInfo]) {
+    let look = |n: &str| -> String {
+        let seen = n.chars().filter(|c| !unseen(*c) && !c.is_whitespace());
+        seen.flat_map(char::to_lowercase).collect()
+    };
+    let mine = |v: &VaultInfo| v.members.iter().any(|m| m.me && m.role == Role::Owner);
+    all.sort_by_key(|v| (!v.private, !mine(v), v.id));
+    // What the apps call one's own vault.
+    let mut used = BTreeSet::from(["private".to_owned()]);
+    for v in all.iter_mut().filter(|v| !v.private) {
+        let Some(name) = v.name.clone().filter(|n| !look(n).is_empty()) else {
+            v.name = None;
+            continue;
+        };
+        let mut shown = name.clone();
+        for n in 2_u32.. {
+            if used.insert(look(&shown)) {
+                break;
+            }
+            shown = format!("{name} ({n})");
+        }
+        v.name = Some(shown);
+    }
+}
+
 impl Session {
     /// This person's ID.
     #[must_use]
@@ -137,7 +181,8 @@ impl Session {
         person_code(self.user)
     }
 
-    /// Every vault this person is in, the private one first.
+    /// Every vault this person is in, the private one first. Others choose the
+    /// names of some, so no two are shown alike.
     #[must_use]
     pub fn vaults(&self) -> Vec<VaultInfo> {
         let names = self.names();
@@ -146,7 +191,7 @@ impl Session {
             .iter()
             .map(|(id, v)| VaultInfo {
                 id: *id,
-                name: keyring::vault_name(&v.log, &v.keys),
+                name: keyring::vault_name(&v.log, &v.keys).map(|n| readable(&n)),
                 private: is_private(&v.log, self.user),
                 members: v
                     .log
@@ -164,6 +209,7 @@ impl Session {
                 stopped: self.stopped.get(id).cloned(),
             })
             .collect();
+        tell_apart(&mut all);
         all.sort_by_key(|v| (!v.private, v.name.clone(), v.id));
         all
     }
