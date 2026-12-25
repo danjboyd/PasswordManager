@@ -4,6 +4,12 @@
 /* The card can ask for the name too, which isn't one of a kind's fields. */
 static NSString *const draftKey = @"draft";
 
+/* GNUstep's own, without a public way to ask. */
+@protocol VTBar <NSObject>
+- (id<VTBar>) _toolbarView;
+- (void) _reload;
+@end
+
 @implementation VTMain
 
 - (instancetype) initWithWindow: (VTWindow *)w vault: (VKVault *)v
@@ -289,7 +295,15 @@ validFrom(NSView *v, BOOL back)
      each item of the bar a fixed width. */
   for (NSToolbarItem *i in [[_window toolbar] items])
     if ([_searchField isDescendantOf: [i view]] && [i minSize].width > 120)
-      [i setMinSize: NSMakeSize(120, [i minSize].height)];
+      {
+        id<VTBar> bar = (id)[_window toolbar];
+
+        [i setMinSize: NSMakeSize(120, [i minSize].height)];
+        /* On Windows nothing else lays it out again. */
+        if ([bar respondsToSelector: @selector(_toolbarView)]
+            && [[bar _toolbarView] respondsToSelector: @selector(_reload)])
+          [[bar _toolbarView] _reload];
+      }
   [_body setHidden: _narrow && _cardInFront forSubview: _side];
   [_body setHidden: _narrow && !_cardInFront forSubview: _cardScroll];
   [_body setStyleDeclarations: _narrow ? @"flex: 1 1 auto; border-right-width: 0"
