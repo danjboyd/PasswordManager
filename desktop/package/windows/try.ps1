@@ -19,9 +19,12 @@ function msi($what, $log) {
 $env:PATH = "$env:SystemRoot\system32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 Get-ChildItem env: | Where-Object Name -Match '^(GNUSTEP|GP_|MSYS|VAULT)' | ForEach-Object { Remove-Item "env:$($_.Name)" }
 $data = "$env:LOCALAPPDATA\Vault"
+if (Test-Path "$data\Vault.db") { throw "someone has a vault here, so this isn't the place to try it" }
 
 
 msi "/i" "install"
+$removed = $false
+try {
 $link = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "Vault.lnk"
 if (!$link) { throw "nothing in the Start menu" }
 "Start menu: $($link.FullName)"
@@ -49,7 +52,7 @@ $app.CloseMainWindow() | Out-Null; Start-Sleep 4
 "after closing its window: $(if ($app.HasExited) { 'it ended' } else { 'still running' })"
 if (!$app.HasExited) { $app.Kill() }
 
-msi "/x" "remove"
+msi "/x" "remove"; $removed = $true
 Start-Sleep 2
 if (Test-Path $exe) { throw "it's still there" }
 $left = Get-ChildItem $home1 -Recurse -File -ErrorAction SilentlyContinue
@@ -58,3 +61,6 @@ if (Get-Process gdnc, gpbs -ErrorAction SilentlyContinue | Where-Object Path -Li
 if (Test-Path $link[0].FullName) { throw "still in the Start menu" }
 if (!(Test-Path $db.FullName)) { throw "removing the app removed the vault" }
 "removed, and the vault is still there"
+} finally {
+  if (!$removed) { shot "29-failed"; Get-Process Vault -ErrorAction SilentlyContinue | Where-Object Path -Like "*VaultApp*" | Stop-Process; msi "/x" "remove-after-failure" }
+}

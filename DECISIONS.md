@@ -297,6 +297,13 @@ page itself isn't**, so nobody can use this yet. In the tests, a program stands 
   that nobody who only photographs the code can take or spoil the message.
 - **The link's own domain isn't chosen.** The core reads only what follows `#`.
 
+**From the apps (Dec 25, 2026).**
+
+- **A password goes only through the server that it's on.** The iPhone reads the code, finds which of the person's servers it names, and lists that server's logins. A code from any other server is refused. A password that's on no server can't be sent.
+- **The person confirms one password for one page.** The page's three words are on both screens.
+- **The Camera can't open the app yet.** iOS does that only for a domain named in a signed app, and the project has neither. The app's own scanner works without either, and so does typing the page's code.
+- Tested in Apple's simulator with a picture of a code. No real camera has been tried.
+
 ## Sharing (Dec 24, 2026)
 
 In the core, the server and the command. The apps have no screens for it yet: the spec
@@ -463,3 +470,28 @@ and the app build and run there, and a locked Windows session locks the vault.
 - **The menu is in the window, and the left Ctrl is Ctrl.** GNUstep's defaults
   on Windows are a menu beside the window and a Mac's Command key.
 - **Windows Hello isn't done.** The passphrase opens the vault.
+
+## Syncing in the background on an iPhone (Dec 25, 2026)
+
+The spec asks for a sync during iOS's background refresh. **We don't do that.** A sync needs the vault's keys, and a locked vault has none. Keeping one within reach while it's locked would let whoever has the phone past Face ID. Instead, the app syncs when it's opened and after each change, and asks iOS for the time to finish sending when someone leaves it right after a change. What others changed arrives when the app is next opened.
+
+## What stays in memory after locking (Dec 25, 2026)
+
+The core wipes its own secrets. A toolkit's text fields and lists don't, so we looked: a test uses the app with invented names, sites and passwords, locks it, and searches all of its memory for them.
+
+- **Linux: nothing is found,** after the first locking and after the second (`desktop/Tests/memory/leftovers.sh`). Before today's fixes no password was found either, but titles, sign-in names and sites were.
+- Three things held them. The hidden screen kept its labels, so it's now thrown away. GNUstep keeps the last 16 pieces of text it drew, so the app gives it others. Freed memory keeps its contents, so the program now wipes whatever it gives back (`desktop/VTWipe.c`). That costs no time we could measure.
+- The test looks at the app's own memory, not at the desktop's: the X server or the compositor may keep a picture of a window for a while, and an input method sees what's typed.
+- Nothing was found in the vault's folder or the app's messages.
+- **What wiping costs:** glibc notices some mistakes by a mark that it leaves in freed memory, such as freeing the same piece twice. Wiping removes that mark for small pieces, so such a mistake would go unnoticed. We think names and sites left in memory are the likelier harm. With another allocator in glibc's place, nothing is wiped.
+
+## What a review of today's code found (Dec 25, 2026)
+
+A second agent attacked the day's additions, and proved some of what it found. It isn't an outside review. It found no way to have a password sent without the person's confirmation, through a server that the entry isn't on, or while the vault is locked.
+
+- **Fixed: an iPhone's app switcher could show an open sheet,** such as a password in large letters, a guest's Wi-Fi code or a recovery code. The cover was behind it. It's now a window above everything.
+- **Fixed: the Mac kept the Servers and Vaults pages in memory after locking,** with the names on them.
+- **Fixed: people without a name couldn't be told apart** when one was to be removed. Their codes are now shown, in all three apps.
+- **Fixed: one server out of order kept a password from being sent through another.**
+- **Fixed: the Linux app didn't start with another memory allocator** in glibc's place. This was hours old and never on `main`.
+- **Fixed: "Nothing was changed" could be wrong** on an iPhone, if pairing finished just as someone pressed Stop.

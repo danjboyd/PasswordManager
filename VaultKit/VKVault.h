@@ -160,6 +160,10 @@ typedef NS_ENUM(NSInteger, VKRole) {
 @property (readonly) BOOL isMe;
 @property (readonly) BOOL hasName;
 @property (readonly) BOOL wasRecovered;      /* the company let them in */
+/* For a line under the name. Whoever has no name yet is told by their code. */
+@property (readonly) NSString *about;
+/* For a sentence: the name, or "the person with code ABCD-…". */
+@property (readonly) NSString *who;
 @end
 
 @interface VKVaultInfo : NSObject
@@ -307,6 +311,8 @@ typedef void (^VKDone)(NSError *_Nullable error);
 /* Every login with a site and a sign-in name, whatever the list shows now. Only
  * those two and the key are filled in. */
 - (NSArray<VKRow *> *) loginsToSuggest;
+/* Another number whenever the list was read anew. A search doesn't change it. */
+@property (readonly) NSUInteger listNumber;
 - (void) restoreCopy: (NSString *)copyPath recoveryCode: (NSString *)code
           passphrase: (NSString *)passphrase done: (VKDone)done;
 /* From the server with the recovery code alone, when every computer is lost.

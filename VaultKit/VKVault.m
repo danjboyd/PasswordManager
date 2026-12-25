@@ -369,6 +369,21 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 @property (readwrite) BOOL isMe, hasName, wasRecovered;
 @end
 @implementation VKPerson
+
+- (NSString *) about
+{
+  NSString *role = _role == VKRoleOwner ? @"Owner" : @"Can use and change passwords";
+
+  if (_wasRecovered)
+    role = [role stringByAppendingString: @", let in by recovery"];
+  return _hasName || _isMe ? role : [NSString stringWithFormat: @"Code %@. %@", _code, role];
+}
+
+- (NSString *) who
+{
+  return _hasName || _isMe ? _name : [@"the person with code " stringByAppendingString: _code];
+}
+
 @end
 
 @interface VKVaultInfo ()
@@ -949,6 +964,7 @@ static const NSUInteger undoMost = 50;
   VaultList *list = NULL;
   NSMutableArray *all = [NSMutableArray array];
 
+  _listNumber++;
   [self readVaults];
   _hasCategories = NO;
   if (vault_list(_session, _showsDeleted, &list) == VAULT_OK)
@@ -1017,7 +1033,7 @@ static const NSUInteger undoMost = 50;
       BOOL all = _shownVault == nil || [r.vaultKey isEqual: _shownVault];
 
       for (NSString *w in want)
-        if ([r.foldedAll rangeOfString: w].location == NSNotFound)
+        if ([r.foldedAll rangeOfString: w options: NSLiteralSearch].location == NSNotFound)
           {
             all = NO;
             break;
@@ -1463,8 +1479,8 @@ setField(VaultEdit *edit, VKField f, NSString *text)
 }
 
 /* Each server knows its own addresses, so ask one after the other until one says
- * that it's its own. One that can't be reached may be the one, so that's what's
- * told if no other is. */
+ * that it's its own. One that can't be reached or is out of order may be the one,
+ * so that's what's told if no other is. */
 - (void) findPageWithCode: (NSString *)code at: (NSMutableArray *)left after: (NSError *)before
                      done: (void (^)(VKServer *, VKWaitingPage *, NSError *))done
 {
@@ -1473,10 +1489,10 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   [left removeObjectAtIndex: 0];
   [s findPageWithCode: code done: ^(VKWaitingPage *page, NSError *error) {
     BOOL elsewhere = [error userInfo][VKElsewhere] != nil;
-    NSError *worst = before == nil || !elsewhere ? error : before;
+    NSError *worst = before == nil || (!elsewhere && [error code] != VAULT_OFFLINE) ? error : before;
 
-    if (page == nil && [left count] > 0 && (elsewhere || [error code] == VAULT_OFFLINE)
-        && [self isUnlocked])
+    /* Whatever is wrong with this one, the page may be on another. */
+    if (page == nil && [left count] > 0 && [self isUnlocked])
       [self findPageWithCode: code at: left after: worst done: done];
     else
       done(page != nil ? s : nil, page, page != nil ? nil : worst);

@@ -19,7 +19,7 @@ for d in ColorPickers Fonts Images KeyBindings PostScript; do [[ ! -d $gs/$d ]] 
 for d in gnustep-base gnustep-gui; do cp -r "$gs/Libraries/$d" "$system/Library/Libraries/"; done
 cp $clang/bin/{gdnc,gpbs,make_services}.exe "$system/Tools/"
 cp $clang/bin/defaults.exe "$bin/"
-cp "$trellis"/obj/libTrellis*.dll "$bin/"
+cp "$trellis"/obj/*Trellis*.dll "$bin/"
 find "$stage" -name stamp.make -delete
 
 # Every library that these need and the toolchain has. The rest is Windows' own.

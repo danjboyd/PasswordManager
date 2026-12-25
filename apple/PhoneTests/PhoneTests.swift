@@ -426,6 +426,13 @@ final class PhoneTests: XCTestCase {
         app.buttons["Type it instead"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["send-large"].waitForExistence(timeout: 5))
         picture("71-type-it")
+        // The app switcher shows a cover in its place.
+        let bottom = app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.998))
+        bottom.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)),
+                     withVelocity: 300, thenHoldForDuration: 1)
+        picture("71b-switcher")
+        app.activate()
+        XCTAssertTrue(app.descendants(matching: .any)["send-large"].waitForExistence(timeout: 10))
         app.buttons["Cancel"].tap()
         app.buttons["back"].tap()
 

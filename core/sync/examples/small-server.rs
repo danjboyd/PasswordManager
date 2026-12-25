@@ -9,6 +9,7 @@
 //!   GET /lab/rescue            the company lets Cy into that vault
 //!   GET /lab/sees              the titles of what Bo can read
 //!   GET /lab/expire            everyone must sign in to their work account
+//!   GET /lab/sick              it's out of order, and with /lab/well no longer
 //!   GET /lab/page              a page on another computer waits for a password
 //!   GET /lab/shown             what that page got
 #![allow(
@@ -60,6 +61,7 @@ struct Small {
     lab: Lab,
     people: BTreeMap<&'static str, Session>,
     expired: bool,
+    sick: bool,
     sends: BTreeMap<String, Send>,
     page: Option<(Page, vault_send::Code)>,
 }
@@ -153,6 +155,10 @@ impl Small {
                 self.lab.server.borrow_mut().tokens.clear();
                 words("sign in again")
             }
+            "sick" | "well" => {
+                self.sick = what == "sick";
+                words(what)
+            }
             "page" => {
                 let page = Page::new().unwrap();
                 let id: [u8; 16] = vault_crypto::rng::array();
@@ -182,6 +188,9 @@ impl Small {
         let (path, query) = r.path.split_once('?').unwrap_or((&r.path, ""));
         if let Some(what) = path.strip_prefix("/lab/") {
             return self.lab(what, query);
+        }
+        if self.sick {
+            return no(502, "bad-gateway");
         }
         if path == "/v1/sign-in" {
             // Whoever comes here is somebody at the company.
@@ -341,6 +350,7 @@ fn main() {
         lab: Lab::new(),
         people: BTreeMap::new(),
         expired: false,
+        sick: false,
         sends: BTreeMap::new(),
         page: None,
     };

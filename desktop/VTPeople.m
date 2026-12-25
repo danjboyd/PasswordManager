@@ -263,10 +263,8 @@ people(VKVaultInfo *v)
   for (VKPerson *p in order)
     {
       NSInteger n = (NSInteger)[shown count];
-      NSString *role = p.role == VKRoleOwner ? @"Owner" : @"Can use and change passwords";
 
-      l = [self person: p.name under: p.wasRecovered
-        ? [role stringByAppendingString: @", let in by recovery"] : role];
+      l = [self person: p.name under: p.about];
       if (!p.isMe && !p.hasName)
         [self on: l button: @"first" title: @"Name…" action: @selector(namePerson:) tag: n];
       if (!p.isMe && v.isOwner)
@@ -413,7 +411,7 @@ static NSString *const askForCode = @"Ask them to choose Vaults, then Your code,
   VKPerson *p = [self personOf: sender];
   VKVaultInfo *v = [_vault vaultForKey: _panelVault ?: @""];
   BOOL company = p.role == VKRoleRecovery;
-  NSString *who = p.hasName ? p.name : @"this person", *start = p.hasName ? p.name : @"This person";
+  NSString *who = p.who, *start = p.hasName ? p.name : @"This person";
 
   if (p == nil || v == nil || p.isMe)
     return;

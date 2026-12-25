@@ -150,19 +150,17 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
     [self words: v.problem];
   for (VKPerson *p in order)
     {
-      NSString *role = p.role == VKRoleOwner ? @"Owner" : @"Can use and change passwords";
       NSMutableArray *buttons = [NSMutableArray array];
 
       if (!p.isMe && !p.hasName)
         [buttons addObject: [self button: @"Name…" about: p.code act: ^{ [self name: p]; }]];
       if (!p.isMe && v.isOwner)
         {
-          b = [self button: @"Remove…" about: p.name act: ^{ [self remove: p from: v]; }];
+          b = [self button: @"Remove…" about: p.who act: ^{ [self remove: p from: v]; }];
           [b setEnabled: works];
           [buttons addObject: b];
         }
-      [self line: p.name under: p.wasRecovered ? [role stringByAppendingString: @", let in by recovery"] : role
-         buttons: buttons];
+      [self line: p.name under: p.about buttons: buttons];
     }
   if (v.recovery != nil)
     {
@@ -235,7 +233,7 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
   NSString *start = p.hasName ? p.name : @"This person", *title, *text;
 
   title = company ? @"Stop company recovery?"
-    : [NSString stringWithFormat: @"Remove %@ from %@?", p.hasName ? p.name : @"this person", v.name];
+    : [NSString stringWithFormat: @"Remove %@ from %@?", p.who, v.name];
   text = company ? [NSString stringWithFormat: @"If everyone in %@ loses access, nobody can get it back.", v.name]
     : v.count == 0 ? [start stringByAppendingString: @" gets nothing new from now on."]
     : [NSString stringWithFormat: @"%@ gets nothing new from now on. They may still know the %@ here today, so you’ll"

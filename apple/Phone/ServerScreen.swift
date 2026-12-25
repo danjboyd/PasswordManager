@@ -289,7 +289,9 @@ struct AddServerScreen: View {
         WorkPage.shared.close()
         busy = false
         showing = nil
-        if stopped { stopped = false; vault.tell("Nothing was changed."); return }
+        let gaveUp = stopped && !why.isEmpty   // it may have worked just before
+        stopped = false
+        if gaveUp { vault.tell("Nothing was changed."); return }
         guard why.isEmpty else { words = why; return }
         vault.tell("Connected to \(name).")
         model.look()

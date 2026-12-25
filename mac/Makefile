@@ -57,7 +57,9 @@ build/leftovers-test: rust Tests/leftovers.m $(APP) $(KIT)
 
 # What stays in memory and in files after locking.
 leftovers: build/leftovers-test
-	Tests/leftovers.sh build/leftovers-test $(RUST)/vault $(ROOT)/apple/Fonts
+	cd $(ROOT) && cargo build --locked --release --example small-server -p vault-sync
+	$(RUST)/examples/small-server 17771 & one=$$!; trap "kill $$one" EXIT; sleep 1; \
+	  Tests/leftovers.sh build/leftovers-test $(RUST)/vault $(ROOT)/apple/Fonts
 
 build/many-test: rust Tests/many.m $(APP) $(KIT)
 	mkdir -p build

@@ -103,7 +103,7 @@ struct PeopleScreen: View {
         // Whoever recovery let in comes first, until this person knows why.
         let first = v.recoveryWasUsed ? v.people.filter(\.wasRecovered) : []
         ForEach(first + v.people.filter { p in !first.contains { $0.code == p.code } }, id: \.code) { p in
-            FactRow(title: p.name, under: (p.role == .owner ? "Owner" : "Can use and change passwords") + (p.wasRecovered ? ", let in by recovery" : "")) {
+            FactRow(title: p.name, under: p.about) {
                 if !p.isMe, !p.hasName { Button("Name…") { name(p) }.buttonStyle(CroButton()) }
                 if !p.isMe, v.isOwner { Button("Remove…") { remove(p, v) }.buttonStyle(CroButton()).disabled(!works) }
             }
@@ -155,7 +155,7 @@ struct PeopleScreen: View {
 
     private func remove(_ p: VKPerson, _ v: VKVaultInfo) {
         let start = p.hasName ? p.name : "This person"
-        sure = Sure(title: "Remove \(p.hasName ? p.name : "this person") from \(v.name)?",
+        sure = Sure(title: "Remove \(p.who) from \(v.name)?",
                     text: v.count == 0 ? "\(start) gets nothing new from now on."
                         : "\(start) gets nothing new from now on. They may still know the \(passwords(v.count)) here today, so you’ll get a list of what to change.",
                     go: "Remove \(p.hasName ? p.name : "them")", destroys: true) {

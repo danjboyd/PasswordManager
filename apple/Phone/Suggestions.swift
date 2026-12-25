@@ -6,16 +6,20 @@ import AuthenticationServices
 enum Suggestions {
     private static let off = "suggestions-off"
     private static var last: [String]?
+    private static var seen: (list: UInt, gives: Bool)?
 
     static var isOn: Bool {
         get { !UserDefaults.standard.bool(forKey: off) }
-        set { UserDefaults.standard.set(!newValue, forKey: off); last = nil }
+        set { UserDefaults.standard.set(!newValue, forKey: off); last = nil; seen = nil }
     }
 
     /// Make Apple's list like ours. It stays when the vault locks.
     static func follow(_ vault: VKVault) {
         guard vault.isUnlocked else { return }
-        let rows = isOn && vault.isHeld ? vault.loginsToSuggest() : []
+        let gives = isOn && vault.isHeld
+        if let seen, seen == (vault.listNumber, gives) { return }
+        seen = (vault.listNumber, gives)
+        let rows = gives ? vault.loginsToSuggest() : []
         let now = rows.map { "\($0.key) \($0.site) \($0.username)" }
         guard now != last else { return }
         last = now

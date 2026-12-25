@@ -588,8 +588,8 @@
   if ([n object] != [self searchField])
     return;
   [_card commit];
+  /* This tells -changed:, which shows it. */
   [_vault setSearch: [[self searchField] stringValue]];
-  [self refresh];
   [self selectKey: [self firstKey]];
 }
 

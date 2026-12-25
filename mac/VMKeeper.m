@@ -119,12 +119,20 @@ static NSString *const suggestionsOff = @"suggestions-off";
 + (void) suggestFrom: (VKVault *)vault
 {
   static NSArray *last;
+  static NSUInteger list;
+  static BOOL gave;
+  BOOL gives;
   NSMutableArray *now = [NSMutableArray array], *all = [NSMutableArray array];
 
   /* It stays when the vault locks. */
   if (![self isSigned] || ![vault isUnlocked])
     return;
-  if ([self suggests] && [vault isHeld])
+  gives = [self suggests] && [vault isHeld];
+  if (last != nil && list == [vault listNumber] && gave == gives)
+    return;
+  list = [vault listNumber];
+  gave = gives;
+  if (gives)
     for (VKRow *r in [vault loginsToSuggest])
       {
         BOOL url = [r.site containsString: @"/"];

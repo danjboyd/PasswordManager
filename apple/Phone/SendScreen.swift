@@ -198,6 +198,9 @@ struct SendSheet: View {
                 Text(e.text(.username)).font(.system(.title2, design: .monospaced))
             }
             quiet("Password")
+            if e.choices(.password).count > 1 {
+                Sentence("Two of your devices changed it at the same time, and this may be the wrong one. Choose first, in the entry.")
+            }
             Large(text: e.text(.password))
             quiet("Digits are coloured, and ␣ is a space.")
             quiet("Close this when you’re done. Anyone who sees the screen can read it.")
@@ -225,7 +228,6 @@ private struct Large: View {
         .padding(14).background(Look.row)
         .accessibilityElement().accessibilityLabel(text).accessibilityIdentifier("send-large")
         .speechSpellsOutCharacters()
-        .privacySensitive()
     }
 }
 

@@ -634,6 +634,10 @@ withPages(NSString *dir, NSString *tool)
   CHECK(await(^(VKDone k) { [v joinWithInvitation: lab(at[1], @"invitation") as: @"Work" done: k]; }) == nil);
   shown = [lab(at[1], @"page") componentsSeparatedByString: @"\n"];
   CHECK(look(shown[0]) == nil && on != nil && on != v.mainServer);
+  /* Nor does it matter that the first one is out of order. */
+  (void)lab(at[0], @"sick");
+  CHECK(look(shown[0]) == nil && on != nil && on != v.mainServer);
+  (void)lab(at[0], @"well");
   /* A password isn't sent through a server that it isn't on. */
   CHECK(await(^(VKDone k) { [on send: mail toPage: page done: k]; }) != nil);
   for (VKVaultInfo *i in v.vaults)

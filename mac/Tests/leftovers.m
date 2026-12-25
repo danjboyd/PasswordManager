@@ -2,8 +2,8 @@
  * and passwords in all of this program's memory. leftovers.sh runs it.
  *   leftovers-test FONTS-FOLDER WORDS
  * The words come turned (each byte xor 0x55, in hex), so that looking for them
- * doesn't plant them: password, title, user name, site, note, passphrase, and
- * a password to type. They're typed letter by letter. */
+ * doesn't plant them: password, title, user name, site, note, passphrase, a
+ * password to type, and the names of a shared vault and of someone in it. They're typed letter by letter. */
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 #import <objc/runtime.h>
@@ -13,7 +13,7 @@
 #include <sys/mman.h>
 #import "VMApp.h"
 
-enum { most = 8, most_blocks = 3000000, piece = 1 << 20 };
+enum { most = 12, most_blocks = 3000000, piece = 1 << 20 };
 static unsigned char words[most][128];
 static size_t lengths[most];
 static int count, failures;
@@ -92,7 +92,7 @@ press(NSWindow *w, NSString *title)
       NSButton *found = nil;
 
       for (NSButton *b in all([w contentView], [NSButton class]))
-        if (([[b title] isEqual: title] || [[b accessibilityLabel] isEqual: title]) && ![b isHiddenOrHasHiddenAncestor])
+        if (([[b title] isEqual: title] || [[b accessibilityLabel] hasPrefix: title]) && ![b isHiddenOrHasHiddenAncestor])
           found = b;
       if (found == nil)
         check(NO, [[NSString stringWithFormat: @"the button “%@” is there", title] UTF8String]);
@@ -272,7 +272,7 @@ look(const char *when, int only)
 /* ---- The visit ---- */
 
 static void
-run(VMApp *app)
+visit(VMApp *app)
 {
   VMMain *m = app.main;
   VKVault *v = app.vault;
@@ -316,19 +316,37 @@ run(VMApp *app)
       [app.settings showTab: i];
       rest(0.3);
     }
+  check(until(^{ return (BOOL)([[v vaults] count] == 2); }), "a shared vault is there");
+  press([app.settings window], @"People ");
+  rest(0.5);
+}
+
+static void
+again(VMApp *app)
+{
+  VKVault *v = app.vault;
+  NSWindow *w = [app.main window];
+
+  [w makeKeyAndOrderFront: nil];
+  rest(0.5);
+  type(w, 5);
+  key(w, @"\r", 36, 0);
+  check(until(^{ return [v isUnlocked]; }), "it opens again");
+  rest(1);
+}
+
+/* Everything in its own pool, as each event has in the real app. */
+static void
+run(VMApp *app)
+{
+  @autoreleasepool { visit(app); }
   for (int i = 0; i < 2; i++)
     {
-      [v lock];
-      rest(2);
+      @autoreleasepool { [app.vault lock]; }
+      @autoreleasepool { rest(2); }
       check(look("locked", -1) == 0, i == 0 ? "nothing is left after locking" : "nor after locking again");
-      if (i == 1)
-        break;
-      [w makeKeyAndOrderFront: nil];
-      rest(0.5);
-      type(w, 5);
-      key(w, @"\r", 36, 0);
-      check(until(^{ return [v isUnlocked]; }), "it opens again");
-      rest(1);
+      if (i == 0)
+        @autoreleasepool { again(app); }
     }
   printf("%d failure(s)\n", failures);
   exit(failures > 0);

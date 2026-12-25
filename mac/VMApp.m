@@ -143,6 +143,9 @@ group(NSMenu *bar, NSString *title)
   if ([w attachedSheet] != nil)
     [w endSheet: [w attachedSheet] returnCode: NSModalResponseCancel];
   [w orderOut: nil];
+  /* Their buttons hold the pages, so these wouldn't go by themselves. */
+  [_settings.servers clear];
+  [_settings.vaults clear];
   _settings = nil;
 }
 

@@ -9,11 +9,7 @@ struct VaultApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ZStack {
-                first
-                // What the app switcher would keep a picture of.
-                if phase != .active { Cover() }
-            }
+            first
             .environmentObject(model)
             #if DEBUG
             .overlay(alignment: .bottomLeading) { if ProcessInfo.processInfo.environment["VAULT_TIME"] != nil { Stalls() } }
@@ -104,6 +100,34 @@ private struct Stalls: View {
 }
 #endif
 
+/// Hides everything while the app isn't in front, sheets and the keyboard too:
+/// the system keeps a picture of the screen for the app switcher.
+@MainActor
+final class Hiding {
+    static let shared = Hiding()
+    private var window: UIWindow?
+
+    func follow() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIScene.willDeactivateNotification, object: nil, queue: .main) { n in
+            let scene = n.object as? UIWindowScene
+            MainActor.assumeIsolated { Hiding.shared.hide(scene) }
+        }
+        center.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Hiding.shared.window = nil }
+        }
+    }
+
+    private func hide(_ scene: UIWindowScene?) {
+        guard let scene, window == nil else { return }
+        let w = UIWindow(windowScene: scene)
+        w.windowLevel = .alert + 1
+        w.rootViewController = UIHostingController(rootView: Cover())
+        w.isHidden = false
+        window = w
+    }
+}
+
 private struct Cover: View {
     var body: some View {
         Rectangle().fill(Family.aubergine.satin).ignoresSafeArea()
@@ -130,6 +154,7 @@ final class Model: ObservableObject {
     private var timer: Timer?
 
     init() {
+        Hiding.shared.follow()
         let path = Keeper.path
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
