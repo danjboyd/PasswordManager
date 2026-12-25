@@ -28,6 +28,9 @@ jobs:
       - name: What stays in memory and files after locking
         if: always()
         run: make -C mac leftovers
+      - name: With 5,000 entries
+        if: always()
+        run: make -C mac many
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -59,7 +59,15 @@ build/leftovers-test: rust Tests/leftovers.m $(APP) $(KIT)
 leftovers: build/leftovers-test
 	Tests/leftovers.sh build/leftovers-test $(RUST)/vault $(ROOT)/apple/Fonts
 
+build/many-test: rust Tests/many.m $(APP) $(KIT)
+	mkdir -p build
+	clang $(FLAGS) -DVAULT_TESTS Tests/many.m $(APP) $(KIT) $(LIBS) -o $@
+
+# How fast it is with 5,000 entries, and how much memory filling needs.
+many: build/many-test
+	Tests/many.sh build/many-test $(RUST)/vault
+
 clean:
 	rm -rf build
 
-.PHONY: all rust pictures leftovers clean
+.PHONY: all rust pictures leftovers many clean

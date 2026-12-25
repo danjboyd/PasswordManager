@@ -13,6 +13,8 @@ printf '%s\n%s\n' "${words[5]}" "${words[5]}" | "$2" start >/dev/null 2>&1 || { 
 printf '%s\n' "${words[5]}" | "$2" import "$T/in.csv" >/dev/null 2>&1 || { echo "FAIL no import"; exit 1; }
 rm "$T/in.csv"
 bad=0
+# Once as it is, and once with the system wiping what a program gives back.
+MallocScribble=1 "$1" "$3" "$turned" 2>&1 | sed "s/^/wiped: /"
 "$1" "$3" "$turned" 2>&1 | tee "$T/home/log"; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
 for w in "${words[@]}"; do
   if grep -rlaF -- "$w" "$T/home" "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Preferences" \
