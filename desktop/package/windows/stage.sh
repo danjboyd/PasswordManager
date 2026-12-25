@@ -1,0 +1,71 @@
+#!/bin/bash
+# Lay out the Windows app with everything it needs: GNUstep, Trellis and their
+# libraries. Run it in the toolchain's own shell. Usage: stage.sh FOLDER
+# TRELLIS is a built checkout. The app must be built first, optimized.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+stage=$(mkdir -p "$1" && cd "$1" && pwd)
+trellis=${TRELLIS:?}
+clang=/clang64
+rm -rf "${stage:?}"/*
+bin=$stage/runtime/bin system=$stage/runtime/System licenses=$stage/metadata/licenses
+mkdir -p "$stage/app" "$bin" "$system/Tools" "$system/Library/Bundles" "$system/Library/Libraries" \
+  "$stage/runtime/lib/GNUstep" "$stage/metadata/icons" "$licenses" "$stage/logs"
+
+cp -r "$here/../../Vault.app" "$stage/app/"
+gs=$clang/lib/GNUstep
+for d in libgnustep-back-032.bundle GSPrinting; do cp -r "$gs/Bundles/$d" "$system/Library/Bundles/"; done
+for d in ColorPickers Fonts Images KeyBindings PostScript; do [[ ! -d $gs/$d ]] || cp -r "$gs/$d" "$system/Library/"; done
+for d in gnustep-base gnustep-gui; do cp -r "$gs/Libraries/$d" "$system/Library/Libraries/"; done
+cp $clang/bin/{gdnc,gpbs,make_services}.exe "$system/Tools/"
+cp $clang/bin/defaults.exe "$bin/"
+cp "$trellis"/obj/libTrellis*.dll "$bin/"
+find "$stage" -name stamp.make -delete
+
+# Every library that these need and the toolchain has. The rest is Windows' own.
+# The packager checks that nothing is missing.
+declare -A seen
+queue=()
+while read -r f; do queue+=("$f"); done < <(find "$stage" -name '*.dll' -o -name '*.exe')
+while ((${#queue[@]})); do
+  f=${queue[0]}; queue=("${queue[@]:1}")
+  [[ -z ${seen[$f]:-} ]] || continue
+  seen[$f]=1
+  while read -r name; do
+    [[ -f $clang/bin/$name && ! -e $bin/$name ]] || continue
+    cp "$clang/bin/$name" "$bin/"; queue+=("$bin/$name")
+  done < <(llvm-objdump -p "$f" | awk '/DLL Name:/ { print $3 }')
+done
+find "$stage" \( -name '*.dll' -o -name '*.exe' \) -exec llvm-strip --strip-debug {} +
+
+# base reads this from beside its own library.
+cat >"$bin/GNUstep.conf" <<'END'
+GNUSTEP_USER_CONFIG_FILE=
+GNUSTEP_SYSTEM_ROOT=../System
+GNUSTEP_LOCAL_ROOT=../System
+GNUSTEP_NETWORK_ROOT=../System
+GNUSTEP_SYSTEM_LIBRARY=../System/Library
+GNUSTEP_SYSTEM_TOOLS=../System/Tools
+GNUSTEP_NETWORK_LIBRARY=../System/Library
+GNUSTEP_NETWORK_TOOLS=../System/Tools
+GNUSTEP_LOCAL_LIBRARY=../lib/GNUstep
+GNUSTEP_LOCAL_TOOLS=../System/Tools
+END
+
+cp "$here/../../../LICENSE" "$licenses/Vault.txt"
+cp "$trellis/COPYING.LIB" "$licenses/LGPL-2.1.txt"
+cp -r $clang/share/licenses "$licenses/libraries"
+cat >"$licenses/GNUstep.txt" <<'END'
+GNUstep's base, gui and back libraries, Copyright the Free Software Foundation,
+Inc., and Trellis: LGPL-2.1-or-later, see LGPL-2.1.txt.
+The tools gdnc, gpbs, make_services and defaults: GPL-3.0-or-later.
+libobjc2, Copyright David Chisnall and contributors: MIT.
+libdispatch, Copyright Apple Inc. and the Swift project authors: Apache-2.0
+with the Swift runtime library exception.
+The other libraries: see the folder "libraries".
+
+These are separate files, so you can put your own build in their place.
+Source: https://github.com/danjboyd/PasswordManager says where each is from.
+END
+cp "$here/vault.ico" "$stage/metadata/icons/"
+echo "Laid out $(du -sh "$stage" | cut -f1)"

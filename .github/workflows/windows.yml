@@ -106,6 +106,41 @@ jobs:
         if: "!cancelled()"
         run: |
           . "$HOME/env.sh"; bash .github/windows-pictures.sh
+      # A test installer: not signed, and not for anyone to use.
+      - name: The app and the core again, optimized
+        if: "!cancelled()"
+        run: |
+          . "$HOME/env.sh"; export R=target/x86_64-pc-windows-gnullvm/release
+          cargo build --locked --release -p vault-ffi -p vault
+          rm -rf desktop/Vault.app desktop/obj
+          make -C desktop TARGET=../$R TRELLIS="$(cd ../trellis; pwd)" 2>&1 | tail -5
+          TRELLIS="$(cd ../trellis; pwd)" bash desktop/package/windows/stage.sh desktop/package/windows/dist/stage
+      - name: An MSI of it
+        if: "!cancelled()"
+        shell: pwsh
+        env:
+          GP_GNUSTEP_CLI_ROOT: C:\gs
+        run: |
+          git clone -q --depth 1 -b v0.1.20 https://github.com/danjboyd/gnustep-packager.git ..\packager
+          if ((git -C ..\packager rev-parse HEAD) -ne "46ddd1563d97a402297b3fba1079053e8a5e9a0a") { throw "not the version that was looked at" }
+          $env:PATH = "C:\gs\clang64\bin;$env:PATH"
+          ..\packager\scripts\run-packaging-pipeline.ps1 -Manifest desktop\package\windows\package.manifest.json -Backend msi -SkipBuild -SkipStage -SkipHostPreflight -RunSmoke
+          Get-ChildItem desktop\package\windows\dist\packages | Select-Object Name, Length
+      - name: Install it, use it, remove it
+        if: "!cancelled()"
+        shell: pwsh
+        run: |
+          mkdir -Force pictures | Out-Null
+          powershell -STA -NoProfile -ExecutionPolicy Bypass -File desktop\package\windows\try.ps1 (Get-ChildItem desktop\package\windows\dist\packages\*.msi).FullName pictures
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: msi-logs
+          path: |
+            desktop/package/windows/dist/logs
+            desktop/package/windows/dist/packages/*.txt
+            desktop/package/windows/dist/packages/*.json
+          if-no-files-found: ignore
       - if: always()
         shell: pwsh
         run: mkdir -Force pictures | Out-Null

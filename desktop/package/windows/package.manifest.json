@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "profiles": [
+    "gnustep-gui"
+  ],
+  "package": {
+    "id": "io.github.danjboyd.Vault",
+    "name": "Vault",
+    "displayName": "Vault",
+    "version": "0.0.1",
+    "manufacturer": "The PasswordManager authors",
+    "summary": "Passwords, on your computer",
+    "license": "ISC AND LGPL-2.1-or-later",
+    "homepage": "https://github.com/danjboyd/PasswordManager"
+  },
+  "pipeline": {
+    "workingDirectory": ".",
+    "shell": {
+      "kind": "bash",
+      "bootstrapCommands": [],
+      "environment": {}
+    },
+    "build": {
+      "command": "true"
+    },
+    "stage": {
+      "command": "./stage.sh dist/stage",
+      "outputRoot": "dist/stage"
+    }
+  },
+  "payload": {
+    "layoutVersion": 1,
+    "stageRoot": "dist/stage",
+    "appRoot": "app",
+    "runtimeRoot": "runtime"
+  },
+  "launch": {
+    "entryRelativePath": "app/Vault.app/Vault.exe",
+    "workingDirectory": "app/Vault.app",
+    "pathPrepend": [
+      "runtime/bin"
+    ],
+    "env": {}
+  },
+  "outputs": {
+    "root": "dist",
+    "packageRoot": "dist/packages",
+    "logRoot": "dist/logs",
+    "tempRoot": "dist/tmp",
+    "validationRoot": "dist/validation"
+  },
+  "validation": {
+    "smoke": {
+      "enabled": true,
+      "kind": "staged-layout",
+      "requiredPaths": [
+        "metadata/icons/vault.ico",
+        "runtime/bin/GNUstep.conf",
+        "runtime/System/Tools/gdnc.exe",
+        "app/Vault.app/Resources/vault.exe"
+      ],
+      "timeoutSeconds": 30
+    },
+    "logs": {
+      "retainOnSuccess": true
+    },
+    "packageContract": {
+      "requiredContent": [
+        {
+          "kind": "notice-report"
+        }
+      ]
+    }
+  },
+  "integrations": {
+    "shortcutName": "Vault",
+    "fileAssociations": []
+  },
+  "compliance": {
+    "runtimeNotices": [
+      {
+        "name": "Vault",
+        "license": "ISC",
+        "stageRelativePath": "metadata/licenses/Vault.txt"
+      },
+      {
+        "name": "GNUstep, Trellis and libobjc2",
+        "license": "LGPL-2.1-or-later",
+        "stageRelativePath": "metadata/licenses/GNUstep.txt"
+      }
+    ]
+  },
+  "backends": {
+    "appimage": {
+      "enabled": false
+    },
+    "msi": {
+      "enabled": true,
+      "upgradeCode": "e5050508-629b-43ce-908f-eec85b1ead8e",
+      "installScope": "perUser",
+      "productName": "Vault",
+      "shortcutName": "Vault",
+      "installDirectoryName": "VaultApp",
+      "launcherFileName": "Vault.exe",
+      "iconRelativePath": "metadata/icons/vault.ico",
+      "fallbackRuntimeRoot": "",
+      "runtimeSearchRoots": [
+        "C:\\gs\\clang64\\bin"
+      ],
+      "validation": {
+        "requireLoaderSearchPath": true
+      }
+    }
+  }
+}
