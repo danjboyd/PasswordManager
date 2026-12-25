@@ -9,6 +9,11 @@
 #else
 #define EXE @""
 #include <X11/Xlib.h>
+#import <GNUstepGUI/GSDisplayServer.h>
+
+@interface GSDisplayServer (Clicks)
+- (void) initializeMouse;
+@end
 #endif
 
 /* VTWipe.c */
@@ -144,6 +149,20 @@ group(NSMenu *menu, NSString *title)
   /* An open panel or menu mustn't keep the vault from locking. */
   for (NSString *mode in @[NSModalPanelRunLoopMode, NSEventTrackingRunLoopMode])
     [[NSRunLoop currentRunLoop] addTimer: _timer forMode: mode];
+  [self readyForClicks];
+}
+
+/* GNUstep's X11 part does this at the first click. It handles events while it
+   waits for an answer, so a quick click's release goes in front of its press.
+   A field then waits for a release that has gone, and nothing typed shows. */
+- (void) readyForClicks
+{
+#ifndef _WIN32
+  GSDisplayServer *server = GSCurrentServer();
+
+  if ([server respondsToSelector: @selector(initializeMouse)])
+    [server initializeMouse];
+#endif
 }
 
 - (void) openedWith: (NSString *)file
