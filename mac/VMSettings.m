@@ -123,7 +123,7 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
     {
       NSWindow *w = [self window];
 
-      while ([w attachedSheet] != nil)
+      if ([w attachedSheet] != nil)
         [w endSheet: [w attachedSheet] returnCode: NSModalResponseCancel];
       [w orderOut: nil];
       [_servers clear];
