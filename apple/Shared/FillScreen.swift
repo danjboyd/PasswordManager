@@ -15,6 +15,9 @@ struct FillScreen: View {
     @State private var isOpen = false
     @State private var problem = ""
     @State private var search = ""
+    /// What the search found. The list is drawn before the vault hears of a new
+    /// letter, so it can't ask the vault itself: it would be one letter behind.
+    @State private var found: [VKRow] = []
     @FocusState private var typing: Bool
     private let seconds = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -60,7 +63,7 @@ struct FillScreen: View {
                 .focused($typing).secretTyping().croField(focused: typing).padding(14)
                 .accessibilityIdentifier("fill-search").plainRow(Look.canvas).listRowSeparator(.hidden)
             if !search.isEmpty {
-                ForEach(vault.rows.filter { $0.kind == .login }, id: \.key, content: row)
+                ForEach(found, id: \.key, content: row)
             } else if best.isEmpty {
                 Text("Nothing is saved for \(pages.first.map(host) ?? "this app"). Search if you know what you want.")
                     .font(Look.text(16)).foregroundStyle(Look.quiet).padding(16).plainRow(Look.canvas).listRowSeparator(.hidden)
@@ -68,7 +71,11 @@ struct FillScreen: View {
         }
         .listStyle(.plain).environment(\.defaultMinListRowHeight, 10)
         .scrollContentBackground(.hidden).background(Look.canvas)
-        .onChange(of: search) { _, now in vault.search = now; vault.userIsHere() }
+        .onChange(of: search) { _, now in
+            vault.search = now
+            vault.userIsHere()
+            found = now.isEmpty ? [] : vault.rows.filter { $0.kind == .login }
+        }
     }
 
     private func host(_ page: String) -> String { URL(string: page)?.host() ?? page }

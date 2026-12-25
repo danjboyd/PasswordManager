@@ -285,7 +285,10 @@ final class PhoneTests: XCTestCase {
     private func form(_ texts: [String]) {
         for (i, t) in texts.enumerated() {
             let f = app.descendants(matching: .any)["form-\(i)"].firstMatch
+            XCTAssertFalse(t.isEmpty, "something to type")
             type(t, into: f)
+            // The simulator loses it now and then.
+            if (f.value as? String ?? "").isEmpty { type(t, into: f) }
         }
         app.buttons["form-go"].tap()
     }
