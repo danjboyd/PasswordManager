@@ -514,3 +514,7 @@ We walked through the everyday tasks, looked at every screen, and had an agent t
 - **A click counts once.** The second click of a double click doesn't delete or restore the next entry.
 
 With 5,000 entries on Linux, measured with Performance Dashboard: a letter in the search takes 18 ms of processor time (38 before), a row while an arrow is held about 20 ms (27 before), starting 0.2 s, and showing the list after unlocking 0.29 s. Idle, there was nothing to measure. Memory in use is 138 MB. It peaks at 1.1 GB for the moment that the passphrase is stretched. Six rounds of locking and unlocking leaked nothing in our code.
+
+**Windows after locking.** Two readings of the app's memory after locking (Windows Server 2025) find none of the planted passwords, names or notes, as on Linux. The wiping replaces what gives memory back. On Windows the Objective-C runtime does that with `_aligned_free`, which was missed at first, so every object went without being wiped. What a search looks through is in memory of our own, and is wiped on locking.
+
+**Health** names the entries that share a password. An entry that's opened from there says why it's listed, until its password is replaced. The new password has its own copy button, because it has to go to the site first.
