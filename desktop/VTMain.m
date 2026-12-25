@@ -320,12 +320,19 @@ validFrom(NSView *v, BOOL back)
 
 - (void) refreshList
 {
+  if ([self takeRows])
+    [self reloadRows];
+}
+
+/* NO if they're the ones that are there already. */
+- (BOOL) takeRows
+{
   NSArray *rows = [_vault rows];
   NSMutableArray *a;
   NSString *last = nil;
 
   if (rows == _shownRows)
-    return;
+    return NO;
   _shownRows = rows;
   a = [NSMutableArray arrayWithCapacity: [rows count]];
   for (VKRow *r in rows)
@@ -345,7 +352,7 @@ validFrom(NSView *v, BOOL back)
   /* First, so that the list has its size when it fills. */
   [self refreshNothing];
   [_side layoutTrellisIfNeeded];
-  [self reloadRows];
+  return YES;
 }
 
 /* When the scroll bar comes, the rows have just been made too wide for what's
@@ -532,7 +539,22 @@ planeOfKind(VKKind kind)
   while (to >= 0 && to < n && ![_items[(NSUInteger)to] isKindOfClass: [VKRow class]])
     to += step;
   if (to >= 0 && to < n && to != at)
-    [self selectKey: [_items[(NSUInteger)to] key]];
+    {
+      _passing = [self isArrowWaiting];
+      [self selectKey: [_items[(NSUInteger)to] key]];
+      _passing = NO;
+    }
+}
+
+/* With an arrow held down, rows go by faster than their cards can be drawn. */
+- (BOOL) isArrowWaiting
+{
+  NSEvent *e = [NSApp nextEventMatchingMask: NSKeyDownMask untilDate: [NSDate distantPast]
+                                     inMode: NSDefaultRunLoopMode dequeue: NO];
+  NSString *c = [e charactersIgnoringModifiers];
+
+  return [c length] == 1 && ([c characterAtIndex: 0] == NSUpArrowFunctionKey
+                             || [c characterAtIndex: 0] == NSDownArrowFunctionKey);
 }
 
 /* Selecting something else keeps an edit and leaves a draft where it is. */
@@ -548,7 +570,10 @@ planeOfKind(VKKind kind)
   _showsEarlier = NO;
   [_revealed removeAllObjects];
   [self selectionMoved];
-  [self buildCard];
+  if (_passing)
+    [self rebuildLater];
+  else
+    [self buildCard];
 }
 
 - (void) selectionMoved
@@ -564,7 +589,7 @@ planeOfKind(VKKind kind)
 {
   NSArray *before = _shownRows;
 
-  if (![_vault isUnlocked] || [_window screenOwner] != self)
+  if (![_vault isUnlocked] || [_window screenOwner] != self || _typing)
     return;
   [self refreshChooser];
   [self refreshList];
@@ -1147,7 +1172,9 @@ textIn(id input)
 
   if (f == _searchField)
     {
+      _typing = YES;
       [_vault setSearch: text];
+      _typing = NO;
       [self searchChanged];
     }
   else if (f == _changedField || f == _theirNameField)
@@ -1168,14 +1195,25 @@ textIn(id input)
 /* The best match is selected, so Return copies its password. */
 - (void) searchChanged
 {
-  [self refreshList];
+  NSString *key = _selected;
+
+  [self takeRows];
+  [self refreshStatus];
   if (_narrow && _cardInFront)
     {
       _cardInFront = NO;
       [self fitWidth];
     }
   if ([[_vault search] length] > 0 || [self indexOfKey: _selected] == NSNotFound)
-    [self selectKey: [self firstKey]];
+    key = [self firstKey];
+  /* A card that stays the same isn't built again for every letter. */
+  if (key != nil && [key isEqual: _selected] && _panel == nil && _reportLines == nil && _editing == 0
+      && _generated == nil)
+    [self selectionMoved];
+  else if (key == nil || ![key isEqual: _selected] || [[_vault search] length] > 0)
+    [self selectKey: key];
+  else
+    [self reloadRows];
 }
 
 - (void) controlTextDidEndEditing: (NSNotification *)n

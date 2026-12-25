@@ -26,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
   BOOL _showsEarlier;
   BOOL _narrow, _cardInFront; /* when narrow, list and card take turns */
   BOOL _building;
+  BOOL _passing;              /* rows go by, and only the last one's card is wanted */
+  BOOL _typing;               /* in the search field: it brings the list along itself */
   /* "server", "servers", "add-server", "locking", "health", "vaults", "people",
    * "seen", or nil */
   NSString *_panel;
