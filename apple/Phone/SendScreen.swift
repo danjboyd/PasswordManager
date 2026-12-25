@@ -23,10 +23,15 @@ struct Sending: Identifiable {
 
 struct SendSheet: View {
     let sending: Sending
+    // A code that's here already needs no camera, nor its question.
+    init(sending: Sending) {
+        self.sending = sending
+        _step = State(initialValue: sending.code == nil ? .scan : .looking)
+    }
     @EnvironmentObject private var model: Model
     @Environment(\.dismiss) private var dismiss
     @State private var key: String?
-    @State private var step = Step.scan
+    @State private var step: Step
     @State private var address = ""
     @State private var words = ""
     @State private var wanted = ""
@@ -93,7 +98,7 @@ struct SendSheet: View {
 
     private func begin() {
         key = sending.key
-        if let c = sending.code { look(c) } else { findPage() }
+        if let c = sending.code { step = .scan; look(c) } else { findPage() }
     }
 
     private func findPage() {
@@ -105,11 +110,11 @@ struct SendSheet: View {
         if let key, vault.server(of: key) == nil {
             quiet("Sending needs a server, and “\(title)” is on this iPhone only. You can read it from here and type it there.")
         } else {
-            VStack(alignment: .leading, spacing: 4) {
+            if key == nil { quiet("On the computer, load your server’s page again.") } else { VStack(alignment: .leading, spacing: 4) {
                 quiet("On the computer, open this address in a browser:")
                 Text(address.isEmpty ? " " : address).font(Look.text(22, .medium, .title3))
                     .textSelection(.enabled).accessibilityIdentifier("send-address")
-            }
+            } }
             quiet("Then point this iPhone at the code it shows.")
             Scanner { look($0) }
                 .frame(maxWidth: .infinity).aspectRatio(1, contentMode: .fit)
@@ -267,7 +272,7 @@ struct Scanner: View {
             if allowed == true {
                 Camera(found: found)
             } else if allowed == false {
-                Text("Vault may not use the camera. Allow it in the iPhone’s Settings, or scan the code with the Camera app.")
+                Text("Vault may not use the camera. You can allow it in the iPhone’s Settings.")
                     .font(Look.text(16)).foregroundStyle(.white).multilineTextAlignment(.center).padding(20)
             }
         }

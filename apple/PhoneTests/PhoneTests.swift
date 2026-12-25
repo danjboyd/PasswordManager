@@ -482,6 +482,7 @@ final class PhoneTests: XCTestCase {
         type("invented passphrase\n", into: app.secureTextFields["secret-0"])
         let row = app.buttons["send-Rail pass"]
         XCTAssertTrue(row.waitForExistence(timeout: 40))
+        XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"].exists, "no camera is needed")
         picture("75-which-password")
         row.tap()
         XCTAssertEqual(words.label, page[1])
