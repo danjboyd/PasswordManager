@@ -138,8 +138,9 @@ struct ListScreen: View {
 
     private func row(_ r: VKRow) -> some View {
         Button { open(r.key) } label: { RowView(title: r.title, under: vault.under(r), kind: r.kind) }
+            // No .id here: with one, the list makes all 5,000 rows at every letter
+            // of a search. ForEach has given them theirs.
             .buttonStyle(RowTap()).plainRow()
-            .id(r.key)
             .accessibilityIdentifier("row-\(r.title)")
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if vault.showsDeleted {

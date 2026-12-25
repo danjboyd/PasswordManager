@@ -405,7 +405,8 @@ final class PhoneTests: XCTestCase {
         app.buttons["Sign in…"].firstMatch.tap()
         goOnSigningIn()
         sees("Signed in.")
-        app.buttons["OK"].tap()
+        // It's a question's answer or a line at the bottom, as it was started.
+        if app.buttons["OK"].exists { app.buttons["OK"].tap() }
         XCTAssertTrue(app.staticTexts["notice"].waitForNonExistence(timeout: 20))
         sees("Synced")
     }
@@ -629,6 +630,8 @@ final class PhoneTests: XCTestCase {
         use.tap()
         picture("34-large-form")
         form([lab("invitation")])
+        app.swipeDown()
+        app.swipeDown()
         sees("Synced")
         let people = starting("Vaults and people")
         scroll(to: people)
