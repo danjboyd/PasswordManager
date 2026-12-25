@@ -430,7 +430,7 @@
 <style>
   .screen { flex: 1; background-color: var(--tr-cro-inspector, Window); }
   .body { flex: 1; min-height: 0; align-items: stretch; }
-  #searchField { min-width: 200px; width: 230px; height: 36px; }
+  #searchField { flex: 1 1 230px; min-width: 100px; width: 230px; height: 36px; }
   .side { flex: 0 0 37%; min-width: 0; background-color: var(--tr-cro-sidebar, var(--tr-sidebar)); border-right: 1px solid var(--tr-cro-rule, var(--tr-border)); }
   .side-top { flex: none; padding: 10px 14px 4px 14px; }
   .chooser { height: 30px; flex: 1; }

@@ -279,6 +279,11 @@ validFrom(NSView *v, BOOL back)
 - (void) fitWidth
 {
   _narrow = NSWidth([[_window contentView] bounds]) < 860;
+  /* In a small window the search gives way, so that Add stays. Trellis gives
+     each item of the bar a fixed width. */
+  for (NSToolbarItem *i in [[_window toolbar] items])
+    if ([_searchField isDescendantOf: [i view]] && [i minSize].width > 120)
+      [i setMinSize: NSMakeSize(120, [i minSize].height)];
   [_body setHidden: _narrow && _cardInFront forSubview: _side];
   [_body setHidden: _narrow && !_cardInFront forSubview: _cardScroll];
   [_body setStyleDeclarations: _narrow ? @"flex: 1 1 auto; border-right-width: 0"
