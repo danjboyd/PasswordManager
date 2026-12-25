@@ -29,7 +29,7 @@ sleep 4
 c() { xdotool mousemove "$1" "$2" click 1; sleep 0.6; }
 type() { xdotool type --delay 30 "$1"; }
 look() { rm -f "$T/scan.out"; touch "$T/scan.go"; for _ in $(seq 100); do [ -f "$T/scan.out" ] && break; sleep 0.2; done
-  [ -f "$T/scan.out" ] || { echo "the app isn't there:"; cat "$T/log"; exit 2; }; grep '^word' "$T/scan.out"; }
+  [ -f "$T/scan.out" ] || { echo "the app isn't there:"; cat "$T/log"; exit 2; }; grep -av '^looked\|^end' "$T/scan.out"; }
 bad=0
 type "${words[5]}"; xdotool key Return; sleep 3
 c 946 245                      # show the password

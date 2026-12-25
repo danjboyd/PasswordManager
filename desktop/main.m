@@ -173,9 +173,25 @@ group(NSMenu *menu, NSString *title)
   [_vault lock];
 }
 
+/* GNUstep keeps the last 16 pieces of text that it drew. Each new one takes the
+ * place of one that's rarely used, and makes all others count for less. So after
+ * this many new ones, the chance that an old one is left is about nothing. */
+static void
+forgetDrawnText(void)
+{
+  NSDictionary *look = @{NSFontAttributeName: [NSFont systemFontOfSize: 12]};
+
+  for (int i = 0; i < 2000; i++)
+    @autoreleasepool
+      {
+        (void)[[NSString stringWithFormat: @"%d", i] sizeWithAttributes: look];
+      }
+}
+
 - (void) vaultLocked: (NSNotification *)n
 {
   [_first show];
+  forgetDrawnText();
 }
 
 - (BOOL) validateMenuItem: (NSMenuItem *)item
