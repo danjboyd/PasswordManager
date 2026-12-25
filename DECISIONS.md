@@ -464,9 +464,10 @@ GitHub's ARM machine found it: every request to the server kept its whole conten
 Tried on GitHub's Windows machines. The command, VaultKit
 and the app build and run there, and a locked Windows session locks the vault.
 
-- **The theme is GNUstep's plain one.** Cromatica draws its window frames
-  through X11, so it needs its own Windows part before the app looks like the
-  one on Linux.
+- **Cromatica draws it (Dec 25),** with a small Windows part of its own. The theme's agent has the changes; until they're in the theme, our build applies `.github/cromatica-windows.patch`. Menus keep square corners there. Dark mode, high contrast and display scaling haven't been tried on Windows.
+- **There's a test MSI (Dec 25),** made with gnustep-packager. A test installs it, starts it from the Start menu, makes a vault, copies a password and removes it (`desktop/package/windows/try.ps1`). It installs for one person and needs no administrator. It goes into `VaultApp`, because `Vault` in the same place holds the vault itself, and removing the app must leave that. It isn't signed.
+- **It looks for libraries only in its own folder and Windows'.** The packager would also look in `C:\clang64`, where another program could put one of its own, so that's off.
+- **What stays in memory after locking hasn't been looked at on Windows.**
 - **The menu is in the window, and the left Ctrl is Ctrl.** GNUstep's defaults
   on Windows are a menu beside the window and a Mac's Command key.
 - **Windows Hello isn't done.** The passphrase opens the vault.
