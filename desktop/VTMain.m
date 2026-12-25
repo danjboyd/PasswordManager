@@ -1,3 +1,4 @@
+#include <objc/runtime.h>
 #import "VTMainPrivate.h"
 
 /* The card can ask for the name too, which isn't one of a kind's fields. */
@@ -83,6 +84,27 @@ static NSString *const draftKey = @"draft";
   _items = nil;
   _shownRows = nil;
   [_list setDataSource: nil];
+  [NSObject cancelPreviousPerformRequestsWithTarget: self];
+  [self letGo];
+}
+
+/* The screen is made anew when it's shown again. Until then nothing may keep
+ * the old one: its labels still have names and sites in them. */
+- (void) letGo
+{
+  unsigned int n = 0;
+  objc_property_t *all = class_copyPropertyList([VTMain class], &n);
+
+  for (unsigned int i = 0; i < n; i++)
+    {
+      NSString *name = [NSString stringWithUTF8String: property_getName(all[i])];
+      id v = [self valueForKey: name];
+
+      if ([v isKindOfClass: [NSView class]] || [v isKindOfClass: [TRDialog class]])
+        [self setValue: nil forKey: name];
+    }
+  free(all);
+  _doc = nil;
 }
 
 - (void) clearPanelFields
