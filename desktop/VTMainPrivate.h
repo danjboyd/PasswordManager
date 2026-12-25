@@ -42,6 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 }
 @property (nonatomic, strong) TRWindowHeader *header;
 @property (nonatomic, strong) NSTextField *searchField, *messageLabel, *reminderLabel, *nothing;
+@property (nonatomic, strong) NSButton *nextButton;
 @property (nonatomic, strong) NSButton *addButton, *undoButton, *listButton, *whyButton, *printButton, *myCodeCopier;
 @property (nonatomic, strong) TRBoxView *body, *side, *cardHolder;
 @property (nonatomic, strong) NSScrollView *cardScroll;
@@ -138,6 +139,7 @@ NS_ASSUME_NONNULL_BEGIN
 /* Vaults, who's in them, and what to do after someone left. */
 @interface VTMain (People)
 - (void) refreshChooser;
+- (void) showVault: (nullable NSString *)key;   /* nil is all of them */
 - (void) buildVaults;
 - (void) buildPeople;
 - (void) buildSeen;

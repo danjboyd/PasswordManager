@@ -376,7 +376,7 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 
   if (_wasRecovered)
     role = [role stringByAppendingString: @", let in by recovery"];
-  return _hasName || _isMe ? role : [NSString stringWithFormat: @"Code %@. %@", _code, role];
+  return _hasName || _isMe ? role : [NSString stringWithFormat: @"%@\nCode %@", role, _code];
 }
 
 - (NSString *) who

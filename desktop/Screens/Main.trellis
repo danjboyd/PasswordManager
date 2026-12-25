@@ -31,6 +31,7 @@
         <template id="group"><column class="group-row"><label id="name" class="group"/></column></template>
       </virtual>
       <text id="nothing" class="nothing" hidden="yes"/>
+      <button id="nextButton" class="next" action="doNext:" hidden="yes">Look in all vaults</button>
     </column>
     <scroll id="cardScroll" scrollbar="auto" class="card-side"><column id="cardHolder" class="holder"/></scroll>
   </row>
@@ -45,15 +46,15 @@
   </row>
 
   <dialog id="filePassword" title="This file has a password" text="Type the password it opens with in KeePass.">
-    <field id="filePasswordField" secure="yes" a11y-label="File password" style="width: 300px; height: 36px"/>
+    <field id="filePasswordField" secure="yes" a11y-label="File password" style="width: 432px; height: 36px"/>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Bring in</button>
   </dialog>
   <dialog id="exportPassword" title="Choose a password for the file" text="Anyone with the file and this password can read everything in your vault.">
     <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Password</label>
-    <field id="exportPasswordField" secure="yes" a11y-label="Password" style="width: 300px; height: 36px"/>
+    <field id="exportPasswordField" secure="yes" a11y-label="Password" style="width: 432px; height: 36px"/>
     <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">The same again</label>
-    <field id="exportAgainField" secure="yes" a11y-label="The same again" style="width: 300px; height: 36px"/></column>
+    <field id="exportAgainField" secure="yes" a11y-label="The same again" style="width: 432px; height: 36px"/></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Export</button>
   </dialog>
@@ -71,15 +72,15 @@
     <button kind="primary" action="noop:">I’ve written it down</button>
   </dialog>
   <dialog id="invitation" title="Use an invitation" text="Paste all of it. It starts with https:// and works once.">
-    <field id="invitationField" a11y-label="Invitation" style="width: 420px; height: 36px"/>
+    <field id="invitationField" a11y-label="Invitation" style="width: 432px; height: 36px"/>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Connect</button>
   </dialog>
   <dialog id="reconnect" title="Connect again" text="For passwords you brought back with a recovery code. The server knows them by that code.">
     <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Server address</label>
-    <field id="addressField" a11y-label="Server address" placeholder="https://passwords.example" style="width: 420px; height: 36px"/>
+    <field id="addressField" a11y-label="Server address" placeholder="https://passwords.example" style="width: 432px; height: 36px"/>
     <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">Recovery code</label>
-    <field id="recoveryField" a11y-label="Recovery code" style="width: 420px; height: 36px"/></column>
+    <field id="recoveryField" a11y-label="Recovery code" style="width: 432px; height: 36px"/></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Connect</button>
   </dialog>
@@ -88,7 +89,7 @@
     <button kind="primary" action="noop:">It matches</button>
   </dialog>
   <dialog id="letIn" title="Let in a computer" text="On the new computer, choose Join my other computer. Then type the code it shows.">
-    <field id="letInField" a11y-label="Code on the new computer" style="width: 420px; height: 36px"/>
+    <field id="letInField" a11y-label="Code on the new computer" style="width: 432px; height: 36px"/>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Go on</button>
   </dialog>
@@ -106,29 +107,29 @@
   </dialog>
   <dialog id="passphrase" title="Change your passphrase" text="Only this computer uses it. Your other computers keep their own.">
     <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Passphrase now</label>
-    <field id="currentField" secure="yes" a11y-label="Passphrase now" style="width: 340px; height: 36px"/>
+    <field id="currentField" secure="yes" a11y-label="Passphrase now" style="width: 432px; height: 36px"/>
     <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">New passphrase</label>
-    <field id="changedField" secure="yes" a11y-label="New passphrase" style="width: 340px; height: 36px"/>
+    <field id="changedField" secure="yes" a11y-label="New passphrase" style="width: 432px; height: 36px"/>
     <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">The same again</label>
-    <field id="changedAgainField" secure="yes" a11y-label="The same again" style="width: 340px; height: 36px"/>
+    <field id="changedAgainField" secure="yes" a11y-label="The same again" style="width: 432px; height: 36px"/>
     <label id="changedAdvice" style="height: 24px; margin-top: 8px; font-size: 15px"/></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Change it</button>
   </dialog>
   <dialog id="pinDialog" title="Set a PIN" text="This computer’s security chip checks it. After a few wrong ones, or a restart, Vault asks for your passphrase.">
     <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Passphrase</label>
-    <field id="pinPassField" secure="yes" a11y-label="Passphrase" style="width: 340px; height: 36px"/>
+    <field id="pinPassField" secure="yes" a11y-label="Passphrase" style="width: 432px; height: 36px"/>
     <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">PIN, at least 6 numbers or letters</label>
-    <field id="pinField" secure="yes" a11y-label="PIN" style="width: 340px; height: 36px"/>
+    <field id="pinField" secure="yes" a11y-label="PIN" style="width: 432px; height: 36px"/>
     <label style="font-size: 15px; margin-top: 10px; margin-bottom: 4px">The same again</label>
-    <field id="pinAgainField" secure="yes" a11y-label="The same PIN again" style="width: 340px; height: 36px"/></column>
+    <field id="pinAgainField" secure="yes" a11y-label="The same PIN again" style="width: 432px; height: 36px"/></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Set it</button>
   </dialog>
-  <dialog id="makeVaultDialog" title="New shared vault" text="You choose who’s in it, one by one. A name everyone will understand helps.">
-    <column><field id="vaultNameField" a11y-label="Name" placeholder="Family" style="width: 340px; height: 36px"/>
+  <dialog id="makeVaultDialog" title="New shared vault" text="Choose a name that everyone in it will understand. You add people one by one.">
+    <column><field id="vaultNameField" a11y-label="Name" placeholder="Family" style="width: 432px; height: 36px"/>
     <column id="vaultServerRow" hidden="yes"><label class="form">On</label>
-    <popup id="vaultServerChooser" a11y-label="Server" style="width: 340px; height: 32px"/></column></column>
+    <popup id="vaultServerChooser" a11y-label="Server" style="width: 432px; height: 32px"/></column></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Make it</button>
   </dialog>
@@ -139,21 +140,21 @@
   </dialog>
   <dialog id="addSomeone" title="Add someone" text="">
     <column><label class="form">Their code</label>
-    <field id="theirCodeField" a11y-label="Their code" style="width: 420px; height: 36px"/>
+    <field id="theirCodeField" a11y-label="Their code" style="width: 432px; height: 36px"/>
     <label class="form">What you call them</label>
-    <field id="theirNameField" a11y-label="What you call them" style="width: 420px; height: 36px"/>
+    <field id="theirNameField" a11y-label="What you call them" style="width: 432px; height: 36px"/>
     <label class="form">They can</label>
     <segmented id="theirRole" items="Use and change passwords, Also manage people" selected="Use and change passwords" a11y-label="They can" style="height: 30px"/></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Add</button>
   </dialog>
   <dialog id="renameDialog" title="Rename the vault" text="Everyone in it sees the new name.">
-    <field id="renameField" a11y-label="Name" style="width: 340px; height: 36px"/>
+    <field id="renameField" a11y-label="Name" style="width: 432px; height: 36px"/>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Rename</button>
   </dialog>
   <dialog id="namePersonDialog" title="What do you call them?" text="">
-    <field id="personNameField" a11y-label="Name" style="width: 340px; height: 36px"/>
+    <field id="personNameField" a11y-label="Name" style="width: 432px; height: 36px"/>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Save</button>
   </dialog>
@@ -162,19 +163,19 @@
     <button kind="destructive" action="noop:">Remove</button>
   </dialog>
   <dialog id="moveDialog" title="Move it" text="">
-    <column><popup id="moveChooser" a11y-label="Vault" style="width: 320px; height: 32px"/></column>
+    <column><popup id="moveChooser" a11y-label="Vault" style="width: 432px; height: 32px"/></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Move it</button>
   </dialog>
   <dialog id="openVaultDialog" title="Copy to OpenVault" text="Programs that OpenVault allows can then use it. If the name is taken, they get this one from now on. Changing it here won’t change it there.">
     <column><label class="form">Name in OpenVault</label>
-    <field id="openVaultField" a11y-label="Name in OpenVault" placeholder="web/database" style="width: 420px; height: 36px"/></column>
+    <field id="openVaultField" a11y-label="Name in OpenVault" placeholder="web/database" style="width: 432px; height: 36px"/></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Copy it</button>
   </dialog>
   <dialog id="workAddress" title="Sign in at work" text="Your company’s own page opens in your browser. Ask your administrator for the server’s address.">
     <column><label class="form">Server address</label>
-    <field id="workAddressField" a11y-label="Server address" placeholder="https://passwords.example" style="width: 420px; height: 36px"/></column>
+    <field id="workAddressField" a11y-label="Server address" placeholder="https://passwords.example" style="width: 432px; height: 36px"/></column>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Go on</button>
   </dialog>
@@ -183,7 +184,7 @@
     <button kind="primary" action="openPageAgain:">Open it again</button>
   </dialog>
   <dialog id="serverName" title="Add another server" text="">
-    <field id="serverNameField" a11y-label="Name" placeholder="Work" style="width: 340px; height: 36px"/>
+    <field id="serverNameField" a11y-label="Name" placeholder="Work" style="width: 432px; height: 36px"/>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Go on</button>
   </dialog>
@@ -285,7 +286,7 @@
   <row class="line person">
     <column class="names">
       <label id="name" class="name"/>
-      <label id="under" class="under"/>
+      <label id="under" class="under" wraps="yes"/>
     </column>
     <label id="done" class="quiet" hidden="yes">Changed just now</label>
     <button id="first" class="small" hidden="yes"/>
@@ -445,12 +446,14 @@
   .chosen { padding-top: 0; padding-bottom: 0; }
   .chosen .names { align-self: stretch; justify-content: center; -tr-theme-style: CromaticaPlaneShaped-petrol; background-color: var(--tr-cro-petrol-face, #195d6c); }
   .line .names { background-color: var(--tr-cro-editor, Canvas); }
+  .person { padding: 6px 0; }
   .name { font-size: 17px; color: var(--tr-cro-ink, CanvasText); }
   .under { font-size: 14px; color: var(--tr-cro-muted, GrayText); }
   .on { color: #fffdf6; }
   .group-row { padding: 12px 18px 4px 18px; }
   .group { font-size: 15px; font-weight: 500; color: var(--tr-cro-muted, GrayText); }
-  .nothing { margin: 34px 20px; text-align: center; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
+  .next { align-self: center; height: 32px; }
+  .nothing { margin: 34px 20px 14px 20px; text-align: center; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
 
   .card-side { flex: 1; min-width: 0; }
   .holder { padding: 16px; }

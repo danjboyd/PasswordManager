@@ -363,20 +363,43 @@ validFrom(NSView *v, BOOL back)
 
 - (void) refreshNothing
 {
-  NSString *words = @"";
+  NSString *words = @"", *next = nil, *search = [_vault search];
 
   if ([_items count] == 0 && [_vault isUnlocked])
     {
-      if ([[_vault search] length] > 0)
-        words = [NSString stringWithFormat: @"Nothing matches “%@”.", [_vault search]];
+      if ([search length] > 0)
+        {
+          words = [NSString stringWithFormat: @"Nothing matches “%@”.", search];
+          next = [_vault showsDeleted] ? nil : [_vault shownVault] != nil ? @"Look in all vaults"
+            : [search length] > 20 ? @"Add it" : [NSString stringWithFormat: @"Add “%@”", search];
+        }
       else
         words = [_vault showsDeleted] ? @"Nothing was deleted in the last 30 days."
           : [_vault shownVault] != nil ? @"Nothing in this vault yet."
           : @"Nothing here yet.";
     }
   [_nothing setStringValue: words];
+  if (next != nil)
+    [_nextButton setTitle: next];
+  [_side setHidden: next == nil forSubview: _nextButton];
   [_side setHidden: [words length] == 0 forSubview: _nothing];
   [_side setHidden: [words length] > 0 forSubview: _list];
+}
+
+/* What someone most likely wants when a search finds nothing. */
+- (IBAction) doNext: (id)sender
+{
+  NSString *search = [_vault search];
+  BOOL fresh = [_vault draft] == nil;
+
+  if ([_vault shownVault] != nil)
+    {
+      [self showVault: nil];
+      return;
+    }
+  if (fresh)
+    [[_vault startDraft] setText: search forField: VKFieldTitle];
+  [self addEntry: sender];
 }
 
 - (NSInteger) numberOfItemsInVirtualBox: (TRVirtualBox *)box
