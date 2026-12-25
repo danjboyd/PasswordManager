@@ -13,6 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
   NS_SWIFT_NAME(open(passphrase:done:));
 - (void) phRestore: (NSString *)path code: (NSString *)code passphrase: (NSString *)passphrase
               done: (void (^)(NSString *problem))done NS_SWIFT_NAME(restore(copy:code:passphrase:done:));
+- (void) phRecoverHere: (NSString *)code passphrase: (NSString *)passphrase
+                  done: (void (^)(NSString *problem))done NS_SWIFT_NAME(recoverHere(code:passphrase:done:));
 - (void) phPair: (NSString *)address passphrase: (NSString *)passphrase show: (void (^)(NSString *))show
            done: (void (^)(NSString *problem))done NS_SWIFT_NAME(pair(address:passphrase:show:done:));
 /* The fingerprint is nil after a problem, and empty with nothing to compare. */

@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct FirstScreen: View {
-    enum Way { case welcome, start, join, copy, recover }
+    enum Way { case welcome, start, join, copy, recover, forgot }
 
     @EnvironmentObject private var model: Model
     @State private var way = Way.welcome
@@ -26,7 +26,7 @@ struct FirstScreen: View {
             Header(title: "Vault") { EmptyView() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if let pairing { waiting(pairing) } else if vault.exists { unlock } else if way == .welcome { welcome } else { choose }
+                    if let pairing { waiting(pairing) } else if vault.exists && way != .forgot { unlock } else if way == .welcome { welcome } else { choose }
                     if !problem.isEmpty {
                         Text(problem).font(Look.text(16)).foregroundStyle(Look.ink).accessibilityIdentifier("problem")
                     }
@@ -88,6 +88,7 @@ struct FirstScreen: View {
                     Button("Use \(face)") { Task { await openByFace() } }.buttonStyle(CroButton())
                 }
             }
+            Button("Forgot your passphrase?") { go(.forgot) }.buttonStyle(CroButton())
         }
         .task { if face != nil, !model.lockedByHand { await openByFace() } else { focus = 0 } }
     }
@@ -116,9 +117,10 @@ struct FirstScreen: View {
         case .join: heading("Join your other device", "It shows the server’s address in its settings. The passphrase is for this iPhone only.")
         case .copy: heading("Restore a saved copy", "Type the recovery code you wrote down, then choose a passphrase for this iPhone.")
         case .recover: heading("Get everything back", "Type your server’s address and the recovery code you wrote down. Then choose a passphrase for this iPhone.")
+        case .forgot: heading("Use your recovery code", "It’s the long code you were shown once, to write on paper. With it you can choose a new passphrase, and everything is still there. Without either, nobody can open this vault.")
         default: heading("Choose a passphrase", "It opens the vault on this iPhone. Four or more unrelated words are easy to remember and hard to guess.")
         }
-        if way == .copy || way == .recover { plain("Recovery code", $code, 3) }
+        if way == .copy || way == .recover || way == .forgot { plain("Recovery code", $code, 3) }
         if way == .join || way == .recover { plain("Server’s address", $server, 4) }
         secret("Passphrase", $pass, 1)
         if !pass.isEmpty {
@@ -129,7 +131,7 @@ struct FirstScreen: View {
         HStack {
             Button("Back") { go(.welcome) }.buttonStyle(CroButton())
             Spacer()
-            Button(way == .start ? "Make the vault" : way == .join ? "Show the code" : "Restore", action: make)
+            Button(way == .start ? "Make the vault" : way == .join ? "Show the code" : way == .forgot ? "Open" : "Restore", action: make)
                 .buttonStyle(CroButton(family: .cinnabar))
         }
     }
@@ -179,6 +181,12 @@ struct FirstScreen: View {
         case .copy:
             busy = true
             vault.restore(copy: copyPath, code: code, passphrase: pass, done: finish)
+        case .forgot:
+            busy = true
+            vault.recoverHere(code: code, passphrase: pass) { p in
+                finish(p)
+                if p.isEmpty { way = .welcome }
+            }
         case .recover:
             busy = true
             vault.meet(address: server) { p, why in

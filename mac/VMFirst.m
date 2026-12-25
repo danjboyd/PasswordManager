@@ -3,7 +3,7 @@
 #import "VMKeeper.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
-typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
+typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover, VMForgot };
 
 @implementation VMFirst
 {
@@ -147,6 +147,8 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
           [_column setCustomSpacing: 10 afterView: [[_column arrangedSubviews] lastObject]];
           [self add: VMButton(@"Use Touch ID", self, @selector(useFinger:)) after: 0];
         }
+      [_column setCustomSpacing: 10 afterView: [[_column arrangedSubviews] lastObject]];
+      [self add: VMButton(@"Forgot your passphrase?", self, @selector(forgot:)) after: 0];
       [[[self view] window] makeFirstResponder: _pass];
       return;
     }
@@ -170,6 +172,7 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
 
 - (void) start: (id)sender { (void)sender; [self askFor: VMStart]; }
 - (void) join: (id)sender { (void)sender; [self askFor: VMJoin]; }
+- (void) forgot: (id)sender { (void)sender; if (![_vault isBusy]) [self askFor: VMForgot]; }
 - (void) recover: (id)sender { (void)sender; [self askFor: VMRecover]; }
 
 - (void) useCopy: (id)sender
@@ -189,17 +192,19 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
 - (void) askFor: (VMWay)way
 {
   static NSString *const titles[] = { @"Choose a passphrase", @"Join your other computer",
-    @"Restore a saved copy", @"Get everything back" };
+    @"Restore a saved copy", @"Get everything back", @"Use your recovery code" };
   static NSString *const texts[] = {
     @"It opens the vault on this Mac. Four or more unrelated words are easy to remember and hard to guess.",
     @"Your other computer shows the server’s address in its settings. The passphrase is for this Mac only.",
     @"Type the recovery code you wrote down, then choose the passphrase this Mac’s vault will open with.",
-    @"Type your server’s address and the recovery code you wrote down. Then choose a passphrase for this Mac." };
-  static NSString *const goes[] = { @"Make the vault", @"Show the code", @"Restore", @"Get it back" };
+    @"Type your server’s address and the recovery code you wrote down. Then choose a passphrase for this Mac.",
+    @"It’s the long code you were shown once, to write on paper. With it you can choose a new passphrase,"
+    @" and everything is still there. Without either, nobody can open this vault." };
+  static NSString *const goes[] = { @"Make the vault", @"Show the code", @"Restore", @"Get it back", @"Open" };
 
   _way = way;
   [self clear: titles[way] text: texts[way]];
-  if (way == VMCopy || way == VMRecover)
+  if (way == VMCopy || way == VMRecover || way == VMForgot)
     _code = [self field: @"Recovery code" secret: NO];
   if (way == VMJoin || way == VMRecover)
     _server = [self field: @"Server’s address" secret: NO];
@@ -345,6 +350,11 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover };
     {
       [self busy: YES saying: @"Restoring your passwords…"];
       [_vault restoreCopy: _copy recoveryCode: [_code stringValue] passphrase: p done: done];
+    }
+  else if (_way == VMForgot)
+    {
+      [self busy: YES saying: @"Opening your vault…"];
+      [_vault recoverWithCode: [_code stringValue] newPassphrase: p done: done];
     }
   else
     {

@@ -35,6 +35,11 @@ telling(Told done)
   [self restoreCopy: path recoveryCode: code passphrase: p done: telling(done)];
 }
 
+- (void) phRecoverHere: (NSString *)code passphrase: (NSString *)p done: (Told)done
+{
+  [self recoverWithCode: code newPassphrase: p done: telling(done)];
+}
+
 - (void) phPair: (NSString *)address passphrase: (NSString *)p show: (Told)show done: (Told)done
 {
   [self pairWithServer: address passphrase: p showCode: show done: telling(done)];
