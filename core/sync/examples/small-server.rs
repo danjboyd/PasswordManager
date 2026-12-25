@@ -1,0 +1,363 @@
+//! A small server for testing the iPhone and Mac apps on machines that the real
+//! one doesn't run on. It answers on this computer only, keeps everything in
+//! memory, and has a few invented people in it who do as they're told:
+//!
+//!   small-server PORT
+//!   GET /lab/invitation        an invitation
+//!   GET /lab/person            Bo's code, to let him into a vault
+//!   GET /lab/family?CODE       Bo shares a vault called Family with CODE
+//!   GET /lab/rescue            the company lets Cy into that vault
+//!   GET /lab/sees              the titles of what Bo can read
+//!   GET /lab/expire            everyone must sign in to their work account
+//!   GET /lab/page              a page on another computer waits for a password
+//!   GET /lab/shown             what that page got
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+#[path = "../../store/tests/support/mod.rs"]
+mod support;
+
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::time::{Duration, Instant};
+use support::lab::{Lab, add};
+use vault_model::cbor::Fields;
+use vault_model::{Blob, Value};
+use vault_send::Page;
+use vault_store::session::sync::Wire;
+use vault_store::{Session, company};
+use vault_verify::Role;
+
+struct Request {
+    method: String,
+    path: String,
+    token: Option<[u8; 32]>,
+    body: Vec<u8>,
+}
+
+struct Answer {
+    status: u16,
+    kind: &'static str,
+    /// Where to send a browser.
+    to: Option<String>,
+    body: Vec<u8>,
+}
+
+struct Send {
+    key: Vec<u8>,
+    sealed: Option<Vec<u8>>,
+}
+
+struct Small {
+    at: String,
+    lab: Lab,
+    people: BTreeMap<&'static str, Session>,
+    expired: bool,
+    sends: BTreeMap<String, Send>,
+    page: Option<(Page, vault_send::Code)>,
+}
+
+fn words(text: impl Into<String>) -> Answer {
+    Answer {
+        status: 200,
+        kind: "text/plain; charset=utf-8",
+        to: None,
+        body: text.into().into_bytes(),
+    }
+}
+
+fn cbor(status: u16, m: impl IntoIterator<Item = (u64, Value)>) -> Answer {
+    let body = Value::Map(m.into_iter().collect()).encode();
+    Answer {
+        status,
+        kind: "application/cbor",
+        to: None,
+        body: body.to_vec(),
+    }
+}
+
+fn no(status: u16, code: &str) -> Answer {
+    cbor(status, [(1, Value::text(code))])
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+impl Small {
+    fn person(&mut self, name: &'static str) -> &mut Session {
+        let lab = &self.lab;
+        self.people
+            .entry(name)
+            .or_insert_with(|| lab.person(name, &format!("{name}'s computer")))
+    }
+
+    fn family(&mut self) -> vault_model::VaultId {
+        let all = self.person("Bo").vaults();
+        all.iter()
+            .find(|v| v.name.as_deref() == Some("Family"))
+            .expect("no Family yet")
+            .id
+    }
+
+    fn lab(&mut self, what: &str, more: &str) -> Answer {
+        let mut line = self.lab.line();
+        match what {
+            "invitation" => {
+                let code = self.lab.server.borrow_mut().invite();
+                words(format!("{}#{code}", self.at))
+            }
+            "person" => words(self.person("Bo").person_code()),
+            "family" => {
+                let bo = self.person("Bo");
+                let v = bo.new_vault("Family").unwrap();
+                for (name, password) in [("Streaming", "invented 1"), ("Door", "invented 2")] {
+                    let id = add(bo, name, password);
+                    bo.move_entry(id, v).unwrap();
+                }
+                bo.sync(&mut line).unwrap();
+                bo.share(&mut line, v, more, Role::Owner, "Anna").unwrap();
+                words("shared")
+            }
+            "rescue" => {
+                let v = self.family();
+                let code = self.lab.server.borrow_mut().invite();
+                let (mut company, _) = company::start(&mut line, &self.at, &[], &code, 3).unwrap();
+                let who = company.person_code();
+                let bo = self.person("Bo");
+                bo.share(&mut line, v, &who, Role::Recovery, "Company")
+                    .unwrap();
+                let cy = self.person("Cy").person_code();
+                company.rescue(&mut line, v, &cy).unwrap();
+                words("Cy is in")
+            }
+            "sees" => {
+                let bo = self.person("Bo");
+                bo.sync(&mut line).unwrap();
+                let all = bo.list();
+                let all: Vec<_> = all
+                    .iter()
+                    .map(|l| l.summary.text(vault_model::field::TITLE))
+                    .collect();
+                words(all.join("\n"))
+            }
+            "expire" => {
+                self.expired = true;
+                self.lab.server.borrow_mut().tokens.clear();
+                words("sign in again")
+            }
+            "page" => {
+                let page = Page::new().unwrap();
+                let id: [u8; 16] = vault_crypto::rng::array();
+                let send = Send {
+                    key: page.key().to_vec(),
+                    sealed: None,
+                };
+                self.sends.insert(hex(&id), send);
+                let code = page.code(&self.at, id);
+                let text = format!("{}/get#{}\n{}", self.at, code.text(), code.words());
+                self.page = Some((page, code));
+                words(text)
+            }
+            "shown" => {
+                let (page, code) = self.page.take().expect("no page waits");
+                let sealed = self.sends.remove(&hex(&code.id)).and_then(|s| s.sealed);
+                match sealed.and_then(|s| page.open(&code, &s).ok()) {
+                    Some(s) => words(format!("{}\n{}", s.username(), s.password())),
+                    None => words("nothing"),
+                }
+            }
+            _ => no(404, "not-found"),
+        }
+    }
+
+    fn answer(&mut self, r: &Request) -> Answer {
+        let (path, query) = r.path.split_once('?').unwrap_or((&r.path, ""));
+        if let Some(what) = path.strip_prefix("/lab/") {
+            return self.lab(what, query);
+        }
+        if path == "/v1/sign-in" {
+            // Whoever comes here is somebody at the company.
+            let code = self.lab.server.borrow_mut().invite();
+            let part = |n: &str| {
+                let found = query
+                    .split('&')
+                    .find_map(|p| p.strip_prefix(n)?.strip_prefix('='));
+                found.unwrap_or_default().to_owned()
+            };
+            let to = format!(
+                "http://127.0.0.1:{}/?state={}&code={code}",
+                part("port"),
+                part("state")
+            );
+            return Answer {
+                status: 302,
+                kind: "text/plain",
+                to: Some(to),
+                body: Vec::new(),
+            };
+        }
+        let body =
+            (!r.body.is_empty()).then(|| Value::decode(&Blob::from(r.body.clone())).unwrap());
+        let mut fields = body.clone().map(|b| Fields::from_value(b).unwrap());
+        if let Some(id) = path.strip_prefix("/v1/sends/") {
+            let known = r
+                .token
+                .is_some_and(|t| self.lab.server.borrow().tokens.contains_key(&t));
+            let Some(s) = self.sends.get_mut(id) else {
+                return no(404, "not-found");
+            };
+            return match r.method.as_str() {
+                "GET" if known => cbor(200, [(1, Value::bytes(&s.key))]),
+                "PUT" if known && s.sealed.is_none() => {
+                    s.sealed = Some(fields.as_mut().unwrap().bytes(1).unwrap());
+                    cbor(200, [])
+                }
+                _ => no(404, "not-found"),
+            };
+        }
+        if r.method == "POST" && path == "/v1/session" && self.expired {
+            if fields.as_mut().unwrap().0.contains_key(&4) {
+                self.expired = false;
+            } else {
+                return no(401, "sign-in");
+            }
+        }
+        let reply = self
+            .lab
+            .line()
+            .send(&r.method, &r.path, r.token.as_ref(), body.as_ref());
+        let reply = reply.unwrap();
+        if path == "/v1/server" {
+            let mut m = Fields::decode(&Blob::from(reply.body.to_vec())).unwrap();
+            m.0.insert(3, Value::text("Small server"));
+            m.0.insert(6, Value::Uint(1));
+            return cbor(200, m.0);
+        }
+        Answer {
+            status: reply.status,
+            kind: "application/cbor",
+            to: None,
+            body: reply.body.to_vec(),
+        }
+    }
+}
+
+fn read(s: &TcpStream) -> Option<Request> {
+    let mut r = BufReader::new(s);
+    let mut line = String::new();
+    r.read_line(&mut line).ok().filter(|n| *n > 0)?;
+    let mut first = line.split(' ');
+    let (method, path) = (first.next()?.to_owned(), first.next()?.to_owned());
+    let (mut len, mut token) = (0, None);
+    loop {
+        let mut h = String::new();
+        r.read_line(&mut h).ok().filter(|n| *n > 0)?;
+        let Some((name, value)) = h.trim().split_once(": ") else {
+            break;
+        };
+        match name.to_lowercase().as_str() {
+            "content-length" => len = value.parse().ok()?,
+            "authorization" => {
+                let t = value.strip_prefix("Bearer ")?;
+                let b: Option<Vec<u8>> = (0..t.len() / 2)
+                    .map(|i| u8::from_str_radix(t.get(2 * i..2 * i + 2)?, 16).ok())
+                    .collect();
+                token = b?.try_into().ok();
+            }
+            _ => {}
+        }
+    }
+    let mut body = vec![0; len];
+    r.read_exact(&mut body).ok()?;
+    Some(Request {
+        method,
+        path,
+        token,
+        body,
+    })
+}
+
+/// Say when something changed, until whoever listens has gone.
+fn notices(mut s: TcpStream, changes: &AtomicU64) -> std::io::Result<()> {
+    write!(
+        s,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n: hello\n\n"
+    )?;
+    let (mut seen, mut said) = (changes.load(Ordering::SeqCst), Instant::now());
+    loop {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = changes.load(Ordering::SeqCst);
+        if now != seen {
+            write!(s, "data: {{}}\n\n")?;
+            (seen, said) = (now, Instant::now());
+        } else if said.elapsed() > Duration::from_secs(10) {
+            write!(s, ": still here\n\n")?;
+            said = Instant::now();
+        }
+    }
+}
+
+fn serve(s: TcpStream, ask: &Sender<(Request, Sender<Answer>)>, changes: &AtomicU64) {
+    let Some(r) = read(&s) else { return };
+    if r.path == "/v1/notices" {
+        let _ = notices(s, changes);
+        return;
+    }
+    let (tell, told) = channel();
+    let changing = r.method != "GET" && r.path.ends_with("/log") || r.path.starts_with("/lab/");
+    ask.send((r, tell)).unwrap();
+    let a = told.recv().unwrap_or_else(|_| no(503, "unavailable"));
+    if changing {
+        changes.fetch_add(1, Ordering::SeqCst);
+    }
+    let to =
+        a.to.map(|t| format!("Location: {t}\r\n"))
+            .unwrap_or_default();
+    let head = format!(
+        "HTTP/1.1 {} Answer\r\nContent-Type: {}\r\n{to}Content-Length: {}\r\nConnection: close\r\n\r\n",
+        a.status,
+        a.kind,
+        a.body.len()
+    );
+    let mut s = s;
+    let _ = s
+        .write_all(head.as_bytes())
+        .and_then(|()| s.write_all(&a.body));
+}
+
+fn main() {
+    let port = std::env::args().nth(1).expect("give a port");
+    let listener = TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
+    let mut small = Small {
+        at: format!("http://localhost:{port}"),
+        lab: Lab::new(),
+        people: BTreeMap::new(),
+        expired: false,
+        sends: BTreeMap::new(),
+        page: None,
+    };
+    let (ask, asked) = channel::<(Request, Sender<Answer>)>();
+    let changes = Arc::new(AtomicU64::new(0));
+    std::thread::spawn(move || {
+        for s in listener.incoming().flatten() {
+            let (ask, changes) = (ask.clone(), changes.clone());
+            std::thread::spawn(move || serve(s, &ask, &changes));
+        }
+    });
+    println!("ready");
+    for (r, tell) in asked {
+        // One bad request mustn't end it: whoever sent it hears nothing back.
+        let a = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| small.answer(&r)));
+        if let Ok(a) = a {
+            let _ = tell.send(a);
+        }
+    }
+}
