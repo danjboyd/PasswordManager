@@ -345,6 +345,10 @@
   </row>
 </template>
 
+<template id="report-foot">
+  <row class="foot-row"><spacer/><button class="big-button" action="doneReading:">Done</button></row>
+</template>
+
 <template id="kinds">
   <row class="kinds-row"><segmented id="kindChooser" class="kinds" items="Login, Wi-Fi, Card, Note" selected="Login" a11y-label="Kind" action="pickKind:"/></row>
 </template>
@@ -404,8 +408,10 @@
 
 <template id="empty">
   <column class="empty">
-    <label id="title" class="empty-title"/>
-    <text id="words" class="empty-words"/>
+    <label class="empty-title">No passwords yet</label>
+    <text class="empty-words">Add them one by one, or bring them all in from KeePass, or from a browser’s CSV file.</text>
+    <button class="big-button empty-first" kind="primary" action="addEntry:">Add a password</button>
+    <button class="big-button empty-next" action="bringIn:">Bring in a file…</button>
   </column>
 </template>
 
@@ -427,6 +433,7 @@
   .names { flex: 1; min-width: 0; background-color: var(--tr-cro-sidebar, var(--tr-sidebar)); }
   .chosen { padding-top: 0; padding-bottom: 0; }
   .chosen .names { align-self: stretch; justify-content: center; -tr-theme-style: CromaticaPlaneShaped-petrol; background-color: var(--tr-cro-petrol-face, #195d6c); }
+  .line .names { background-color: var(--tr-cro-editor, Canvas); }
   .name { font-size: 17px; color: var(--tr-cro-ink, CanvasText); }
   .under { font-size: 14px; color: var(--tr-cro-muted, GrayText); }
   .on { color: #fffdf6; }
@@ -470,6 +477,8 @@
   .hint { margin: 0 0 8px 118px; font-size: 15px; color: var(--tr-cro-muted, GrayText); }
   .kinds-row { padding: 14px 0 8px 0; }
   .kinds { flex: none; height: 30px; }
+  .empty-first { width: 200px; margin-top: 18px; }
+  .empty-next { width: 200px; margin-top: 8px; }
   .report { padding: 10px 0; }
   .report-words { font-size: 16px; color: var(--tr-cro-ink, CanvasText); }
   .choice { background-color: var(--tr-cro-saffron-tint, var(--tr-surface)); margin: 0 -20px; padding: 0 20px; }

@@ -158,7 +158,7 @@
 
 - (IBAction) bringIn: (id)sender
 {
-  NSString *f = VTChooseFile(@[@"kdbx", @"csv"]);
+  NSString *f = VTChooseFile(@"Bring in passwords", @[@"kdbx", @"csv"]);
 
   if (f == nil)
     return;
@@ -170,7 +170,7 @@
 
 - (IBAction) useCopy: (id)sender
 {
-  NSString *f = VTChooseFile(@[@"vaultcopy"]);
+  NSString *f = VTChooseFile(@"Use a saved copy", @[@"vaultcopy"]);
 
   if (f == nil)
     return;
@@ -427,8 +427,8 @@
       return;
     [me->_codeLabel setStringValue: code];
     [column setHidden: NO forSubview: me->_paper];
-    [column setHidden: YES forSubview: me->_codeButton];
-    [column setHidden: !VTCanPrint() forSubview: me->_printButton];
+    [(TRBoxView *)[me->_codeButton superview] setHidden: YES forSubview: me->_codeButton];
+    [(TRBoxView *)[me->_printButton superview] setHidden: !VTCanPrint() forSubview: me->_printButton];
     [column layoutTrellisIfNeeded];
     [me->_window makeFirstResponder: VTCanPrint() ? me->_printButton : me->_saveButton];
     /* The focus ring only follows after a key or a click, and this is neither. */
@@ -447,7 +447,7 @@
 
 - (IBAction) saveCopy: (id)sender
 {
-  NSString *path = VTChooseNewFile(@"Passwords.vaultcopy", @"vaultcopy");
+  NSString *path = VTChooseNewFile(@"Save a copy", @"Passwords.vaultcopy");
   NSError *error = nil;
 
   if (path == nil)
@@ -465,7 +465,7 @@
 
 - (IBAction) finishWithFile: (id)sender
 {
-  NSString *f = VTChooseFile(@[@"kdbx", @"csv"]);
+  NSString *f = VTChooseFile(@"Bring in passwords", @[@"kdbx", @"csv"]);
 
   if (f == nil)
     return;

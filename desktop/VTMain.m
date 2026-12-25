@@ -284,12 +284,16 @@ validFrom(NSView *v, BOOL back)
   [_body setStyleDeclarations: _narrow ? @"flex: 1 1 auto; border-right-width: 0"
                                        : @"flex: 0 0 37%; border-right-width: 1px"
                    forSubview: _side];
-  [(TRBoxView *)[_listButton superview] setHidden: !(_narrow && _cardInFront)
+  [(TRBoxView *)[_listButton superview] setHidden: !(_narrow && _cardInFront) && ![_vault showsDeleted]
                                        forSubview: _listButton];
 }
 
+/* Back to the passwords, from the card in a narrow window or from what was
+ * deleted. */
 - (IBAction) showList: (id)sender
 {
+  if ([_vault showsDeleted])
+    [self showDeletedNow: NO];
   _cardInFront = NO;
   [self fitWidth];
   [_window makeFirstResponder: _searchField];
@@ -341,6 +345,19 @@ validFrom(NSView *v, BOOL back)
   /* First, so that the list has its size when it fills. */
   [self refreshNothing];
   [_side layoutTrellisIfNeeded];
+  [self reloadRows];
+}
+
+/* When the scroll bar comes, the rows have just been made too wide for what's
+ * left, and GNUstep adds a bar along the bottom for it. */
+- (void) reloadRows
+{
+  CGFloat wide = [_list contentSize].width;
+
+  [_list reloadData];
+  if (fabs([_list contentSize].width - wide) < 0.5)
+    return;
+  [_list setHasHorizontalScroller: NO];
   [_list reloadData];
 }
 
@@ -355,7 +372,7 @@ validFrom(NSView *v, BOOL back)
       else
         words = [_vault showsDeleted] ? @"Nothing was deleted in the last 30 days."
           : [_vault shownVault] != nil ? @"Nothing in this vault yet."
-          : @"Nothing here yet. Add a password, or bring them in from another program.";
+          : @"Nothing here yet.";
     }
   [_nothing setStringValue: words];
   [_side setHidden: [words length] == 0 forSubview: _nothing];
@@ -515,7 +532,7 @@ planeOfKind(VKKind kind)
 {
   NSInteger i = [self indexOfKey: _selected];
 
-  [_list reloadData];
+  [self reloadRows];
   if (i != NSNotFound)
     [_list scrollToItemAtIndex: i position: TRVirtualScrollPositionNearest];
 }
@@ -706,9 +723,6 @@ sameStop(NSView *a, NSView *b)
   if ([_vault count] > 0 || [_vault showsDeleted])
     return;
   v = [self make: @"empty"];
-  [VTFind(v, @"title") setStringValue: @"No passwords yet"];
-  [VTFind(v, @"words") setStringValue: @"Press Add to make one, or open the Vault menu to"
-    @" bring them in from KeePass or a CSV file."];
   [_cardHolder addSubview: v];
 }
 
@@ -734,6 +748,12 @@ sameStop(NSView *a, NSView *b)
       [VTFind(l, @"words") setStringValue: s];
       [lines addSubview: l];
     }
+  [VTFind(card, @"foot") addSubview: [self make: @"report-foot"]];
+}
+
+- (IBAction) doneReading: (id)sender
+{
+  [self selectKey: [self firstKey]];
 }
 
 - (void) onClick: (NSView *)box do: (void (^)(void))what label: (NSString *)label
@@ -1502,6 +1522,8 @@ textIn(id input)
     return;
   if (_editing != 0)
     [self commitEdit];
+  if ([_vault showsDeleted])
+    [self showDeletedNow: NO];
   _generated = nil;
   _selected = nil;
   _reportLines = nil;
@@ -1568,7 +1590,7 @@ textIn(id input)
 
 - (void) bringInNow
 {
-  NSString *path = VTChooseFile(@[@"kdbx", @"csv"]);
+  NSString *path = VTChooseFile(@"Bring in passwords", @[@"kdbx", @"csv"]);
 
   if (path != nil)
     [self bringInFile: path];
@@ -1645,7 +1667,7 @@ textIn(id input)
           : @"The two passwords don’t match. Nothing was exported."];
         return;
       }
-    path = VTChooseNewFile(@"Passwords.kdbx", @"kdbx");
+    path = VTChooseNewFile(@"Export to KeePass", @"Passwords.kdbx");
     if (path != nil)
       (void)[self check: [self->_vault exportKeePassTo: path password: p error: &error] error: error];
   }];
@@ -1657,7 +1679,7 @@ textIn(id input)
 - (void) exportCSVNow
 {
   [self ask: _plainExport then: ^{
-    NSString *path = VTChooseNewFile(@"Passwords.csv", @"csv");
+    NSString *path = VTChooseNewFile(@"Export to CSV", @"Passwords.csv");
     NSError *error = nil;
 
     if (path != nil)
@@ -1669,7 +1691,7 @@ textIn(id input)
 
 - (void) saveCopyNow
 {
-  NSString *path = VTChooseNewFile(@"Passwords.vaultcopy", @"vaultcopy");
+  NSString *path = VTChooseNewFile(@"Save a copy", @"Passwords.vaultcopy");
   NSError *error = nil;
 
   if (path != nil)

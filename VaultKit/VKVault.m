@@ -487,6 +487,7 @@ static const NSUInteger undoMost = 50;
   NSInteger _live;            /* entries that aren't deleted */
   NSMutableArray *_undo;      /* VKUndo */
   NSString *_message;
+  NSDate *_saidAt;
   NSDate *_lastSeen;
   NSInteger _secondsLeft;     /* shown when under a minute */
   BOOL _locksNext;            /* asked to lock while it was being opened */
@@ -944,7 +945,13 @@ static const NSUInteger undoMost = 50;
 {
   NSTimeInterval left;
 
-  if (_session == NULL || _lockAfter <= 0)
+  if (_session == NULL)
+    return;
+  /* What's said about a copy is no longer true once it has left the clipboard,
+     and the rest is old news by then. */
+  if ([_message length] > 0 && fabs([_saidAt timeIntervalSinceNow]) >= 30)
+    [self say: @""];
+  if (_lockAfter <= 0)
     return;
   /* The wall clock keeps running through sleep, so waking late locks too. */
   left = _lockAfter + [_lastSeen timeIntervalSinceNow];
@@ -1161,6 +1168,7 @@ static const NSUInteger undoMost = 50;
 - (void) say: (NSString *)m
 {
   _message = [m copy] ?: @"";
+  _saidAt = [NSDate date];
   _undoes = NO;
   [self changed];
 }
@@ -1179,6 +1187,7 @@ static const NSUInteger undoMost = 50;
   if ([_undo count] > undoMost)
     [_undo removeObjectAtIndex: 0];
   _message = m;
+  _saidAt = [NSDate date];
   _undoes = YES;
   [self reload];
   [self wakeAll];
@@ -1370,6 +1379,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
     return memcmp(one.entry.bytes, i.bytes, 16) != 0;
   }]];
   _message = [NSString stringWithFormat: @"Deleted %@ forever.", title];
+  _saidAt = [NSDate date];
   _undoes = NO;
   [self reload];
   [self wakeAll];
@@ -1403,6 +1413,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
     return nil;
   [_undo removeLastObject];
   _message = @"Undone.";
+  _saidAt = [NSDate date];
   _undoes = NO;
   [self reload];
   [self wakeAll];

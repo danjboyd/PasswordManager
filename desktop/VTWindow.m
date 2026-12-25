@@ -116,39 +116,6 @@ VTGrouped(NSString *s)
   return [a componentsJoinedByString: @" "];
 }
 
-/* GNUstep leaves the keyboard with our window, so that a file could only be
- * chosen with the mouse. The panel can take it once it's running. */
-static void
-giveKeyboard(NSSavePanel *p)
-{
-  [p performSelector: @selector(makeKeyWindow) withObject: nil afterDelay: 0
-             inModes: @[NSModalPanelRunLoopMode]];
-}
-
-NSString *
-VTChooseFile(NSArray<NSString *> *types)
-{
-  NSOpenPanel *p = [NSOpenPanel openPanel];
-
-  [p setAllowsMultipleSelection: NO];
-  [p setCanChooseDirectories: NO];
-  [p setAllowedFileTypes: types];
-  giveKeyboard(p);
-  if ([p runModal] != NSOKButton)
-    return nil;
-  return [[p filenames] lastObject];
-}
-
-NSString *
-VTChooseNewFile(NSString *name, NSString *type)
-{
-  NSSavePanel *p = [NSSavePanel savePanel];
-
-  [p setAllowedFileTypes: @[type]];
-  giveKeyboard(p);
-  return [p runModalForDirectory: nil file: name] == NSOKButton ? [p filename] : nil;
-}
-
 NSTask *
 VTTask(NSString *name, NSArray<NSString *> *arguments)
 {

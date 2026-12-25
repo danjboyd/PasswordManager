@@ -35,9 +35,14 @@ id _Nullable VTFind(NSView *root, NSString *name);
 void VTAim(NSView *root, id target, NSInteger tag);
 /* In fours, to compare by eye. */
 NSString *VTGrouped(NSString *s);
-/* Ask for a file. nil if the user changed their mind. */
-NSString *_Nullable VTChooseFile(NSArray<NSString *> *types);
-NSString *_Nullable VTChooseNewFile(NSString *name, NSString *type);
+/* Ask for a file, in the system's own window where it has one. nil if the user
+ * changed their mind. */
+NSString *_Nullable VTChooseFile(NSString *title, NSArray<NSString *> *types);
+NSString *_Nullable VTChooseNewFile(NSString *title, NSString *name);
+/* The same, in GNUstep's window. */
+NSString *_Nullable VTStockFile(NSString *title, NSArray<NSString *> *_Nullable types, NSString *_Nullable name);
+/* What a kind of file is called. */
+NSString *VTKindOfFile(NSString *type);
 /* One of the system's own programs, ready to run, or nil if it isn't here. */
 NSTask *_Nullable VTTask(NSString *name, NSArray<NSString *> *arguments);
 /* Run it, with this to read. Says whether it went well. */

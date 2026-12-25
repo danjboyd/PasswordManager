@@ -8,12 +8,12 @@
 include $(GNUSTEP_MAKEFILES)/common.make
 
 ifneq ($(findstring mingw,$(GNUSTEP_TARGET_OS))$(findstring windows,$(GNUSTEP_TARGET_OS)),)
-WATCH = VTWatchWindows.m
+WATCH = VTWatchWindows.m VTFilesWindows.m
 EXE = .exe
 # What Rust and the watcher take from Windows.
-SYSTEM = -lpowrprof -lwtsapi32 -lws2_32 -luserenv -lntdll -lbcrypt -lcrypt32 -lsecur32 -lncrypt -lwer -lshell32 -lole32 -loleaut32 -lgdi32 -luser32 -ladvapi32
+SYSTEM = -lpowrprof -lwtsapi32 -lws2_32 -luserenv -lntdll -lbcrypt -lcrypt32 -lsecur32 -lncrypt -lwer -lcomdlg32 -lshell32 -lole32 -loleaut32 -lgdi32 -luser32 -ladvapi32
 else
-WATCH = VTWatch.m
+WATCH = VTWatch.m VTBus.m VTFiles.m
 SYSTEM = -lX11
 endif
 
@@ -21,7 +21,7 @@ TARGET ?= ../target/debug
 TRELLIS ?= $(HOME)/git/gnustep-trellis
 
 APP_NAME = Vault
-Vault_OBJC_FILES = main.m VTWindow.m VTFirst.m VTMain.m VTPanels.m VTPeople.m $(WATCH) ../VaultKit/VKVault.m ../VaultKit/VKServer.m ../VaultKit/VKWords.m ../VaultKit/VKSync.m
+Vault_OBJC_FILES = main.m VTWindow.m VTStockFile.m VTFirst.m VTMain.m VTPanels.m VTPeople.m $(WATCH) ../VaultKit/VKVault.m ../VaultKit/VKServer.m ../VaultKit/VKWords.m ../VaultKit/VKSync.m
 Vault_C_FILES = VTWipe.c
 Vault_INCLUDE_DIRS = -I../VaultKit -I../core/ffi/include \
   -I$(TRELLIS)/Source/View -I$(TRELLIS)/Source/Engine
