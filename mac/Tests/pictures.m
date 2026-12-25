@@ -168,6 +168,8 @@ fillFrom(VKVault *app)
   }];
   check(until(^{ return opened; }), @"the extension reads the vault while the app has it open");
   check(says(w, @"For this site") && [c.list selectedRow] == 1 && [c.list numberOfRows] == 2, @"the page's login is offered first");
+  [w layoutIfNeeded];
+  check(NSMaxX([c.searchField convertRect: [c.searchField bounds] toView: nil]) <= 440 - 15, @"the window has room on both sides");
   picture(w, @"15-fill");
   [c fill: nil];
   check([[given textForField: VKFieldPassword] isEqual: @"tundra-Kettle-90-oak"], @"and fills in its password");

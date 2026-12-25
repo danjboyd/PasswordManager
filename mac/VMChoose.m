@@ -52,13 +52,15 @@
   [cancel setKeyEquivalent: @"\e"];
   _go = VMButton(@"Fill in", self, @selector(fill:));
   [_go setKeyEquivalent: @"\r"];
-  foot = [NSStackView stackViewWithViews: @[cancel, _go]];
+  foot = [NSStackView stackViewWithViews: @[]];
+  [foot addView: cancel inGravity: NSStackViewGravityTrailing];
+  [foot addView: _go inGravity: NSStackViewGravityTrailing];
   all = [NSStackView stackViewWithViews: @[_searchField, _words, _scroll, foot]];
   [all setOrientation: NSUserInterfaceLayoutOrientationVertical];
-  [all setAlignment: NSLayoutAttributeTrailing];
+  [all setAlignment: NSLayoutAttributeLeading];
   [all setEdgeInsets: NSEdgeInsetsMake(16, 16, 16, 16)];
   [all setSpacing: 12];
-  for (NSView *s in @[_searchField, _words, _scroll])
+  for (NSView *s in @[_searchField, _words, _scroll, foot])
     [[[s widthAnchor] constraintEqualToAnchor: [all widthAnchor] constant: -32] setActive: YES];
   [_scroll setContentHuggingPriority: 1 forOrientation: NSLayoutConstraintOrientationVertical];
   [v addSubview: all];
