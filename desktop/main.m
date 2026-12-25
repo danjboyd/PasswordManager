@@ -6,6 +6,7 @@
 #include <signal.h>
 #ifdef _WIN32
 #define EXE @"exe"
+#include <windows.h>
 #else
 #define EXE @""
 #include <X11/Xlib.h>
@@ -126,9 +127,25 @@ group(NSMenu *menu, NSString *title)
                                                name: VKVaultDidLockNotification object: _vault];
 }
 
+/* What the taskbar or panel leaves free. */
+static NSRect
+freePart(NSScreen *screen)
+{
+#ifdef _WIN32
+  /* GNUstep's Windows part gives the whole screen. */
+  NSRect whole = [screen frame];
+  CGFloat high = GetSystemMetrics(SM_CYSCREEN), k = high > 0 ? NSHeight(whole) / high : 0;
+  RECT r;
+
+  if (k > 0 && SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0))
+    return NSMakeRect(r.left * k, (high - r.bottom) * k, (r.right - r.left) * k, (r.bottom - r.top) * k);
+#endif
+  return [screen visibleFrame];
+}
+
 - (void) applicationDidFinishLaunching: (NSNotification *)n
 {
-  NSRect screen = [[_window screen] ?: [NSScreen mainScreen] visibleFrame], f = [_window frame];
+  NSRect screen = freePart([_window screen] ?: [NSScreen mainScreen]), f = [_window frame];
 
   /* The theme and what draws were loaded after the start, and others may be. */
   VTWipeEverywhere();
@@ -144,6 +161,13 @@ group(NSMenu *menu, NSString *title)
   if (NSWidth(screen) > 0 && (NSMinY(f) < NSMinY(screen) || NSMaxY(f) > NSMaxY(screen)))
     [_window setFrameOrigin: NSMakePoint(NSMinX(f), NSMaxY(screen) - NSHeight(f))];
   [_window makeKeyAndOrderFront: nil];
+#ifdef _WIN32
+  /* For the taskbar and Alt+Tab. */
+  for (int size = ICON_SMALL; size <= ICON_BIG; size++)
+    SendMessageW((HWND)[_window windowRef], WM_SETICON, size, (LPARAM)LoadImageW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(1),
+      IMAGE_ICON, GetSystemMetrics(size == ICON_BIG ? SM_CXICON : SM_CXSMICON),
+      GetSystemMetrics(size == ICON_BIG ? SM_CYICON : SM_CYSMICON), 0));
+#endif
   [_first screenDidAppear];
   _timer = [NSTimer scheduledTimerWithTimeInterval: 1 target: self selector: @selector(tick:)
                                           userInfo: nil repeats: YES];
@@ -263,7 +287,15 @@ static double
 desktopScale(void)
 {
 #ifdef _WIN32
-  return 1;   /* GNUstep's Windows part doesn't say how it scales yet */
+  HDC screen;
+  double scale;
+
+  /* Or Windows enlarges a picture of our window, and it's blurred. */
+  SetProcessDPIAware();
+  screen = GetDC(NULL);
+  scale = GetDeviceCaps(screen, LOGPIXELSX) / 96.0;
+  ReleaseDC(NULL, screen);
+  return scale >= 1 && scale <= 4 ? scale : 1;
 #else
   Display *d = XOpenDisplay(NULL);
   const char *dpi = d ? XGetDefault(d, "Xft", "dpi") : NULL;

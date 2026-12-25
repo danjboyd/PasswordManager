@@ -44,11 +44,14 @@ X
 ps() { powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File keys.ps1 "$@"; }
 
 # First GNUstep's plain theme.
-start() { desktop/Vault.app/Vault.exe -GSTheme "$1" >pictures/log-$2.txt 2>&1 & app=$!; sleep 12; }
+start() { desktop/Vault.app/Vault.exe -GSTheme "$1" ${3:-} >pictures/log-$2.txt 2>&1 & app=$!; sleep 12; }
 start GNUstep plain; ps shot "$P\\1-start.png"
 ps type "{ENTER}"; sleep 3; ps shot "$P\\2-passphrase.png"
 ps type "invented passphrase{TAB}invented passphrase{ENTER}"; sleep 8; ps shot "$P\\3-made.png"
-ps type "{TAB}{TAB}{ENTER}"; sleep 3; ps shot "$P\\4-empty.png"
+# A saved copy, through Windows' own file window.
+ps type "{TAB}{ENTER}"; sleep 4; ps shot "$P\\3-save.png"
+ps type "a copy{ENTER}"; sleep 3; ps shot "$P\\3-saved.png"
+ps type "{TAB}{ENTER}"; sleep 3; ps shot "$P\\4-empty.png"
 ps type "^n"; sleep 2; ps type "Mail{TAB}anna"; sleep 1; ps shot "$P\\5-new.png"
 ps type "{ENTER}"; sleep 3; ps shot "$P\\6-saved.png"
 ps type "^b"; sleep 2; ps clip; ps shot "$P\\7-copied.png"
@@ -67,5 +70,9 @@ if [ -d "$theme" ]; then
   ps drag 307,85,247,45; sleep 1; ps shot "$P\\14-moved.png"
   ps click 827,32; sleep 2; ps shot "$P\\15-filled.png"
   ps click 940,30; sleep 2; ps shot "$P\\16-back.png"
-  kill -0 $app && echo "still running"; tail -30 pictures/log-cromatica.txt; kill $app
+  kill -0 $app && echo "still running"; tail -30 pictures/log-cromatica.txt; kill $app; sleep 2
+  # On a screen that's set to 150%, and dark.
+  start "$(cygpath -m "$PWD/$theme")" large "-GSScaleFactor 1.5 -CromaticaAppearance dark"; ps shot "$P\\17-large.png"
+  ps click 500,350; ps type "invented passphrase{ENTER}"; sleep 5; ps shot "$P\\18-large-list.png"
+  kill $app
 fi
