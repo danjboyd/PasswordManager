@@ -24,6 +24,15 @@ if ($what -eq "lock") {
   "its watcher: $w"
   [W.U]::SendMessageW($w, 0x2B1, [IntPtr]7, [IntPtr]::Zero) | Out-Null
 }
+if ($what -eq "clear") { (New-Object -ComObject Shell.Application).MinimizeAll() }
+if ($what -eq "click") {
+  Add-Type -Namespace W -Name M -MemberDefinition @"
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);
+"@
+  $x, $y = $value -split ","; [W.M]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300
+  [W.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
 if ($what -eq "clip") { "the clipboard has: " + [System.Windows.Forms.Clipboard]::GetText() }
 X
 ps() { powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File keys.ps1 "$@"; }
@@ -43,7 +52,9 @@ kill -0 $app && echo "still running"; tail -20 pictures/log-plain.txt; kill $app
 # Then Cromatica, with the vault that's there now.
 theme=../cromatica/theme/Cromatica.theme
 if [ -d "$theme" ]; then
-  start "$(cygpath -m "$PWD/$theme")" cromatica; ps shot "$P\\11-theme-locked.png"
+  ps clear; sleep 2
+  start "$(cygpath -m "$PWD/$theme")" cromatica; ps shot "$P\\10-theme.png"
+  ps click 500,690; sleep 1; ps shot "$P\\11-theme-locked.png"
   ps type "invented passphrase{ENTER}"; sleep 5; ps shot "$P\\12-theme-list.png"
   ps type "^n"; sleep 3; ps shot "$P\\13-theme-new.png"
   kill -0 $app && echo "still running"; tail -30 pictures/log-cromatica.txt; kill $app

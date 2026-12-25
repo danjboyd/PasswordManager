@@ -1,8 +1,22 @@
 diff --git a/theme/CromaticaTheme.m b/theme/CromaticaTheme.m
-index 9edca73..44928e2 100644
+index 9edca73..c55ff5b 100644
 --- a/theme/CromaticaTheme.m
 +++ b/theme/CromaticaTheme.m
-@@ -1034,7 +1034,13 @@ croRectIsDrawn(NSRect r)
+@@ -201,7 +201,13 @@ registerBundledFonts(NSBundle *bundle)
+   if (fontsRegistered)
+     return;
+   dir = [[bundle resourcePath] stringByAppendingPathComponent: @"Fonts"];
++  /* Fontconfig takes UTF-8 on Windows, where -fileSystemRepresentation is
++   * made of wide characters. */
++#ifdef _WIN32
++  if (FcConfigAppFontAddDir(NULL, (const FcChar8 *)[dir UTF8String]))
++#else
+   if (FcConfigAppFontAddDir(NULL, (const FcChar8 *)[dir fileSystemRepresentation]))
++#endif
+     {
+       fontsRegistered = YES;
+     }
+@@ -1034,7 +1040,13 @@ croRectIsDrawn(NSRect r)
       Probing first keeps the common case at a single enumeration. */
    if (fontsRegistered && [NSFont fontWithName: @"CromaticaSans-Regular" size: 12] == nil)
      {
