@@ -80,6 +80,7 @@ static NSString *const draftKey = @"draft";
   _replaced = nil;
   _fromSeen = NO;
   _risks = nil;
+  _risk = nil;
   [_revealed removeAllObjects];
   [_asked removeAllObjects];
   [_searchField setStringValue: @""];
@@ -589,6 +590,7 @@ planeOfKind(VKKind kind)
     [self commitEdit];
   _generated = nil;
   _fromSeen = NO;
+  _risk = nil;
   _selected = [key copy];
   _reportLines = nil;
   _panel = nil;
@@ -874,6 +876,10 @@ sameStop(NSView *a, NSView *b)
         [missing addObject: n];
       else
         [self addLine: field of: e to: lines];
+      /* What Health said about it, until it's replaced. */
+      if (field == VKFieldPassword && _generated == nil && !deleted && _editing == 0
+          && [_risk.row.key isEqual: e.key] && [e.earlier count] == _riskEarlier)
+        [lines addSubview: [self riskLine]];
       if (field == VKFieldPassword && _generated != nil)
         [self addReplacementTo: lines];
     }
@@ -1005,6 +1011,14 @@ sameStop(NSView *a, NSView *b)
   [lines addSubview: l];
   [lines addSubview: f];
   [self hintReuse: _generated under: f except: _selected];
+}
+
+- (NSView *) riskLine
+{
+  NSView *l = [self make: @"risk-why"];
+
+  [VTFind(l, @"words") setStringValue: _risk.why];
+  return l;
 }
 
 /* "Easy to guess. Also used for Mail." */

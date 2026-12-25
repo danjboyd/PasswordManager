@@ -865,6 +865,7 @@ pub struct VaultRisk {
     weak: bool,
     old: bool,
     seen: bool,
+    same: u32,
 }
 
 #[unsafe(no_mangle)]
@@ -919,6 +920,7 @@ const fn only_seen(id: EntryId) -> vault_advice::Risk {
     vault_advice::Risk {
         id,
         reused: false,
+        same: 0,
         weak: false,
         old: false,
     }
@@ -962,6 +964,7 @@ pub unsafe extern "C" fn vault_health_row(
                 weak: r.weak,
                 old: r.old,
                 seen: *seen,
+                same: r.same,
             },
         );
         Ok(())

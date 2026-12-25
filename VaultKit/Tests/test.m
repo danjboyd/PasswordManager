@@ -853,13 +853,24 @@ main(int argc, char **argv)
       {
         __block NSArray *all = nil;
         NSString *once = add(v, @{@(VKFieldTitle): @"Weak", @(VKFieldPassword): @"weak1"});
+        NSString *pair = add(v, @{@(VKFieldTitle): @"Pair A", @(VKFieldPassword): @"Tall-Orange-Boat-River-18"});
+        NSString *other = add(v, @{@(VKFieldTitle): @"Pair B", @(VKFieldPassword): @"Tall-Orange-Boat-River-18"});
 
         CHECK(await(^(VKDone k) {
           [v checkHealth: ^(NSArray *r, NSError *why) { all = r; k(why); }]; }) == nil);
         CHECK([[[all valueForKey: @"row"] valueForKey: @"key"] containsObject: once]);
         for (VKRisk *r in all)
           if ([r.row.key isEqual: once])
-            CHECK(r.weak && !r.reused && !r.old);
+            {
+              CHECK(r.weak && !r.reused && !r.old);
+              SAME(r.why, @"Easy to guess.");
+            }
+          else if ([r.row.key isEqual: pair])
+            SAME(r.why, @"Also used for Pair B.");
+          else if ([r.row.key isEqual: other])
+            SAME(r.why, @"Also used for Pair A.");
+        CHECK([[[all valueForKey: @"row"] valueForKey: @"key"] containsObject: pair]);
+        CHECK([v deleteKey: pair error: NULL] && [v deleteKey: other error: NULL]);
       }
       e = await(^(VKDone k) { [v changePassphrase: @"no" to: @"new one" done: k]; });
       SAME([e localizedDescription], @"That isn’t the right passphrase.");

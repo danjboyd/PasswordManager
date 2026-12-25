@@ -846,15 +846,24 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
   __weak VTMain *me = self;
 
   [VTFind(l, @"name") setStringValue: r.row.title];
-  [VTFind(l, @"under") setStringValue: [_vault subtitleOf: r.row]];
-  VTHide(l, @"under", [r.row.subtitle length] == 0);
+  /* Of those that share one, the names say more than who signs in. */
+  [VTFind(l, @"under") setStringValue: r.sharedText ?: [_vault subtitleOf: r.row]];
+  VTHide(l, @"under", r.sharedText == nil && [r.row.subtitle length] == 0);
   VTHide(l, @"reused", !r.reused);
   VTHide(l, @"weak", !r.weak);
   VTHide(l, @"seen", !r.seen);
   VTHide(l, @"old", !r.old);
   [l tr_setAccessibilityLabel: r.row.title];
-  [(TRBoxView *)l tr_setClickTarget: nil handler: ^{ [me selectKey: key]; }];
+  [(TRBoxView *)l tr_setClickTarget: nil handler: ^{ [me openRisk: r key: key]; }];
   return l;
+}
+
+- (void) openRisk: (VKRisk *)r key: (NSString *)key
+{
+  [self selectKey: key];
+  _risk = r;
+  _riskEarlier = [[_vault entryForKey: key].earlier count];
+  [self buildCard];
 }
 
 @end

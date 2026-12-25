@@ -40,6 +40,8 @@ pub struct Risk {
     pub id: EntryId,
     /// Another entry has the same one.
     pub reused: bool,
+    /// The same number for all that share a password, from 1; 0 for the others.
+    pub same: u32,
     /// It's easy to guess.
     pub weak: bool,
     /// It hasn't changed in [`OLD`] seconds.
@@ -90,15 +92,19 @@ impl Health {
     /// Those with something to say, in the order they were looked at.
     #[must_use]
     pub fn done(self) -> Vec<Risk> {
-        let mut times: BTreeMap<Hash, usize> = BTreeMap::new();
+        // How often each was seen, and its number.
+        let mut times: BTreeMap<Hash, (usize, u32)> = BTreeMap::new();
         for (_, h, _, _) in &self.found {
-            *times.entry(*h).or_default() += 1;
+            let next = u32::try_from(times.len() + 1).unwrap_or(u32::MAX);
+            times.entry(*h).or_insert((0, next)).0 += 1;
         }
+        let same = |h: &Hash| times.get(h).filter(|(n, _)| *n > 1).map_or(0, |(_, i)| *i);
         self.found
             .iter()
             .map(|(id, h, weak, old)| Risk {
                 id: *id,
-                reused: times.get(h).is_some_and(|n| *n > 1),
+                reused: same(h) != 0,
+                same: same(h),
                 weak: *weak,
                 old: *old,
             })
@@ -168,8 +174,11 @@ mod tests {
         for r in &r {
             assert_eq!(r.reused, [one, two].contains(&r.id));
             assert_eq!(r.weak, r.id == weak);
+            assert_eq!(r.same != 0, r.reused);
             assert!(!r.old);
         }
+        let of = |id| r.iter().find(|r| r.id == id).unwrap().same;
+        assert_eq!(of(one), of(two));
         let later = look(&s, now + OLD + 86400);
         assert_eq!(later.len(), 4);
         assert!(later.iter().all(|r| r.old));

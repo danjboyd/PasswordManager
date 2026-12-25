@@ -246,6 +246,8 @@
 
 <template id="hint"><row class="hint-row"><text id="reuse" class="hint"/><button id="another" class="small" action="makeAnother:">Make another</button></row></template>
 
+<template id="risk-why"><row class="hint-row"><text id="words" class="hint"/></row></template>
+
 <template id="report-line"><column class="report"><text id="words" class="report-words"/></column></template>
 
 <!-- The cards for the server, locking and Health. -->

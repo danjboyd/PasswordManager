@@ -181,7 +181,7 @@ struct HealthScreen: View {
                         .plainRow(Look.canvas).listRowSeparator(.hidden)
                     ForEach(risks, id: \.row.key) { r in
                         Button { open(r.row.key) } label: {
-                            RowView(title: r.row.title, under: model.vault.under(r.row), kind: r.row.kind, badge: badge(r))
+                            RowView(title: r.row.title, under: r.sharedText ?? model.vault.under(r.row), kind: r.row.kind, badge: badge(r))
                         }
                         .buttonStyle(RowPress()).plainRow().id(r.row.key)
                     }

@@ -407,8 +407,40 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 @interface VKRisk ()
 @property (readwrite) VKRow *row;
 @property (readwrite) BOOL reused, weak, old, seen;
+@property (readwrite) NSArray *sharers;
+@property uint32_t same;
 @end
 @implementation VKRisk
+
+- (NSString *) sharedText
+{
+  NSUInteger n = [_sharers count];
+  NSArray *first = n > 3 ? [_sharers subarrayWithRange: NSMakeRange(0, 2)] : _sharers;
+  NSString *last = n > 3 ? [NSString stringWithFormat: @"%lu others", (unsigned long)(n - 2)] : [_sharers lastObject];
+
+  if (n == 0)
+    return nil;
+  if (n <= 3)
+    first = [first subarrayWithRange: NSMakeRange(0, n - 1)];
+  return n == 1 ? [NSString stringWithFormat: @"Also used for %@.", last]
+    : [NSString stringWithFormat: @"Also used for %@ and %@.", [first componentsJoinedByString: @", "], last];
+}
+
+- (NSString *) why
+{
+  NSMutableArray *a = [NSMutableArray array];
+
+  if (_weak)
+    [a addObject: @"Easy to guess."];
+  if ([self sharedText] != nil)
+    [a addObject: [self sharedText]];
+  if (_seen)
+    [a addObject: @"Someone who left its vault could still know it."];
+  if (_old)
+    [a addObject: @"Unchanged for three years."];
+  return [a componentsJoinedByString: @" "];
+}
+
 @end
 
 @implementation VKDevice
@@ -1940,6 +1972,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
         k.weak = r.weak;
         k.old = r.old;
         k.seen = r.seen;
+        k.same = r.same;
         if (k.row != nil)
           [all addObject: k];
       }
@@ -1947,6 +1980,26 @@ setField(VaultEdit *edit, VKField f, NSString *text)
     [all sortUsingComparator: ^NSComparisonResult(VKRisk *x, VKRisk *y) {
       return [x.row.title caseInsensitiveCompare: y.row.title];
     }];
+    {
+      NSMutableDictionary *groups = [NSMutableDictionary dictionary];
+
+      for (VKRisk *k in all)
+        if (k.same != 0)
+          {
+            if (groups[@(k.same)] == nil)
+              groups[@(k.same)] = [NSMutableArray array];
+            [groups[@(k.same)] addObject: k];
+          }
+      for (VKRisk *k in all)
+        {
+          NSMutableArray *others = [NSMutableArray array];
+
+          for (VKRisk *o in groups[@(k.same)])
+            if (o != k)
+              [others addObject: o.row.title ?: @""];
+          k.sharers = others;
+        }
+    }
     if (VKCheck(s, &error))
       done(all, nil);
     else

@@ -581,6 +581,7 @@ typedef struct VaultHealth VaultHealth;
 typedef struct VaultRisk {
   VaultID id;
   bool reused, weak, old, seen;
+  uint32_t same;  /* one number for all that share a password; 0 if it's alone */
 } VaultRisk;
 VaultStatus vault_server_health(const VaultServer *server, uint64_t now,
                                 VaultHealth **out);

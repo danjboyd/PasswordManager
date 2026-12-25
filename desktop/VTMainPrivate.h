@@ -41,6 +41,8 @@ NS_ASSUME_NONNULL_BEGIN
   BOOL _fromSeen;             /* go back there after this one */
   NSString *_page;            /* the sign-in page that's open in the browser */
   NSArray *_risks;            /* what Health found, or nil while it looks */
+  VKRisk *_risk;              /* of the entry that was opened from there */
+  NSUInteger _riskEarlier;    /* how many old passwords that one had */
 }
 @property (nonatomic, strong) TRWindowHeader *header;
 @property (nonatomic, strong) NSTextField *searchField, *messageLabel, *reminderLabel, *nothing;

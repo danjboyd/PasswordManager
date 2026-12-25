@@ -734,15 +734,10 @@
       }
     for (VKRisk *r in all)
       {
-        NSMutableArray *why = [NSMutableArray array];
         NSMenuItem *i = [NSMenuItem new];
 
-        if (r.reused) [why addObject: @"reused"];
-        if (r.weak) [why addObject: @"weak"];
-        if (r.seen) [why addObject: @"seen by someone who left"];
-        if (r.old) [why addObject: @"old"];
         [i setTitle: r.row.title];
-        [i setSubtitle: [[why componentsJoinedByString: @", "] capitalizedString]];
+        [i setSubtitle: r.why];
         [i setRepresentedObject: r.row.key];
         [i setTarget: self];
         [i setAction: @selector(goTo:)];

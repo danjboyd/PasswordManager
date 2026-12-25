@@ -123,6 +123,12 @@ extern NSString *const VKVaultDidChangeNotification;
 @property (readonly) BOOL reused, weak, old;
 /* Someone who was removed from its vault could still know it. */
 @property (readonly) BOOL seen;
+/* The names of the other entries with the same password. */
+@property (readonly) NSArray<NSString *> *sharers;
+/* "Also used for Mail and Shop.", or nil */
+@property (readonly, nullable) NSString *sharedText;
+/* All of it, in sentences. */
+@property (readonly) NSString *why;
 @end
 
 /* ---- Computers --------------------------------------------------------- */
