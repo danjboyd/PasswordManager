@@ -500,3 +500,17 @@ A second agent attacked the day's additions, and proved some of what it found. I
 - **Fixed: one server out of order kept a password from being sent through another.**
 - **Fixed: the Linux app didn't start with another memory allocator** in glibc's place. This was hours old and never on `main`.
 - **Fixed: "Nothing was changed" could be wrong** on an iPhone, if pairing finished just as someone pressed Stop.
+
+## Polish on Linux and Windows (Dec 25, 2026)
+
+We walked through the everyday tasks, looked at every screen, and had an agent that had never seen the app try 13 tasks. What was decided:
+
+- **A forgotten passphrase.** The setup promised that the recovery code opens the vault, but only the command could do that. The locked screen now offers it, in all four apps (`vault_recover_here`). The device gets new keys and a new passphrase. Its settings were sealed under the lost key and are gone, so a server has to be connected again. Vaults on other servers stay connected. The old device stays in the list with keys that nobody has, until it's removed.
+- **File windows are the system's own,** the one exception to "100% Trellis": people know them, and they have their folders in them. On Windows that's the common dialog. On Linux it's the desktop's portal, which refuses a program it can't look into, and ours is protected from that. So the app starts itself a second time, without any secrets, only to ask for a file. Without a portal, GNUstep's window comes.
+- **Vault's made password is only offered for logins.** A Wi-Fi network already has its password.
+- **"Very hard to guess" needs 10^14 guesses.** The library's best score starts at 10^10, which is two words and a number.
+- **A copy of an empty vault doesn't count as a saved copy,** and Settings says when the last one was made.
+- **One-time codes** are checked when they're typed: a six-digit code isn't a setup key.
+- **A click counts once.** The second click of a double click doesn't delete or restore the next entry.
+
+With 5,000 entries on Linux, measured with Performance Dashboard: a letter in the search takes 18 ms of processor time (38 before), a row while an arrow is held about 20 ms (27 before), starting 0.2 s, and showing the list after unlocking 0.29 s. Idle, there was nothing to measure. Memory in use is 138 MB. It peaks at 1.1 GB for the moment that the passphrase is stretched. Six rounds of locking and unlocking leaked nothing in our code.
