@@ -1,8 +1,8 @@
 diff --git a/theme/CromaticaTheme.m b/theme/CromaticaTheme.m
-index 9edca73..c55ff5b 100644
+index b138cf4..6aebef8 100644
 --- a/theme/CromaticaTheme.m
 +++ b/theme/CromaticaTheme.m
-@@ -201,7 +201,13 @@ registerBundledFonts(NSBundle *bundle)
+@@ -253,7 +253,13 @@ registerBundledFonts(NSBundle *bundle)
    if (fontsRegistered)
      return;
    dir = [[bundle resourcePath] stringByAppendingPathComponent: @"Fonts"];
@@ -16,7 +16,7 @@ index 9edca73..c55ff5b 100644
      {
        fontsRegistered = YES;
      }
-@@ -1034,7 +1040,13 @@ croRectIsDrawn(NSRect r)
+@@ -1121,7 +1127,13 @@ croRectIsDrawn(NSRect r)
       Probing first keeps the common case at a single enumeration. */
    if (fontsRegistered && [NSFont fontWithName: @"CromaticaSans-Regular" size: 12] == nil)
      {
@@ -30,9 +30,9 @@ index 9edca73..c55ff5b 100644
 +        [fonts enumerateFontsAndFamilies];
        NSDebugLLog(@"Cromatica", @"refreshed the font cache for the bundled fonts");
      }
-   {
+   CRO_PERF_END("ActivateFontProbe");
 diff --git a/theme/CromaticaToken.m b/theme/CromaticaToken.m
-index f5276ff..3a98c33 100644
+index b63b22f..e6f92ee 100644
 --- a/theme/CromaticaToken.m
 +++ b/theme/CromaticaToken.m
 @@ -18,7 +18,12 @@
@@ -47,8 +47,8 @@ index f5276ff..3a98c33 100644
 +#endif
  #import <GNUstepGUI/GSTheme.h>
  #import "CromaticaWindow.h"
- 
-@@ -467,6 +472,24 @@ croButtonTitle(id self, SEL _cmd, NSAttributedString *t, NSRect f, NSView *v)
+ extern BOOL CromaticaIsOnToggle(NSCell *cell);   /* CromaticaTheme.m, CMP-05 */
+@@ -485,6 +490,24 @@ croButtonTitle(id self, SEL _cmd, NSAttributedString *t, NSRect f, NSView *v)
   * colour instead. The tinted copy is made once per image, colour and
   * representation, straight from the pixels (no offscreen window). */
  static IMP stockButtonImage;
@@ -73,7 +73,7 @@ index f5276ff..3a98c33 100644
  static NSMapTable *croTintedIcons;   /* image (weak) -> colour key -> image */
  
  static BOOL
-@@ -487,7 +510,7 @@ croImageIsSymbolic(NSImage *img)
+@@ -505,7 +528,7 @@ croImageIsSymbolic(NSImage *img)
      return YES;
    if (!looked)
      {
@@ -83,7 +83,7 @@ index f5276ff..3a98c33 100644
      }
    return trIsSymbolic != NULL && trIsSymbolic(img);
 diff --git a/theme/CromaticaWindow.m b/theme/CromaticaWindow.m
-index 086ffe0..690a28e 100644
+index dc70ce8..3dc4193 100644
 --- a/theme/CromaticaWindow.m
 +++ b/theme/CromaticaWindow.m
 @@ -32,8 +32,12 @@
@@ -213,7 +213,7 @@ index 086ffe0..690a28e 100644
  static BOOL
  croDebugMenu(void)
  {
-@@ -911,6 +987,13 @@ static const CGFloat CroPlaneMaxW = 320;
+@@ -915,6 +991,13 @@ static const CGFloat CroPlaneMaxW = 320;
   * passes presses to the window only in the frame and a 12 pt band
   * outside it, which is where the edges resize from then. */
  - (void) updateShadow
@@ -227,7 +227,7 @@ index 086ffe0..690a28e 100644
  {
    Display *d = croDisplay();
    Window xw = (d != NULL && window != nil) ? croXWindow(window) : None;
-@@ -935,6 +1018,7 @@ static const CGFloat CroPlaneMaxW = 320;
+@@ -939,6 +1022,7 @@ static const CGFloat CroPlaneMaxW = 320;
        XFree(data);
      }
  }
@@ -236,7 +236,7 @@ index 086ffe0..690a28e 100644
  - (BOOL) resizesOutside
  {
 diff --git a/theme/GNUmakefile b/theme/GNUmakefile
-index 490dbfc..7373bbf 100644
+index 227e305..2957b2b 100644
 --- a/theme/GNUmakefile
 +++ b/theme/GNUmakefile
 @@ -5,7 +5,11 @@ BUNDLE_EXTENSION = .theme

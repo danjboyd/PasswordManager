@@ -64,7 +64,7 @@ The owner also accepted these five additions to the spec:
 | Trellis | commit 44ab34e4, the newest one published |
 | gnustep-packager | v0.1.20 |
 | Performance Dashboard | v0.1.16 |
-| Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) at d2eb21e6, which has the three fixes this app needed |
+| Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) at 5280b3a |
 
 Set `GNUSTEP_CONFIG_FILE` to the toolchain's own `GNUstep.conf` when running an
 app. Without it, GNUstep can't find its display backend. The AppImage needs the

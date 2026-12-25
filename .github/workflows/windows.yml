@@ -12,7 +12,7 @@ concurrency:
 env:
   GNUSTEP: https://github.com/danjboyd/gnustep-cli-new/releases/download/v0.1.16
   TRELLIS: 44ab34e4
-  CROMATICA: d2eb21e6
+  CROMATICA: 5280b3a
 jobs:
   command:
     runs-on: windows-2025
