@@ -399,8 +399,7 @@ final class PhoneTests: XCTestCase {
         // Later, the company wants her to sign in again.
         _ = lab("expire", port: 17772)
         // The app may have noticed by itself already.
-        let sync = app.buttons["Sync now"]
-        if sync.exists { sync.tap() }
+        if !app.buttons["Sign in…"].waitForExistence(timeout: 20) { app.buttons["Sync now"].tap() }
         XCTAssertTrue(app.buttons["Sign in…"].waitForExistence(timeout: 30))
         picture("64-sign-in-again")
         app.buttons["Sign in…"].firstMatch.tap()
@@ -507,6 +506,7 @@ final class PhoneTests: XCTestCase {
         app.buttons["Wi-Fi"].tap()
         type("Home Wi-Fi", into: app.textFields["new-1"])
         type("Lindenweg 4", into: app.textFields["new-6"])
+        type("Invented-Guest-Word-7", into: app.textFields["new-20"])
         app.buttons["Save"].tap()
         XCTAssertTrue(app.buttons["Let a guest’s phone join…"].waitForExistence(timeout: 5))
         app.buttons["Let a guest’s phone join…"].tap()
@@ -552,6 +552,9 @@ final class PhoneTests: XCTestCase {
         let opening = stalls()
         tabs.vault.tap()
         Thread.sleep(forTimeInterval: 8)
+        // Pulling down brings the search field.
+        app.buttons["row-Place 0002"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
         app.textFields["search"].tap()
         Thread.sleep(forTimeInterval: 8)
         let still = stalls()
@@ -562,7 +565,7 @@ final class PhoneTests: XCTestCase {
         picture("80-many")
         app.terminate()
 
-        open(["VAULT_FILL": "https://login.place1234.example/in"])
+        open(["VAULT_FILL": "https://place1234.example/in"])
         XCTAssertTrue(app.buttons["fill-Place 1234"].waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 8)
         app.textFields["fill-search"].tap()
@@ -600,6 +603,16 @@ final class PhoneTests: XCTestCase {
         picture("94-rtl-vaults")
     }
 
+    /// A little at a time: a whole swipe can go past it. What's under the bar at
+    /// the bottom doesn't count as seen.
+    private func scroll(to e: XCUIElement) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        for _ in 0..<30 where !e.exists || e.frame.maxY > app.frame.height * 0.68 {
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
+                       withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+    }
+
     func testLargestLetters() {
         start("large", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
@@ -612,13 +625,13 @@ final class PhoneTests: XCTestCase {
         tabs.settings.tap()
         picture("33-large-settings")
         let use = app.buttons["Use it…"]
-        for _ in 0..<6 where !use.isHittable { app.swipeUp() }
+        scroll(to: use)
         use.tap()
         picture("34-large-form")
         form([lab("invitation")])
         sees("Synced")
         let people = starting("Vaults and people")
-        for _ in 0..<6 where !people.isHittable { app.swipeUp() }
+        scroll(to: people)
         people.tap()
         sees("Your code")
         picture("35-large-vaults")

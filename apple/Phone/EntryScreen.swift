@@ -3,6 +3,7 @@ import SwiftUI
 struct EntryScreen: View {
     let key: String, from: String
     let leave: () -> Void
+    @Environment(\.dynamicTypeSize) private var letters
     @EnvironmentObject private var model: Model
     @State private var editing: VKField?
     @State private var text = ""
@@ -148,13 +149,19 @@ struct EntryScreen: View {
         Text(words).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.quiet)
     }
 
+    /// Beside each other, or below in the largest letters: beside its buttons,
+    /// a password was one letter wide there.
+    private var beside: AnyLayout {
+        letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+    }
+
     private func line(_ f: VKField, _ e: VKEntry) -> some View {
         let has = e.has(f), hides = VKFieldIsHidden(f), open = shown.contains(f.rawValue)
         let old = f == .password && fresh != nil
 
         return VStack(alignment: .leading, spacing: 5) {
             label(old ? "Old password" : VKFieldLabel(f))
-            HStack(spacing: 8) {
+            beside {
                 Button { edit(f, e) } label: {
                     if f == .oneTimeCode, has {
                         TimelineView(.periodic(from: .now, by: 1)) { _ in
@@ -220,7 +227,7 @@ struct EntryScreen: View {
             if earlier {
                 ForEach(e.earlier, id: \.index) { old in
                     let id = -1 - old.index, open = shown.contains(id)
-                    HStack(spacing: 8) {
+                    beside {
                         VStack(alignment: .leading) {
                             Text(open ? e.earlier(old.index) : "••••••••••").font(Look.text(17))
                             label(old.when)
@@ -300,7 +307,7 @@ struct EntryScreen: View {
 
         return VStack(alignment: .leading, spacing: 5) {
             label("New password")
-            HStack(spacing: 8) {
+            beside {
                 TextField("New password", text: new).secretTyping().croField(focused: true)
                     .accessibilityIdentifier("new-password")
                 Junction(parts: [.init(symbol: "doc.on.doc", says: "Copy new password", family: .ivory) {

@@ -132,6 +132,9 @@ group(NSMenu *bar, NSString *title)
       [me forgetSettings];
       /* After the main window has changed too. */
       dispatch_async(dispatch_get_main_queue(), ^{ [me forgetMeasuredText]; });
+      /* And once more for what was still being drawn. */
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(),
+        ^{ [me forgetMeasuredText]; });
     }];
   for (NSString *name in @[NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
                            NSWorkspaceSessionDidResignActiveNotification])
