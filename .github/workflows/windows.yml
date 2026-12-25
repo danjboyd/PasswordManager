@@ -123,7 +123,7 @@ jobs:
           cargo build --locked --release -p vault-ffi -p vault
           rm -rf desktop/Vault.app desktop/obj
           make -C desktop TARGET=../$R TRELLIS="$(cd ../trellis; pwd)" 2>&1 | tail -5
-          TRELLIS="$(cd ../trellis; pwd)" bash desktop/package/windows/stage.sh desktop/package/windows/dist/stage
+          TRELLIS="$(cd ../trellis; pwd)" CROMATICA="$(cd ../cromatica; pwd)" bash desktop/package/windows/stage.sh desktop/package/windows/dist/stage
       - name: An MSI of it
         if: "!cancelled()"
         shell: pwsh

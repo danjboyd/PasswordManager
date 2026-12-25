@@ -119,8 +119,17 @@ group(NSMenu *menu, NSString *title)
 
 - (void) applicationDidFinishLaunching: (NSNotification *)n
 {
+  NSRect screen = [[_window screen] ?: [NSScreen mainScreen] visibleFrame], f = [_window frame];
+
   [_first show];
+  /* On a small screen, no part of it is under the taskbar. */
+  if (NSWidth(screen) > 0 && (NSHeight(f) > NSHeight(screen) || NSWidth(f) > NSWidth(screen)))
+    [_window setFrame: NSMakeRect(NSMinX(screen), NSMinY(screen), MIN(NSWidth(f), NSWidth(screen)),
+                                  MIN(NSHeight(f), NSHeight(screen))) display: NO];
   [_window center];
+  f = [_window frame];
+  if (NSWidth(screen) > 0 && (NSMinY(f) < NSMinY(screen) || NSMaxY(f) > NSMaxY(screen)))
+    [_window setFrameOrigin: NSMakePoint(NSMinX(f), NSMaxY(screen) - NSHeight(f))];
   [_window makeKeyAndOrderFront: nil];
   [_first screenDidAppear];
   _timer = [NSTimer scheduledTimerWithTimeInterval: 1 target: self selector: @selector(tick:)

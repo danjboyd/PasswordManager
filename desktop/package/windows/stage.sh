@@ -1,11 +1,11 @@
 #!/bin/bash
 # Lay out the Windows app with everything it needs: GNUstep, Trellis and their
 # libraries. Run it in the toolchain's own shell. Usage: stage.sh FOLDER
-# TRELLIS is a built checkout. The app must be built first, optimized.
+# TRELLIS and CROMATICA are built checkouts. The app must be built first, optimized.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 stage=$(mkdir -p "$1" && cd "$1" && pwd)
-trellis=${TRELLIS:?}
+trellis=${TRELLIS:?} cromatica=${CROMATICA:?}
 clang=/clang64
 rm -rf "${stage:?}"/*
 bin=$stage/runtime/bin system=$stage/runtime/System licenses=$stage/metadata/licenses
@@ -16,6 +16,7 @@ cp -r "$here/../../Vault.app" "$stage/app/"
 gs=$clang/lib/GNUstep
 for d in libgnustep-back-032.bundle GSPrinting; do cp -r "$gs/Bundles/$d" "$system/Library/Bundles/"; done
 for d in ColorPickers Fonts Images KeyBindings PostScript; do [[ ! -d $gs/$d ]] || cp -r "$gs/$d" "$system/Library/"; done
+mkdir -p "$system/Library/Themes"; cp -r "$cromatica/theme/Cromatica.theme" "$system/Library/Themes/"
 for d in gnustep-base gnustep-gui; do cp -r "$gs/Libraries/$d" "$system/Library/Libraries/"; done
 cp $clang/bin/{gdnc,gpbs,make_services}.exe "$system/Tools/"
 cp $clang/bin/defaults.exe "$bin/"
@@ -54,10 +55,13 @@ END
 
 cp "$here/../../../LICENSE" "$licenses/Vault.txt"
 cp "$trellis/COPYING.LIB" "$licenses/LGPL-2.1.txt"
+cp "$cromatica/NOTICE" "$licenses/Cromatica.txt"
+cp "$cromatica/theme/Resources/Fonts/OFL.txt" "$licenses/CromaticaSans-OFL.txt"
 cp -r $clang/share/licenses "$licenses/libraries"
 cat >"$licenses/GNUstep.txt" <<'END'
 GNUstep's base, gui and back libraries, Copyright the Free Software Foundation,
-Inc., and Trellis: LGPL-2.1-or-later, see LGPL-2.1.txt.
+Inc., Trellis and the Cromatica theme: LGPL-2.1-or-later, see LGPL-2.1.txt.
+Cromatica has changes for Windows: .github/cromatica-windows.patch in our source.
 The tools gdnc, gpbs, make_services and defaults: GPL-3.0-or-later.
 libobjc2, Copyright David Chisnall and contributors: MIT.
 libdispatch, Copyright Apple Inc. and the Swift project authors: Apache-2.0

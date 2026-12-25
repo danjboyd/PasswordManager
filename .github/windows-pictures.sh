@@ -25,13 +25,19 @@ if ($what -eq "lock") {
   [W.U]::SendMessageW($w, 0x2B1, [IntPtr]7, [IntPtr]::Zero) | Out-Null
 }
 if ($what -eq "clear") { (New-Object -ComObject Shell.Application).MinimizeAll() }
-if ($what -eq "click") {
+if ($what -eq "click" -or $what -eq "drag") {
   Add-Type -Namespace W -Name M -MemberDefinition @"
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);
 "@
-  $x, $y = $value -split ","; [W.M]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300
-  [W.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  $x, $y, $rest = $value -split ","; [W.M]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300
+  [W.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+  if ($what -eq "drag") {
+    $fx, $fy, $tx, $ty = $value -split "," | ForEach-Object { [int]$_ }
+    foreach ($i in 1..10) { Start-Sleep -Milliseconds 60; [W.M]::SetCursorPos($fx + ($tx - $fx) * $i / 10, $fy + ($ty - $fy) * $i / 10) | Out-Null }
+    Start-Sleep -Milliseconds 300
+  }
+  [W.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 if ($what -eq "clip") { "the clipboard has: " + [System.Windows.Forms.Clipboard]::GetText() }
 X
@@ -57,5 +63,9 @@ if [ -d "$theme" ]; then
   ps click 500,690; sleep 1; ps shot "$P\\11-theme-locked.png"
   ps type "invented passphrase{ENTER}"; sleep 5; ps shot "$P\\12-theme-list.png"
   ps type "^n"; sleep 3; ps shot "$P\\13-theme-new.png"
+  # Move it, fill the screen and come back.
+  ps drag 307,85,247,45; sleep 1; ps shot "$P\\14-moved.png"
+  ps click 827,32; sleep 2; ps shot "$P\\15-filled.png"
+  ps click 940,30; sleep 2; ps shot "$P\\16-back.png"
   kill -0 $app && echo "still running"; tail -30 pictures/log-cromatica.txt; kill $app
 fi
