@@ -38,7 +38,7 @@ Start-Process $link[0].FullName; Start-Sleep 15; shot "20-installed"
 $app = Get-Process Vault -ErrorAction SilentlyContinue | Where-Object Path -Like "*Vault.app*"
 if (!$app) { throw "the app isn't running" }
 keys "{ENTER}"; keys "invented passphrase{TAB}invented passphrase{ENTER}" 8; keys "{TAB}{TAB}{ENTER}" 3
-keys "^n"; keys "Mail{TAB}anna"; keys "{ENTER}" 3; keys "^b"; shot "21-used"
+keys "^n"; keys "Mail{TAB}anna"; keys "{ENTER}" 3; keys "^c"; shot "21-used"
 $clip = [System.Windows.Forms.Clipboard]::GetText()
 if ($clip.Length -lt 12) { throw "no password was copied" }
 $db = Get-ChildItem $data -Recurse -Filter "Vault.db" | Select-Object -First 1
