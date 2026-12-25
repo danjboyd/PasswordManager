@@ -13,3 +13,15 @@ fn a_damaged_file_is_refused_not_a_crash() {
     let r = keepass::read(&file, "x", None, VaultId([7; 16]));
     assert!(matches!(r, Err(Error::Unreadable(_))));
 }
+
+#[test]
+fn an_old_file_that_takes_forever_is_refused() {
+    // KeePass 1, whose header has the rounds at a fixed place.
+    let mut file = vec![0xde; 300];
+    file[..12].copy_from_slice(&[3, 217, 162, 154, 101, 251, 75, 181, 1, 0, 3, 0]);
+    file[120..124].copy_from_slice(&u32::MAX.to_le_bytes());
+    let Err(Error::Unreadable(why)) = keepass::read(&file, "x", None, VaultId([7; 16])) else {
+        panic!("it should be refused");
+    };
+    assert!(why.contains("too long"), "{why}");
+}

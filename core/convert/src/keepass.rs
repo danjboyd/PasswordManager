@@ -103,6 +103,11 @@ impl Cost {
         let Some((start, mut rest)) = file.split_first_chunk::<12>() else {
             return c;
         };
+        // KeePass 1 has no fields, only places.
+        if start[4..8] == [0x65, 0xfb, 0x4b, 0xb5] {
+            c.rounds = file.get(120..124).map_or(0, |b| number(&[b, &[0; 4]].concat()));
+            return c;
+        }
         let new = start[10] >= 4;
         while let Some((&id, after)) = rest.split_first() {
             rest = after;
