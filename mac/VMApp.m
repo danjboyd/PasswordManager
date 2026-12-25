@@ -107,6 +107,7 @@ group(NSMenu *bar, NSString *title)
 {
   NSNotificationCenter *w = [[NSWorkspace sharedWorkspace] notificationCenter];
   VKVault *vault = _vault;
+  __weak VMApp *me = self;
 
   (void)n;
   [_main showWindow: nil];
@@ -123,6 +124,9 @@ group(NSMenu *bar, NSString *title)
   }];
   [[NSNotificationCenter defaultCenter] addObserverForName: VKVaultDidChangeNotification object: vault
     queue: nil usingBlock: ^(NSNotification *c) { (void)c; [VMKeeper suggestFrom: vault]; }];
+  /* It's made anew when it's wanted, so nothing of the vault stays in it. */
+  [[NSNotificationCenter defaultCenter] addObserverForName: VKVaultDidLockNotification object: vault
+    queue: nil usingBlock: ^(NSNotification *c) { (void)c; [me forgetSettings]; }];
   for (NSString *name in @[NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
                            NSWorkspaceSessionDidResignActiveNotification])
     [w addObserver: self selector: @selector(away:) name: name object: nil];
@@ -130,6 +134,16 @@ group(NSMenu *bar, NSString *title)
   [[NSDistributedNotificationCenter defaultCenter] addObserver: self selector: @selector(away:)
     name: @"com.apple.screenIsLocked" object: nil
     suspensionBehavior: NSNotificationSuspensionBehaviorDeliverImmediately];
+}
+
+- (void) forgetSettings
+{
+  NSWindow *w = [_settings window];
+
+  if ([w attachedSheet] != nil)
+    [w endSheet: [w attachedSheet] returnCode: NSModalResponseCancel];
+  [w orderOut: nil];
+  _settings = nil;
 }
 
 - (void) away: (NSNotification *)n

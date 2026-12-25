@@ -245,6 +245,8 @@
     }
   else
     {
+      NSText *typing = [w fieldEditor: NO forObject: nil];
+
       [_card setKey: nil];
       _selected = nil;
       _items = @[];
@@ -252,6 +254,10 @@
       _search = nil;
       [w setToolbar: nil];
       [w setContentViewController: _first];
+      [typing setString: @""];
+      [[w undoManager] removeAllActions];
+      /* The old list and card still have names and sites in them. */
+      [self makeBody];
       [_first show];
     }
   [w setFrame: f display: YES];
