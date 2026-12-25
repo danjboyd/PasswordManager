@@ -779,7 +779,10 @@ sameStop(NSView *a, NSView *b)
     [VTFind(card, @"where") setStringValue: [NSString stringWithFormat: @"%@ · %lu %@", in.name,
       (unsigned long)[in.people count], [in.people count] == 1 ? @"person" : @"people"]];
   if (!deleted)
-    [self onClick: VTFind(card, @"plane") do: ^{ [me edit: VKFieldTitle]; } label: @"Change the name"];
+    {
+      [self onClick: VTFind(card, @"plane") do: ^{ [me edit: VKFieldTitle]; } label: @"Change the name"];
+      [(NSView *)VTFind(card, @"plane") setToolTip: @"Click to change the name"];
+    }
   if (_editing == VKFieldTitle)
     [lines addSubview: [self inputFor: VKFieldTitle text: e.title]];
   for (NSNumber *n in VKFieldsOfKind(e.kind))
@@ -806,7 +809,8 @@ sameStop(NSView *a, NSView *b)
 
   if (_generated != nil)
     {
-      [(TRBoxView *)card setHidden: YES forSubview: foot];
+      /* Only its margin is left. */
+      [(TRBoxView *)card setStyleDeclarations: @"padding: 7px" forSubview: foot];
       return;
     }
   f = [self make: deleted ? @"deleted-foot" : @"view-foot"];
@@ -832,9 +836,11 @@ sameStop(NSView *a, NSView *b)
 
 - (void) addLine: (VKField)field of: (VKEntry *)e to: (TRBoxView *)lines
 {
-  NSView *l = [self make: @"line"];
   BOOL has = [e hasField: field], hidden = VKFieldIsHidden(field);
-  BOOL shown = [_revealed containsObject: @(field)], deleted = [_vault showsDeleted], replacing;
+  BOOL shown = [_revealed containsObject: @(field)], deleted = [_vault showsDeleted];
+  /* A site asks for the old password beside the new one. */
+  BOOL replacing = field == VKFieldPassword && _generated != nil;
+  NSView *l = [self make: deleted || replacing ? @"still-line" : @"line"];
   NSTextField *value = VTFind(l, @"value");
   NSString *text = @"";
   __weak VTMain *me = self;
@@ -843,8 +849,6 @@ sameStop(NSView *a, NSView *b)
     text = [e textForField: field];
   VTHide(l, @"dots", !(has && hidden && !shown) || field == VKFieldOneTimeCode);
   VTHide(l, @"value", has && hidden && !shown && field != VKFieldOneTimeCode);
-  /* A site asks for the old password beside the new one. */
-  replacing = field == VKFieldPassword && _generated != nil;
   [VTFind(l, @"key") setStringValue: replacing ? @"Old password" : VKFieldLabel(field)];
   if (field == VKFieldOneTimeCode)
     {
@@ -858,8 +862,16 @@ sameStop(NSView *a, NSView *b)
        || field == VKFieldSite || field == VKFieldCategory);
   VTHide(l, @"open", !(has && field == VKFieldSite) || [self siteOf: e] == nil);
   if (!deleted && !replacing)
-    [self onClick: VTFind(l, @"valueBox") do: ^{ [me edit: field]; }
-            label: [@"Change " stringByAppendingString: [VKFieldLabel(field) lowercaseString]]];
+    {
+      [self onClick: VTFind(l, @"valueBox") do: ^{ [me edit: field]; }
+              label: [@"Change " stringByAppendingString: [VKFieldLabel(field) lowercaseString]]];
+      [(NSView *)VTFind(l, @"valueBox") setToolTip: has ? @"Click to change it" : @"Click to add it"];
+      if (!has)
+        {
+          VTHide(l, @"value", YES);
+          VTHide(l, @"none", NO);
+        }
+    }
   [lines addSubview: l];
   if (field == VKFieldOneTimeCode)
     [self refreshCode];

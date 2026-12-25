@@ -211,6 +211,17 @@
 <template id="line">
   <row class="line">
     <label id="key" class="k"/>
+    <row id="valueBox" class="value change"><label id="none" class="v faint" hidden="yes">Add…</label><label id="value" class="v" wraps="yes"/><label id="dots" class="dots" a11y-label="Hidden">••••••••••</label></row>
+    <button id="show" class="icon" bordered="no" icon="vault-eye" a11y-label="Show" action="showField:"/>
+    <button id="copy" class="icon" bordered="no" icon="vault-copy" a11y-label="Copy" action="copyField:"/>
+    <button id="open" class="icon" bordered="no" icon="vault-open" a11y-label="Open the site" action="openSite:"/>
+  </row>
+</template>
+
+<!-- The same, where a click changes nothing. -->
+<template id="still-line">
+  <row class="line">
+    <label id="key" class="k"/>
     <row id="valueBox" class="value"><label id="value" class="v" wraps="yes"/><label id="dots" class="dots" a11y-label="Hidden">••••••••••</label></row>
     <button id="show" class="icon" bordered="no" icon="vault-eye" a11y-label="Show" action="showField:"/>
     <button id="copy" class="icon" bordered="no" icon="vault-copy" a11y-label="Copy" action="copyField:"/>
@@ -452,7 +463,9 @@
   .line { min-height: 48px; gap: 12px; align-items: center; border-bottom: 1px solid var(--tr-cro-rule, var(--tr-border)); }
   .k { flex: none; width: 106px; font-size: 16px; color: var(--tr-cro-muted, GrayText); }
   .value { flex: 1; min-width: 0; min-height: 34px; margin-left: -8px; padding-left: 8px; align-items: center; border-radius: 3px; }
+  .change:hover { background-color: var(--tr-cro-petrol-tint, var(--tr-cro-inspector, Window)); }
   .v { flex: 1; min-width: 0; margin: 4px 0; font-size: 17px; color: var(--tr-cro-ink, CanvasText); }
+  .faint { color: var(--tr-cro-muted, GrayText); }
   .dots { flex: 1; font-size: 34px; color: var(--tr-cro-ink, CanvasText); }
   .icon { flex: none; width: 34px; height: 34px; color: var(--tr-cro-muted, GrayText); }
   .edit { border-bottom: none; padding: 6px 0; }
