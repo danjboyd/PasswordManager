@@ -7,6 +7,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 #import <objc/runtime.h>
+#include <dlfcn.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <malloc/malloc.h>
@@ -384,6 +385,8 @@ main(int argc, const char **argv)
       if (argc != 3)
         return 2;
       setvbuf(stdout, NULL, _IOLBF, 0);
+      printf("      caches %s be told that memory is low\n",
+        dlsym(RTLD_DEFAULT, "cache_simulate_memory_warning_event") != NULL ? "can" : "can't");
       for (const char *p = argv[2]; *p != 0 && count < most; p += *p == ',')
         {
           for (unsigned int b; *p != 0 && *p != ',' && sscanf(p, "%2x", &b) == 1; p += 2)

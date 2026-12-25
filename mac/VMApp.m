@@ -1,3 +1,4 @@
+#include <dlfcn.h>
 #import "VMApp.h"
 #import "VMKeeper.h"
 
@@ -154,14 +155,22 @@ group(NSMenu *bar, NSString *title)
   _settings = nil;
 }
 
-/* AppKit keeps the texts it measured last, and has no call to forget them. So
- * give it others until ours are gone. */
+/* AppKit keeps the texts it measured last, and has no call to forget them. Most
+ * are in an NSCache, which empties itself when memory runs low: the system's
+ * cache library can be told that it does. That call isn't documented, so do
+ * without if it's gone. The rest goes when AppKit gets other texts. */
 - (void) forgetMeasuredText
 {
   NSTextField *one = [NSTextField labelWithString: @""], *more = [NSTextField wrappingLabelWithString: @""];
 
   if ([_vault isUnlocked])
     return;
+  {
+    void (*low)(uint64_t) = (void (*)(uint64_t))dlsym(RTLD_DEFAULT, "cache_simulate_memory_warning_event");
+
+    for (uint64_t level = 1; low != NULL && level <= 4; level *= 2)
+      low(level);
+  }
   for (int i = 0; i < 40; i++)
     @autoreleasepool
       {
