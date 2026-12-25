@@ -131,24 +131,25 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
   size_t _size;
 }
 
+/* -UTF8String would leave a copy that nobody can wipe. */
 - (void) fold: (NSArray<NSString *> *)parts
 {
   char *at;
 
   for (NSString *p in parts)
-    _size += strlen([VKFolded(p) UTF8String] ?: "") + 1;
+    _size += [p maximumLengthOfBytesUsingEncoding: NSUTF8StringEncoding] * 2 + 2;
   _folded = at = calloc(1, _size + 1);
   for (NSString *p in parts)
     {
-      const char *u = [VKFolded(p) UTF8String] ?: "";
-      size_t n = strlen(u);
-
       if (at == NULL)
         return;
-      memcpy(at, u, n);
-      at[n] = '\n';
-      at += n + 1;
+      if ([p length] > 0
+          && [VKFolded(p) getCString: at maxLength: _size - (size_t)(at - _folded) encoding: NSUTF8StringEncoding])
+        at += strlen(at);
+      *at++ = '\n';
     }
+  if (at != NULL)
+    *at = 0;
 }
 
 - (BOOL) has: (const char *)word

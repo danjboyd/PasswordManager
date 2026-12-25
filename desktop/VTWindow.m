@@ -5,7 +5,43 @@
 #include <shellapi.h>
 #endif
 
+/* What the taskbar or panel leaves free. */
+NSRect
+VTFreePart(NSScreen *screen)
+{
+#ifdef _WIN32
+  /* GNUstep's Windows part gives the whole screen. */
+  NSRect whole = [screen frame];
+  CGFloat high = GetSystemMetrics(SM_CYSCREEN), k = high > 0 ? NSHeight(whole) / high : 0;
+  RECT r;
+
+  if (k > 0 && SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0))
+    return NSMakeRect(r.left * k, (high - r.bottom) * k, (r.right - r.left) * k, (r.bottom - r.top) * k);
+#endif
+  return [screen visibleFrame];
+}
+
 @implementation VTWindow
+{
+  NSRect _before, _zoomed;
+}
+
+/* GNUstep's own fills the whole screen, taskbar too, and doesn't come back. On
+ * Linux the desktop does it, and this is only for one that doesn't. */
+- (void) zoom: (id)sender
+{
+  NSRect f = [self frame];
+
+  if (NSWidth(_before) > 0 && fabs(NSWidth(f) - NSWidth(_zoomed)) < 2 && fabs(NSHeight(f) - NSHeight(_zoomed)) < 2)
+    {
+      [self setFrame: _before display: YES];
+      _before = NSZeroRect;
+      return;
+    }
+  _before = f;
+  [self setFrame: VTFreePart([self screen] ?: [NSScreen mainScreen]) display: YES];
+  _zoomed = [self frame];
+}
 
 - (void) sendEvent: (NSEvent *)e
 {

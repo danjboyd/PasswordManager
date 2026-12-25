@@ -27,6 +27,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable TRMarkupDocument *) showScreen: (NSString *)name owner: (id<VTScreen>)owner;
 @end
 
+/* What the taskbar or panel leaves free. */
+NSRect VTFreePart(NSScreen *screen);
+
 /* A pop-up that changes with the arrows, as its menu can't take the keyboard. */
 @interface VTChooser : NSPopUpButton
 /* Make one that Trellis loaded into this. */

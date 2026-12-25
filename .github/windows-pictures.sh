@@ -69,10 +69,16 @@ if [ -d "$theme" ]; then
   # Move it, fill the screen and come back.
   ps drag 307,30,277,50; sleep 1; ps shot "$P\\14-moved.png"
   ps click 847,50; sleep 2; ps shot "$P\\15-filled.png"
-  ps click 940,30; sleep 2; ps shot "$P\\16-back.png"
+  ps click 947,38; sleep 2; ps shot "$P\\16-back.png"
   kill -0 $app && echo "still running"; tail -30 pictures/log-cromatica.txt; kill $app; sleep 2
-  # On a screen that's set to 150%, and dark.
-  start "$(cygpath -m "$PWD/$theme")" large "-GSScaleFactor 1.5 -CromaticaAppearance dark"; ps shot "$P\\17-large.png"
-  ps click 500,350; ps type "invented passphrase{ENTER}"; sleep 5; ps shot "$P\\18-large-list.png"
+  # The dialog of a runner that made its paging file may be in front.
+  ps clear; sleep 2
+  # On a screen that's set to 150%, and dark. Then at 200%.
+  start "$(cygpath -m "$PWD/$theme")" large "-GSScaleFactor 1.5 -CromaticaAppearance dark"; sleep 2; ps shot "$P\\17-large.png"
+  ps click 500,425; ps type "invented passphrase{ENTER}"; sleep 7; ps shot "$P\\18-large-list.png"
+  ps type "^n"; sleep 3; ps shot "$P\\19-large-new.png"
+  kill $app; sleep 2
+  start "$(cygpath -m "$PWD/$theme")" larger "-GSScaleFactor 2"; sleep 2; ps shot "$P\\22-larger.png"
+  ps click 500,425; ps type "invented passphrase{ENTER}"; sleep 7; ps shot "$P\\23-larger-list.png"
   kill $app
 fi

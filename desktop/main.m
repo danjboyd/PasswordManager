@@ -127,25 +127,9 @@ group(NSMenu *menu, NSString *title)
                                                name: VKVaultDidLockNotification object: _vault];
 }
 
-/* What the taskbar or panel leaves free. */
-static NSRect
-freePart(NSScreen *screen)
-{
-#ifdef _WIN32
-  /* GNUstep's Windows part gives the whole screen. */
-  NSRect whole = [screen frame];
-  CGFloat high = GetSystemMetrics(SM_CYSCREEN), k = high > 0 ? NSHeight(whole) / high : 0;
-  RECT r;
-
-  if (k > 0 && SystemParametersInfoW(SPI_GETWORKAREA, 0, &r, 0))
-    return NSMakeRect(r.left * k, (high - r.bottom) * k, (r.right - r.left) * k, (r.bottom - r.top) * k);
-#endif
-  return [screen visibleFrame];
-}
-
 - (void) applicationDidFinishLaunching: (NSNotification *)n
 {
-  NSRect screen = freePart([_window screen] ?: [NSScreen mainScreen]), f = [_window frame];
+  NSRect screen = VTFreePart([_window screen] ?: [NSScreen mainScreen]), f = [_window frame];
 
   /* The theme and what draws were loaded after the start, and others may be. */
   VTWipeEverywhere();
@@ -245,7 +229,9 @@ forgetDrawnText(void)
   for (int i = 0; i < 2000; i++)
     @autoreleasepool
       {
-        (void)[[NSString stringWithFormat: @"%d", i] sizeWithAttributes: look];
+        /* Long, and not only in ASCII: a short one leaves the end of what was
+           there before it. */
+        (void)[[NSString stringWithFormat: i % 2 ? @"%0100d" : @"%0100d…", i] sizeWithAttributes: look];
       }
 }
 

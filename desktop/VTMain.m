@@ -103,6 +103,9 @@ static NSString *const draftKey = @"draft";
       NSString *name = [NSString stringWithUTF8String: property_getName(all[i])];
       id v = [self valueForKey: name];
 
+      /* The toolkit may keep one of them a little longer. */
+      if ([v isKindOfClass: [NSTextField class]])
+        [v setStringValue: @""];
       if ([v isKindOfClass: [NSView class]] || [v isKindOfClass: [TRDialog class]])
         [self setValue: nil forKey: name];
     }
