@@ -9,11 +9,12 @@
 #else
 #define EXE @""
 #include <X11/Xlib.h>
-#import <GNUstepGUI/GSDisplayServer.h>
 
-@interface GSDisplayServer (Clicks)
+/* From GNUstepGUI/GSDisplayServer.h, which our warnings don't let us include. */
+@protocol VTClicks <NSObject>
 - (void) initializeMouse;
 @end
+extern id<VTClicks> GSCurrentServer(void);
 #endif
 
 /* VTWipe.c */
@@ -158,7 +159,7 @@ group(NSMenu *menu, NSString *title)
 - (void) readyForClicks
 {
 #ifndef _WIN32
-  GSDisplayServer *server = GSCurrentServer();
+  id<VTClicks> server = GSCurrentServer();
 
   if ([server respondsToSelector: @selector(initializeMouse)])
     [server initializeMouse];
