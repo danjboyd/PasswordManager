@@ -37,7 +37,7 @@
   NSViewController *_body;
   VMFirst *_first;
   NSTextField *_message, *_reminder;
-  NSButton *_undo;
+  NSButton *_undo, *_answer;
   NSPopUpButton *_vaults;
   NSSearchToolbarItem *_search;
   BOOL _filling;
@@ -147,7 +147,9 @@
   _undo = VMButton(@"Undo", self, @selector(undo:));
   [_undo setControlSize: NSControlSizeSmall];
   [gap setContentHuggingPriority: 1 forOrientation: NSLayoutConstraintOrientationHorizontal];
-  bar = [NSStackView stackViewWithViews: @[_message, _undo, gap, _reminder]];
+  _answer = VMButton(@"", self, @selector(answer:));
+  [_answer setControlSize: NSControlSizeSmall];
+  bar = [NSStackView stackViewWithViews: @[_message, _undo, _answer, gap, _reminder]];
   [bar setEdgeInsets: NSEdgeInsetsMake(0, 14, 0, 14)];
   for (NSView *v in @[[_split view], bar])
     {
@@ -297,13 +299,118 @@
       _filling = NO;
       [_card refresh];
     }
-  [_message setStringValue: [_vault message]];
-  [_undo setHidden: ![_vault messageHasUndo]];
+  {
+    NSString *title = nil, *notice = [self noticeWithButton: &title];
+
+    /* What just happened comes first, while it can be taken back. */
+    if ([_vault messageHasUndo])
+      notice = nil;
+    [_message setStringValue: notice ?: [_vault message]];
+    [_undo setHidden: ![_vault messageHasUndo]];
+    [_answer setHidden: notice == nil];
+    if (notice != nil)
+      [_answer setTitle: title];
+  }
   [_reminder setStringValue: [_vault reminder]];
   [_card refreshCode];
   [self refreshVaults];
   [[self window] setSubtitle: [_vault showsDeleted] ? @"Recently deleted"
     : [_vault mainServer].address != nil ? [_vault mainServer].title : @"This " VK_HERE];
+}
+
+/* Something that needs this person, with a button that starts it. */
+- (NSString *) noticeWithButton: (NSString **)title
+{
+  for (VKVaultInfo *v in [_vault vaults])
+    if (v.recoveryWasUsed)
+      {
+        *title = @"See who";
+        return [NSString stringWithFormat: @"Recovery was used on %@.", v.name];
+      }
+  if (![_vault isSigningIn])
+    for (VKServer *v in [_vault servers])
+      if (v.state == VKSyncSignIn)
+        {
+          *title = @"Sign in…";
+          return [[_vault servers] count] < 2
+            ? @"Sign in at work again to keep syncing. Everything here still opens."
+            : [NSString stringWithFormat: @"Sign in to %@ again to keep syncing. Everything here still opens.", v.title];
+        }
+  return nil;
+}
+
+- (void) answer: (id)sender
+{
+  VMSettings *s = _settings != nil ? _settings() : nil;
+
+  (void)sender;
+  for (VKVaultInfo *v in [_vault vaults])
+    if (v.recoveryWasUsed)
+      {
+        [s.vaults showPeopleOf: v.key];
+        [s showTab: 3];
+        return;
+      }
+  for (VKServer *v in [_vault servers])
+    if (v.state == VKSyncSignIn)
+      {
+        [s showTab: 2];
+        [s.servers signInAgain: v];
+        return;
+      }
+}
+
+/* The vaults an entry could go to from the one it's in. */
+- (NSArray *) othersThan: (NSString *)vault
+{
+  return [[_vault vaults] filteredArrayUsingPredicate:
+    [NSPredicate predicateWithFormat: @"hasLeft == NO AND key != %@", vault ?: @""]];
+}
+
+- (IBAction) moveEntry: (id)sender
+{
+  VKRow *r = _selected != nil ? [_vault rowForKey: _selected] : nil;
+  VKVaultInfo *from = [_vault vaultForKey: r.vaultKey ?: @""];
+  NSArray *to = [self othersThan: r.vaultKey];
+  NSPopUpButton *p = [[NSPopUpButton alloc] initWithFrame: NSZeroRect pullsDown: NO];
+  NSAlert *a = [NSAlert new];
+  NSString *seen = @"Everyone in that vault will be able to see and change it.", *key = r.key;
+  NSUInteger alone = 0;
+
+  (void)sender;
+  if (r == nil || r.isDraft || [to count] == 0)
+    return;
+  [_card commit];
+  for (VKVaultInfo *v in to)
+    {
+      alone += v.isPrivate ? 1 : 0;
+      [[p menu] addItemWithTitle: v.isPrivate ? v.name : [NSString stringWithFormat: @"%@ (%lu %@)", v.name,
+        (unsigned long)[v.people count], [v.people count] == 1 ? @"person" : @"people"] action: NULL keyEquivalent: @""];
+    }
+  if (alone > 0)
+    seen = alone == [to count] ? @"Only you will see it there."
+      : @"Everyone in that vault will be able to see and change it, if it’s a shared one.";
+  [p setAccessibilityLabel: @"Vault"];
+  [p sizeToFit];
+  [a setMessageText: [NSString stringWithFormat: @"Move %@ to another vault", r.title]];
+  [a setInformativeText: from.isPrivate ? seen
+    : [seen stringByAppendingFormat: @" People in %@ may still know it.", from.name]];
+  [a setAccessoryView: p];
+  [a addButtonWithTitle: @"Move"];
+  [a addButtonWithTitle: @"Cancel"];
+  [a beginSheetModalForWindow: [self window] completionHandler: ^(NSModalResponse answer) {
+    NSInteger i = [p indexOfSelectedItem];
+    NSError *error = nil;
+    NSString *new;
+
+    if (answer != NSAlertFirstButtonReturn || i < 0 || ![self->_vault isUnlocked])
+      return;
+    new = [self->_vault moveKey: key toVault: [to[(NSUInteger)i] key] error: &error];
+    if (![self check: new != nil error: error])
+      return;
+    [self refresh];
+    [self selectKey: [self indexOf: new] >= 0 ? new : [self firstKey]];
+  }];
 }
 
 /* Rows are made anew only when something in the vault changed. */
@@ -756,6 +863,8 @@
 
       return [_vault canUndo] || ([f isKindOfClass: [NSTextView class]] && [[(NSTextView *)f undoManager] canUndo]);
     }
+  if (a == @selector(moveEntry:))
+    return entry && ![_vault showsDeleted] && [[self othersThan: r.vaultKey] count] > 0;
   if (a == @selector(deleteEntry:))
     return entry && ![_vault showsDeleted];
   if (a == @selector(copyMain:))

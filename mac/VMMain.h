@@ -3,8 +3,11 @@
 #import <AppKit/AppKit.h>
 #import "VKVault.h"
 #import "VMCard.h"
+#import "VMPage.h"
 
 NS_ASSUME_NONNULL_BEGIN
+
+@class VMSettings;
 
 @interface VMMain : NSWindowController <NSToolbarDelegate, NSTableViewDataSource, NSTableViewDelegate,
   NSSearchFieldDelegate, NSMenuItemValidation, NSWindowDelegate>
@@ -29,6 +32,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) exportKeePass: (nullable id)sender;
 - (IBAction) exportCSV: (nullable id)sender;
 - (IBAction) saveCopy: (nullable id)sender;
+- (IBAction) moveEntry: (nullable id)sender;
+/* The Settings window, for what needs this person. */
+@property (copy, nonatomic, nullable) VMSettings *(^settings)(void);
 @end
 
 /* Unlocking, and the first time. */
@@ -42,6 +48,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype) initWithVault: (VKVault *)vault;
 - (void) refresh;
 - (void) showTab: (NSInteger)tab;
+@property (readonly) VMServers *servers;
+@property (readonly) VMVaults *vaults;
 @end
 
 /* Make a recovery code and show it once, with a button that prints it.

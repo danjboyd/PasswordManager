@@ -378,6 +378,8 @@ NSString *const VMDraftKey = @"draft";
       [changed setBezelStyle: NSBezelStyleAccessoryBarAction];
       [changed setEnabled: [e.earlier count] > 0];
       foot = [NSStackView stackViewWithViews: @[first, changed, gap]];
+      if ([[[_vault vaults] filteredArrayUsingPredicate: [NSPredicate predicateWithFormat: @"hasLeft == NO"]] count] > 1)
+        [foot insertArrangedSubview: VMButton(@"Move…", nil, @selector(moveEntry:)) atIndex: 1];
       if ([e hasField: f] && [[e choicesForField: f] count] < 2)
         {
           NSButton *copy = VMButton(e.kind == VKKindCard ? @"Copy number" : e.kind == VKKindNote

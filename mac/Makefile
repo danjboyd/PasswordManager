@@ -7,7 +7,7 @@ SIGN := -
 ROOT := ..
 RUST := $(ROOT)/target/release
 KIT := $(addprefix $(ROOT)/VaultKit/,VKVault.m VKServer.m VKWords.m VKSync.m)
-APP := VMApp.m VMMain.m VMCard.m VMFirst.m VMSettings.m VMLook.m VMKeeper.m VMChoose.m
+APP := VMApp.m VMMain.m VMCard.m VMFirst.m VMSettings.m VMLook.m VMKeeper.m VMChoose.m VMPage.m VMServers.m VMVaults.m
 FILL := Fill/VFController.m VMChoose.m VMKeeper.m VMLook.m
 FLAGS := -fobjc-arc -Wall -Wextra -Werror -O2 -g -mmacosx-version-min=26.0 -I. -I$(ROOT)/VaultKit \
   -I$(ROOT)/core/ffi/include
@@ -46,7 +46,10 @@ build/pictures-test: rust Tests/pictures.m $(APP) $(KIT)
 
 pictures: build/pictures-test
 	rm -rf build/pictures && mkdir -p build/pictures
-	./build/pictures-test $(RUST)/vault $(ROOT)/apple/Fonts build/pictures
+	cd $(ROOT) && cargo build --locked --release --example small-server -p vault-sync
+	$(RUST)/examples/small-server 17771 & one=$$!; $(RUST)/examples/small-server 17772 & two=$$!; \
+	  trap "kill $$one $$two" EXIT; \
+	  ./build/pictures-test $(RUST)/vault $(ROOT)/apple/Fonts build/pictures
 
 clean:
 	rm -rf build

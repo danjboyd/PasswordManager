@@ -62,6 +62,7 @@ group(NSMenu *bar, NSString *title)
   [m addItem: [NSMenuItem separatorItem]];
   add(m, @"Copy Sign-in Name", @selector(copyUsername:), @"b", _main);
   add(m, @"Copy One-Time Code", @selector(copyCode:), @"t", _main);
+  add(m, @"Move to Another Vault…", @selector(moveEntry:), @"", _main);
   [add(m, @"Delete Password", @selector(deleteEntry:), @"\b", _main) setKeyEquivalentModifierMask: cmd];
   [m addItem: [NSMenuItem separatorItem]];
   add(m, @"Find", @selector(focusSearch:), @"f", _main);
@@ -97,6 +98,8 @@ group(NSMenu *bar, NSString *title)
   _vault = [[VKVault alloc] initWithPath: [VMKeeper path]
                                vaultTool: tool];
   _main = [[VMMain alloc] initWithVault: _vault];
+  __weak VMApp *me = self;
+  [_main setSettings: ^VMSettings *{ [me showSettings: nil]; return me.settings; }];
   [self makeMenu];
 }
 
@@ -142,7 +145,15 @@ group(NSMenu *bar, NSString *title)
   if (![_vault isUnlocked])
     return;
   if (_settings == nil)
-    _settings = [[VMSettings alloc] initWithVault: _vault];
+    {
+      __weak VMMain *main = _main;
+
+      _settings = [[VMSettings alloc] initWithVault: _vault];
+      [_settings.vaults setOpen: ^(NSString *key) {
+        [main selectKey: key];
+        [main showWindow: nil];
+      }];
+    }
   [_settings refresh];
   [_settings showWindow: nil];
 }

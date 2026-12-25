@@ -1,6 +1,7 @@
 #import "VMMain.h"
 #import "VMLook.h"
 #import "VMKeeper.h"
+#import "VMPage.h"
 
 static const NSInteger waits[] = { 60, 300, 900, 3600 };
 static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes", @"1 hour" };
@@ -11,9 +12,7 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
   NSTabViewController *_tabs;
   NSPopUpButton *_wait;
   NSButton *_finger, *_suggest;
-  NSTextField *_about, *_copyAbout, *_words;
-  NSStackView *_servers;
-  NSString *_drawn;              /* what the servers' tab shows now */
+  NSTextField *_about, *_copyAbout;
 }
 
 - (instancetype) initWithVault: (VKVault *)vault
@@ -30,7 +29,10 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
   [_tabs setTabStyle: NSTabViewControllerTabStyleToolbar];
   [self tab: @"Locking" symbol: @"lock" view: [self locking]];
   [self tab: @"Recovery" symbol: @"lifepreserver" view: [self recovery]];
-  [self tab: @"Servers" symbol: @"server.rack" view: [self serverTab]];
+  _servers = [[VMServers alloc] initWithVault: vault];
+  _vaults = [[VMVaults alloc] initWithVault: vault];
+  [self tab: @"Servers" symbol: @"server.rack" page: _servers];
+  [self tab: @"Vaults" symbol: @"person.2" page: _vaults];
   [w setContentViewController: _tabs];
   [w center];
   [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(refresh)
@@ -42,7 +44,6 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
 - (void) tab: (NSString *)title symbol: (NSString *)symbol view: (NSStackView *)view
 {
   NSViewController *c = [NSViewController new];
-  NSTabViewItem *i;
 
   [view setOrientation: NSUserInterfaceLayoutOrientationVertical];
   [view setAlignment: NSLayoutAttributeLeading];
@@ -50,6 +51,13 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
   [view setEdgeInsets: NSEdgeInsetsMake(20, 24, 24, 24)];
   [[[view widthAnchor] constraintEqualToConstant: 520] setActive: YES];
   [c setView: view];
+  [self tab: title symbol: symbol page: c];
+}
+
+- (void) tab: (NSString *)title symbol: (NSString *)symbol page: (NSViewController *)c
+{
+  NSTabViewItem *i;
+
   [c setTitle: title];
   i = [NSTabViewItem tabViewItemWithViewController: c];
   [i setLabel: title];
@@ -105,30 +113,21 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
     VMButton(@"Save a copy…", self, @selector(saveCopy:))]];
 }
 
-- (NSStackView *) serverTab
-{
-  _servers = [NSStackView new];
-  [_servers setOrientation: NSUserInterfaceLayoutOrientationVertical];
-  [_servers setAlignment: NSLayoutAttributeLeading];
-  [_servers setSpacing: 6];
-  [[[_servers widthAnchor] constraintEqualToConstant: 472] setActive: YES];
-  _words = [self words: @""];
-  return [NSStackView stackViewWithViews: @[_servers, _words]];
-}
-
 /* ---- Showing ---- */
 
 - (void) refresh
 {
-  NSMutableString *now = [NSMutableString string];
   BOOL open = [_vault isUnlocked];
 
   if (!open)
     {
-      [[self window] orderOut: nil];
-      _drawn = nil;
-      for (NSView *v in [[_servers arrangedSubviews] copy])
-        [v removeFromSuperview];
+      NSWindow *w = [self window];
+
+      while ([w attachedSheet] != nil)
+        [w endSheet: [w attachedSheet] returnCode: NSModalResponseCancel];
+      [w orderOut: nil];
+      [_servers clear];
+      [_vaults clear];
       return;
     }
   [_finger setHidden: ![VMKeeper canAsk]];
@@ -144,75 +143,11 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
   [_copyAbout setStringValue: [_vault hasSavedCopy]
     ? @"You saved one. Save another now and then, so that it holds your newer passwords."
     : @"An encrypted file with everything in it. Your recovery code opens it, without any server."];
-  for (VKServer *s in [_vault servers])
-    {
-      [now appendFormat: @"%@|%@|%@|%@\n", s.key, s.title, s.stateText, s.problem];
-      for (VKDevice *d in s.devices)
-        [now appendFormat: @"  %@|%@\n", d.key, d.name];
-    }
-  if ([now isEqual: _drawn])
-    return;
-  _drawn = now;
-  for (NSView *v in [[_servers arrangedSubviews] copy])
-    [v removeFromSuperview];
-  for (VKServer *s in [_vault servers])
-    [self drawServer: s];
-}
-
-- (NSButton *) button: (NSString *)title action: (SEL)action server: (VKServer *)s item: (NSString *)item
-{
-  NSButton *b = VMButton(title, self, action);
-
-  [b setControlSize: NSControlSizeSmall];
-  [[b cell] setRepresentedObject: item != nil ? @[s.key, item] : @[s.key]];
-  return b;
-}
-
-- (VKServer *) serverOf: (NSButton *)b { return [_vault serverForKey: [[b cell] representedObject][0]]; }
-
-- (void) drawServer: (VKServer *)s
-{
-  if (s.address == nil)
-    {
-      [_servers addArrangedSubview: [self heading: @"Not connected"]];
-      [_servers addArrangedSubview: [self words: @"Your passwords are on this Mac only. A server brings them"
-        @" to your other computers. It never sees what’s in them."]];
-      [_servers addArrangedSubview: [self button: @"Connect with an invitation…" action: @selector(connect:)
-                                          server: s item: nil]];
-      return;
-    }
-  [_servers addArrangedSubview: [self heading: s.title]];
-  [_servers addArrangedSubview: [self words: [s.problem length] > 0 ? s.problem
-    : [NSString stringWithFormat: @"%@ · %@", s.stateText, s.address]]];
-  for (VKDevice *d in s.devices)
-    {
-      NSTextField *l = VMLabel(d.isThis ? [d.name stringByAppendingString: @" (this Mac)"] : d.name,
-                               [NSFont systemFontOfSize: 13], [NSColor labelColor]);
-      NSButton *b = [self button: @"Remove…" action: @selector(removeDevice:) server: s item: d.key];
-
-      [b setHidden: d.isThis];
-      [b setAccessibilityLabel: [@"Remove " stringByAppendingString: d.name]];
-      [_servers addArrangedSubview: [NSStackView stackViewWithViews: @[l, b]]];
-    }
-  if (!s.isElsewhere)
-    {
-      NSStackView *row = [NSStackView stackViewWithViews: @[
-        [self button: @"Let a computer in…" action: @selector(letIn:) server: s item: nil],
-        [self button: @"Sync now" action: @selector(syncNow:) server: s item: nil]]];
-
-      [_servers addArrangedSubview: row];
-      [_servers setCustomSpacing: 18 afterView: row];
-    }
+  [_servers refresh];
+  [_vaults refresh];
 }
 
 /* ---- Doing ---- */
-
-- (void) tell: (NSString *)words
-{
-  [_words setStringValue: words];
-  if ([words length] > 0)
-    [_vault say: words];
-}
 
 - (void) pickWait: (id)sender
 {
@@ -220,7 +155,7 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
 
   (void)sender;
   if (![_vault rememberLockAfter: waits[MAX(0, [_wait indexOfSelectedItem])] error: &error])
-    [self tell: [error localizedDescription]];
+    [self alert: [error localizedDescription]];
 }
 
 - (void) pickFinger: (id)sender
@@ -300,73 +235,6 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
 {
   (void)sender;
   VMSaveCopy([self window], _vault, ^(NSString *words) { [self alert: words]; });
-}
-
-- (void) connect: (NSButton *)b
-{
-  VKServer *s = [self serverOf: b];
-
-  VMAsk([self window], @"Connect a server", @"Paste the invitation its administrator gave you.",
-        @[@"Invitation"], NO, @"Connect", ^(NSArray *v) {
-    [self tell: @"Connecting…"];
-    [s joinWithInvitation: v[0] done: ^(NSError *error) {
-      [self tell: error != nil ? [error localizedDescription] : @"Connected."];
-    }];
-  });
-}
-
-- (void) syncNow: (NSButton *)b { [[self serverOf: b] syncNow]; }
-
-- (void) letIn: (NSButton *)b
-{
-  VKServer *s = [self serverOf: b];
-
-  VMAsk([self window], @"Let a computer in", @"Type the code that your other computer shows.",
-        @[@"Code"], NO, @"Go on", ^(NSArray *v) {
-    [self tell: @"Looking for it…"];
-    [s findComputerWithCode: v[0] done: ^(VKAsking *who, NSError *error) {
-      NSAlert *a = [NSAlert new];
-
-      [self tell: who == nil ? [error localizedDescription] : @""];
-      if (who == nil || ![self->_vault isUnlocked])
-        return;
-      [a setMessageText: [NSString stringWithFormat: @"Let “%@” in?", who.name]];
-      [a setInformativeText: @"It will be able to read all your passwords."];
-      [a addButtonWithTitle: @"Let it in"];
-      [a addButtonWithTitle: @"Cancel"];
-      [a beginSheetModalForWindow: [self window] completionHandler: ^(NSModalResponse r) {
-        if (r == NSAlertFirstButtonReturn)
-          [s letIn: who done: ^(NSError *e) {
-            [self tell: e != nil ? [e localizedDescription] : @"It’s in."];
-          }];
-      }];
-    }];
-  });
-}
-
-- (void) removeDevice: (NSButton *)b
-{
-  VKServer *s = [self serverOf: b];
-  NSString *key = [[b cell] representedObject][1];
-  NSAlert *a = [NSAlert new];
-
-  for (VKDevice *d in s.devices)
-    if ([d.key isEqual: key])
-      {
-        [a setMessageText: [NSString stringWithFormat: @"Remove “%@”?", d.name]];
-        [a setInformativeText: [d.letIn count] == 0
-          ? @"It gets nothing new from now on. What it already has stays on it, so change important passwords."
-          : [NSString stringWithFormat: @"It gets nothing new from now on, and neither do those it let in: %@."
-              @" What they already have stays on them.", [d.letIn componentsJoinedByString: @", "]]];
-      }
-  [[a addButtonWithTitle: @"Remove"] setHasDestructiveAction: YES];
-  [a addButtonWithTitle: @"Cancel"];
-  [a beginSheetModalForWindow: [self window] completionHandler: ^(NSModalResponse r) {
-    if (r == NSAlertFirstButtonReturn)
-      [s removeDevice: key done: ^(NSError *e) {
-        [self tell: e != nil ? [e localizedDescription] : @"Removed."];
-      }];
-  }];
 }
 
 @end

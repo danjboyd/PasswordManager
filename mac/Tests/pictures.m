@@ -181,6 +181,141 @@ fillFrom(VKVault *app)
   check([app letGoOfKey: NULL] && ![app isHeld], @"it can be turned off");
 }
 
+/* Ask a small server (core/sync/examples/small-server.rs) to do something. */
+static NSString *
+lab(int port, NSString *what)
+{
+  NSTask *t = [NSTask new];
+  NSPipe *p = [NSPipe pipe];
+  NSData *d;
+
+  [t setExecutableURL: [NSURL fileURLWithPath: @"/usr/bin/curl"]];
+  [t setArguments: @[@"-sf", [NSString stringWithFormat: @"http://127.0.0.1:%d/lab/%@", port, what]]];
+  [t setStandardOutput: p];
+  check([t launchAndReturnError: NULL], [@"the small server is asked for " stringByAppendingString: what]);
+  d = [[p fileHandleForReading] readDataToEndOfFile];
+  [t waitUntilExit];
+  check([t terminationStatus] == 0, [@"it did: " stringByAppendingString: what]);
+  return [[NSString alloc] initWithData: d encoding: NSUTF8StringEncoding];
+}
+
+/* Fill in the question over a window, and press one of its buttons. */
+static void
+answer(NSWindow *w, NSArray *texts, NSString *go)
+{
+  __block NSWindow *s = nil;
+  NSArray *f;
+
+  if (!until(^{ s = [w attachedSheet]; return (BOOL)(s != nil && button(s, go) != nil); }))
+    {
+      check(NO, [NSString stringWithFormat: @"something asks for “%@”", go]);
+      return;
+    }
+  f = [all([s contentView], [NSTextField class]) filteredArrayUsingPredicate:
+    [NSPredicate predicateWithFormat: @"isEditable == YES"]];
+  for (NSUInteger i = 0; i < [texts count]; i++)
+    [f[i] setStringValue: texts[i]];
+  press(s, go);
+}
+
+/* Servers, shared vaults and a work account, with people who really answer. */
+static void
+people(VMApp *app, NSString *entry)
+{
+  VMMain *m = app.main;
+  VKVault *v = app.vault;
+  VMSettings *settings;
+  NSWindow *w = [m window], *s;
+  NSString *code;
+
+  VMOpenPage = ^BOOL(NSURL *url) {
+    /* A browser that signs in at once. */
+    return [NSTask launchedTaskWithExecutableURL: [NSURL fileURLWithPath: @"/usr/bin/curl"]
+      arguments: @[@"-sL", @"-o", @"/dev/null", [url absoluteString]] error: NULL terminationHandler: nil] != nil;
+  };
+  [app showSettings: nil];
+  settings = app.settings;
+  s = [settings window];
+  [settings showTab: 2];
+  picture(s, @"20-not-connected");
+  press(s, @"Use it…");
+  answer(s, @[lab(17771, @"invitation")], @"Connect");
+  check(until(^{ return says(s, @"Synced"); }), @"an invitation connects it");
+  press(s, [@"Open " stringByAppendingString: [v mainServer].title]);
+  picture(s, @"21-server");
+  code = [v personCode];
+
+  (void)lab(17771, [@"family?" stringByAppendingString: code]);
+  [settings showTab: 3];
+  check(until(^{ return says(s, @"Family"); }), @"a vault that someone shares appears");
+  picture(s, @"22-vaults");
+  press(s, @"People Family");
+  (void)lab(17771, @"rescue");
+  check(until(^{ return says(w, @"Recovery was used on Family"); }), @"the main window says that recovery was used");
+  check(until(^{ return says(s, @"Your company can recover this vault"); }), @"and the vault says that it can be");
+  picture(s, @"23-recovery");
+  [m showWindow: nil];
+  picture(w, @"24-notice");
+  press(w, @"See who");
+  press(s, @"I know why");
+  check(until(^{ return (BOOL)!says(w, @"Recovery was used"); }), @"it's said until this person knows why");
+  press(s, @"Back");
+  press(s, @"New vault…");
+  answer(s, @[@"Holiday"], @"Make it");
+  check(until(^{ return says(s, @"Owner"); }), @"a new vault has its owner in it");
+  press(s, @"Add someone…");
+  answer(s, @[@"AAAA-AAAA-AAAA-AAAA-AAAA", @"Bo"], @"Add");
+  check(until(^{ return (BOOL)([s attachedSheet] != nil && button([s attachedSheet], @"Add") != nil); }),
+        @"a wrong code comes back to be corrected");
+  picture([s attachedSheet] ?: s, @"25-wrong-code");
+  answer(s, @[lab(17771, @"person"), @"Bo"], @"Add");
+  check(until(^{ return says(s, @"Bo"); }), @"the right one lets him in");
+  picture(s, @"26-people");
+
+  [m showWindow: nil];
+  [m selectKey: entry];
+  press(w, @"Move…");
+  {
+    NSWindow *q = [w attachedSheet];
+    NSPopUpButton *p = [all([q contentView], [NSPopUpButton class]) firstObject];
+
+    for (NSString *t in [p itemTitles])
+      if ([t hasPrefix: @"Holiday"])
+        [p selectItemWithTitle: t];
+    picture(q ?: w, @"27-move");
+    press(q, @"Move");
+  }
+  check(until(^{ return [lab(17771, @"sees") containsString: @"Mail"]; }), @"what moves there, he can see");
+  picture(w, @"28-shared-entry");
+
+  [m showWindow: nil];
+  [settings showWindow: nil];
+  press(s, @"Remove… Bo");
+  picture([s attachedSheet] ?: s, @"29-remove");
+  answer(s, @[], @"Remove Bo");
+  check(until(^{ return says(s, @"Change these"); }) && says(s, @"Mail"), @"what he saw is listed when he's removed");
+  picture(s, @"30-change-these");
+
+  [settings showTab: 2];
+  press(s, @"Back");
+  press(s, @"Add… another server");
+  answer(s, @[@"Work"], @"Go on");
+  press(s, @"Sign in… with a work account");
+  answer(s, @[@"http://localhost:17772"], @"Go on");
+  check(until(^{ return (BOOL)(says(s, @"Bring my servers with me") && [s attachedSheet] == nil); }),
+        @"a work account connects another server");
+  picture(s, @"31-two-servers");
+  press(s, @"Open Work");
+  (void)lab(17772, @"expire");
+  press(s, @"Sync now");
+  check(until(^{ return says(w, @"Sign in to Work again"); }), @"the main window says when to sign in again");
+  picture(s, @"32-sign-in-again");
+  press(w, @"Sign in…");
+  check(until(^{ return (BOOL)!says(w, @"Sign in to Work again"); }), @"and that's done with one button");
+  check(until(^{ return says(s, @"Synced"); }), @"then it syncs again");
+  [s orderOut: nil];
+}
+
 static void
 run(VMApp *app)
 {
@@ -330,6 +465,11 @@ run(VMApp *app)
   [[app.settings window] orderOut: nil];
 
   fillFrom(v);
+  people(app, mail);
+  mail = nil;
+  for (VKRow *r in [v rows])
+    if ([r.title isEqual: @"Mail"])
+      mail = r.key;
 
   [NSApp setAppearance: [NSAppearance appearanceNamed: NSAppearanceNameDarkAqua]];
   [m selectKey: mail];
