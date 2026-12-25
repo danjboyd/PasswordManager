@@ -92,6 +92,9 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
    for a face or a finger, and an extension reads the file beside the app. Is a login ever
    offered to a page that isn't its owner's? Whoever can take that key from the system can
    open this device's file without the passphrase. Does the spec say so plainly enough?
+16. **After locking.** We search each app's memory for planted names and passwords, and throw
+   away or push out what the toolkits keep (DECISIONS.md, "What stays in memory after
+   locking"). What would you look for that we don't?
 
 ## What we've done ourselves
 
@@ -99,8 +102,9 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 - Random days on three computers, with failures and restores, through a simulated and
   a real server.
 - The vault file and the server's database, stopped dead at each write step.
-- Four security reviews of our own code, on December 24, 2026. DECISIONS.md lists what
-  they found. Three of the findings were critical, which is why we want an outside one.
+- Five security reviews of our own code, on December 24 and 25, 2026. DECISIONS.md lists
+  what they found. Three of the findings were critical, which is why we want an outside one.
+- A search of the apps' memory after locking, on Linux and macOS.
 - Coverage-guided fuzzing of every format, import and server answer (`fuzz/`).
 - Test vectors, and the separate Python reader.
 - `cargo deny` for known faults in what we use. `cargo vet` is set up, but passes only

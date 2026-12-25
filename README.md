@@ -53,7 +53,22 @@ out to build without. To use a PIN on Debian or Ubuntu, install `tpm-udev`, then
 administrator runs `sudo usermod -aG tss NAME`, and that person signs in again.
 
 `desktop/package/` makes the installers: an AppImage and a Debian package. Each brings its
-own GNUstep. `machine-test.sh` tries one on a clean machine.
+own GNUstep. `machine-test.sh` tries one on a clean machine. Nothing is published yet, and
+neither is signed.
+
+| | To install | To remove |
+| --- | --- | --- |
+| AppImage | Nothing: make it executable and start it | Delete the file |
+| Debian package | `sudo apt install ./vault-app_*.deb` | `sudo apt remove vault-app` |
+
+Removing the app leaves your vault, in `~/.local/share/Vault`.
+
+## Build the Windows app
+
+`.github/workflows/windows.yml` has every step, from an empty Windows machine to an MSI made
+with gnustep-packager. `desktop/package/windows/` has its parts, and `try.ps1` installs it,
+uses it and removes it. The MSI isn't signed, so Windows warns about it. It needs no
+administrator, and removing it leaves your vault.
 
 ## Build the Mac and iPhone apps
 
@@ -64,6 +79,8 @@ iPhone app in Apple's simulator.
 make -C mac              # mac/build/Vault.app, signed for this Mac only
 make -C mac SIGN="Apple Development: …"   # the same with Touch ID and password filling
 make -C mac pictures     # drives it and keeps pictures of its screens
+make -C mac leftovers    # looks for names and passwords in its memory after locking
+make -C mac many         # times it with 5,000 entries
 xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination 'name=iPhone 17'
 ```
 
