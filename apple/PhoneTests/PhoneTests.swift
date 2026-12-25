@@ -508,6 +508,87 @@ final class PhoneTests: XCTestCase {
         picture("77-guest")
     }
 
+    /// The longest stall in the last 6 seconds (ms), memory now and at most (MB).
+    private func stalls() -> [Int] {
+        app.staticTexts["stalls"].label.split(separator: " ").compactMap { Int($0) }
+    }
+
+    /// The workflow makes a vault with 5,000 entries on the Mac, and the
+    /// simulator can read it there.
+    func testManyEntries() throws {
+        guard let made = ProcessInfo.processInfo.environment["VAULT_MANY"] else { throw XCTSkip("no big vault here") }
+        func open(_ more: [String: String] = [:]) {
+            app = XCUIApplication()
+            app.launchEnvironment = ["VAULT_FILE": made, "VAULT_TIME": "1"].merging(more) { $1 }
+            app.launch()
+        }
+        open()
+        type("invented passphrase\n", into: app.secureTextFields["secret-0"])
+        XCTAssertTrue(app.buttons["row-Place 0000"].waitForExistence(timeout: 60))
+        tabs.settings.tap()
+        let face = starting("Face ID")
+        try XCTSkipUnless(face.waitForExistence(timeout: 5), "this simulator has no face")
+        face.tap()
+        type("invented passphrase", into: app.secureTextFields["ask-0"])
+        app.buttons["Turn on"].tap()
+        XCTAssertTrue(starting("Suggestions above").waitForExistence(timeout: 60))
+        app.buttons["Lock now"].tap()
+        XCTAssertTrue(app.buttons["Use Face ID"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 7)
+        app.buttons["Use Face ID"].tap()
+        allowFaces()
+        XCTAssertTrue(tabs.vault.waitForExistence(timeout: 20))
+        let opening = stalls()
+        tabs.vault.tap()
+        Thread.sleep(forTimeInterval: 8)
+        app.textFields["search"].tap()
+        Thread.sleep(forTimeInterval: 8)
+        let still = stalls()
+        app.textFields["search"].typeText("place 1234")
+        XCTAssertTrue(app.buttons["row-Place 1234"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1.2)
+        let typing = stalls()
+        picture("80-many")
+        app.terminate()
+
+        open(["VAULT_FILL": "https://login.place1234.example/in"])
+        XCTAssertTrue(app.buttons["fill-Place 1234"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 8)
+        app.textFields["fill-search"].tap()
+        app.textFields["fill-search"].typeText("place 4321")
+        XCTAssertTrue(app.buttons["fill-Place 4321"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 1.2)
+        let filling = stalls()
+        picture("81-many-fill")
+        let words = "opening \(opening), still \(still), searching \(typing), filling \(filling)"
+        let a = XCTAttachment(string: words)
+        a.name = "82-times"
+        a.lifetime = .keepAlways
+        add(a)
+        print("TIMES " + words)
+        XCTAssertLessThan(typing[0], 150, words)
+        XCTAssertLessThan(filling[2], 120, words)
+    }
+
+    func testRightToLeft() {
+        start("rtl", extra: ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"])
+        XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
+        picture("90-rtl-welcome")
+        makeVault()
+        addLogin("Electric company", "anna@example.com")
+        picture("91-rtl-list")
+        app.buttons["row-Electric company"].tap()
+        picture("92-rtl-entry")
+        tabs.settings.tap()
+        picture("93-rtl-settings")
+        app.buttons["Use it…"].tap()
+        form([lab("invitation")])
+        sees("Synced")
+        starting("Vaults and people").tap()
+        sees("Your code")
+        picture("94-rtl-vaults")
+    }
+
     func testLargestLetters() {
         start("large", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
@@ -519,5 +600,14 @@ final class PhoneTests: XCTestCase {
         picture("32-large-entry")
         tabs.settings.tap()
         picture("33-large-settings")
+        app.buttons["Use it…"].tap()
+        picture("34-large-form")
+        form([lab("invitation")])
+        sees("Synced")
+        let people = starting("Vaults and people")
+        for _ in 0..<6 where !people.isHittable { app.swipeUp() }
+        people.tap()
+        sees("Your code")
+        picture("35-large-vaults")
     }
 }

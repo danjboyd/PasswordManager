@@ -15,6 +15,9 @@ struct VaultApp: App {
                 if phase != .active { Cover() }
             }
             .environmentObject(model)
+            #if DEBUG
+            .overlay(alignment: .bottomLeading) { if ProcessInfo.processInfo.environment["VAULT_TIME"] != nil { Stalls() } }
+            #endif
             // From the Camera: a page waits for a password. Nothing is done with
             // it until someone unlocks the vault, looks and says so.
             .onOpenURL { model.link = $0 }
@@ -53,6 +56,49 @@ private struct FillTrial: View {
             Text(verbatim: "\(given)").accessibilityIdentifier("given")
         } else {
             FillScreen(vault: vault, pages: [page], wants: .password, wanted: nil) { given = $0; vault.lock() }
+        }
+    }
+}
+#endif
+
+#if DEBUG
+/// For the tests: the longest time without a new picture in the last 6 seconds,
+/// in milliseconds, and the memory that the system counts, in megabytes.
+private struct Stalls: View {
+    @StateObject private var watch = Watch()
+
+    var body: some View {
+        Text(verbatim: watch.words).font(.system(size: 6)).allowsHitTesting(false).accessibilityIdentifier("stalls")
+    }
+
+    @MainActor
+    final class Watch: NSObject, ObservableObject {
+        @Published var words = "0 0 0"
+        private var link: CADisplayLink?
+        private var last = CACurrentMediaTime()
+        private var worst = [Double](repeating: 0, count: 7)
+        private var second = 0
+
+        override init() {
+            super.init()
+            link = CADisplayLink(target: self, selector: #selector(frame))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        @objc private func frame() {
+            let now = CACurrentMediaTime()
+            worst[0] = max(worst[0], now - last)
+            last = now
+            guard Int(now) != second else { return }
+            second = Int(now)
+            var i = task_vm_info_data_t()
+            var n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+            _ = withUnsafeMutablePointer(to: &i) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) }
+            }
+            words = "\(Int((worst.max() ?? 0) * 1000)) \(i.phys_footprint >> 20) \(i.ledger_phys_footprint_peak >> 20)"
+            worst.insert(0, at: 0)
+            worst.removeLast()
         }
     }
 }

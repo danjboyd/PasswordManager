@@ -54,7 +54,7 @@ jobs:
         run: |
           app=build/Build/Products/Release-iphoneos/Vault.app
           test -d "$app" || { ls build/Build/Products/*; exit 1; }
-          ! grep -rlE 'VAULT_(FILE|FILL|FRESH|SCAN|LINK)' "$app"
+          ! grep -rlE 'VAULT_(FILE|FILL|FRESH|SCAN|LINK|TIME)' "$app"
       - name: Drive it in the simulator
         run: |
           xcrun simctl list devices available | grep iPhone
@@ -74,6 +74,15 @@ jobs:
           target/debug/examples/small-server 17771 & one=$!
           target/debug/examples/small-server 17772 & two=$!
           trap 'kill $faces $one $two' EXIT
+          # A vault with 5,000 invented entries.
+          cargo build --locked -q --release -p vault
+          mkdir -p "$RUNNER_TEMP/many"; export VAULT_FILE=$RUNNER_TEMP/many/Vault.db
+          python3 -c "
+          print('title,username,password,url')
+          for i in range(5000): print(f'Place {i:04d},user{i}@mail.example,invented-{i:04d},https://place{i:04d}.example')" >many.csv
+          printf 'invented passphrase\ninvented passphrase\n' | target/release/vault start
+          printf 'invented passphrase\n' | target/release/vault import many.csv | tail -1
+          export TEST_RUNNER_VAULT_MANY=$VAULT_FILE; unset VAULT_FILE
           # Signed for the simulator only, so that the app and its extension share a folder.
           xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination "id=$id" \
             -derivedDataPath build -resultBundlePath phone.xcresult \
