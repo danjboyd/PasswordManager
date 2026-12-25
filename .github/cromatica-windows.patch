@@ -1,3 +1,22 @@
+diff --git a/theme/CromaticaTheme.m b/theme/CromaticaTheme.m
+index 9edca73..44928e2 100644
+--- a/theme/CromaticaTheme.m
++++ b/theme/CromaticaTheme.m
+@@ -1034,7 +1034,13 @@ croRectIsDrawn(NSRect r)
+      Probing first keeps the common case at a single enumeration. */
+   if (fontsRegistered && [NSFont fontWithName: @"CromaticaSans-Regular" size: 12] == nil)
+     {
+-      [[GSFontEnumerator sharedEnumerator] refreshFontCache];
++      GSFontEnumerator *fonts = [GSFontEnumerator sharedEnumerator];
++
++      /* Older libs-gui: listing them again replaces the old lists, too. */
++      if ([fonts respondsToSelector: @selector(refreshFontCache)])
++        [(id)fonts refreshFontCache];
++      else
++        [fonts enumerateFontsAndFamilies];
+       NSDebugLLog(@"Cromatica", @"refreshed the font cache for the bundled fonts");
+     }
+   {
 diff --git a/theme/CromaticaToken.m b/theme/CromaticaToken.m
 index f5276ff..3a98c33 100644
 --- a/theme/CromaticaToken.m
