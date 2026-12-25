@@ -323,6 +323,7 @@ struct NewSheet: View {
     @State private var asked: Set<Int> = []
     @State private var asks = false
     @FocusState private var focus: Int?
+    @AccessibilityFocusState private var hears: Bool
 
     private var vault: VKVault { model.vault }
     private var touched: Bool { vault.draft?.isTouched ?? false }
@@ -340,6 +341,7 @@ struct NewSheet: View {
                 Button("Save") { save() }.buttonStyle(CroButton(family: .cinnabar))
             }
             .padding(12).background(Family.ivory.satin)
+            if asks { question }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Picker("Kind", selection: $kind) {
@@ -365,14 +367,28 @@ struct NewSheet: View {
         .onAppear { load() }
         .onChange(of: kind) { _, k in vault.makeDraft(k); load() }
         .background(SheetGuard(stops: touched) { focus = nil; asks = true })
-        // An alert: a dialog hangs from its place, and went away with the keyboard.
-        .alert("Keep what you typed?", isPresented: $asks) {
-            Button("Keep it for later") { done(nil) }
-            Button("Discard", role: .destructive) { vault.discardDraft(); done(nil) }
-            Button("Go on typing", role: .cancel) {}
-        } message: {
-            Text("It’s kept, encrypted, and comes back when you tap New.")
+    }
+
+    /// Part of the sheet, because the system's own dialog and alert both went
+    /// away by themselves when a swipe had asked for them.
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Keep what you typed?").font(Look.text(20, .medium, .title3)).foregroundStyle(Look.ink)
+                .accessibilityAddTraits(.isHeader).accessibilityFocused($hears)
+            Text("It’s kept, encrypted, and comes back when you tap New.").font(Look.text(16)).foregroundStyle(Look.ink)
+            ViewThatFits(in: .horizontal) {
+                HStack { answers }
+                VStack(alignment: .leading) { answers }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(16).background(Look.band)
+        .onAppear { hears = true }
+    }
+
+    @ViewBuilder private var answers: some View {
+        Button("Keep it for later") { done(nil) }.buttonStyle(CroButton(family: .petrol))
+        Button("Discard") { vault.discardDraft(); done(nil) }.buttonStyle(CroButton(family: .saffron))
+        Button("Go on typing") { asks = false }.buttonStyle(CroButton())
     }
 
     private func more(_ fields: [VKField]) -> some View {

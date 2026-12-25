@@ -161,6 +161,9 @@ final class PhoneTests: XCTestCase {
         // Swiping the sheet away asks about what was typed, and it comes back.
         app.buttons["New"].tap()
         type("Gym", into: app.textFields["new-1"])
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["Go on typing"].waitForExistence(timeout: 5), "Cancel asks first")
+        app.buttons["Go on typing"].tap()
         app.buttons["Cancel"].coordinate(withNormalizedOffset: CGVector(dx: 2.5, dy: 0.2))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
         XCTAssertTrue(app.buttons["Keep it for later"].waitForExistence(timeout: 5), "swiping away asks first")
