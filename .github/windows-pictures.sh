@@ -28,7 +28,7 @@ if ($what -eq "clip") { "the clipboard has: " + [System.Windows.Forms.Clipboard]
 X
 ps() { powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File keys.ps1 "$@"; }
 
-# Cromatica draws through X11 so far, so this is GNUstep's plain theme.
+# First GNUstep's plain theme.
 start() { desktop/Vault.app/Vault.exe -GSTheme "$1" >pictures/log-$2.txt 2>&1 & app=$!; sleep 12; }
 start GNUstep plain; ps shot "$P\\1-start.png"
 ps type "{ENTER}"; sleep 3; ps shot "$P\\2-passphrase.png"
@@ -39,3 +39,12 @@ ps type "{ENTER}"; sleep 3; ps shot "$P\\6-saved.png"
 ps type "^b"; sleep 2; ps clip; ps shot "$P\\7-copied.png"
 ps lock; sleep 3; ps shot "$P\\8-locked.png"
 kill -0 $app && echo "still running"; tail -20 pictures/log-plain.txt; kill $app; sleep 2
+
+# Then Cromatica, with the vault that's there now.
+theme=../cromatica/theme/Cromatica.theme
+if [ -d "$theme" ]; then
+  start "$(cygpath -m "$PWD/$theme")" cromatica; ps shot "$P\\11-theme-locked.png"
+  ps type "invented passphrase{ENTER}"; sleep 5; ps shot "$P\\12-theme-list.png"
+  ps type "^n"; sleep 3; ps shot "$P\\13-theme-new.png"
+  kill -0 $app && echo "still running"; tail -30 pictures/log-cromatica.txt; kill $app
+fi

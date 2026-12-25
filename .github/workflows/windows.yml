@@ -12,6 +12,7 @@ concurrency:
 env:
   GNUSTEP: https://github.com/danjboyd/gnustep-cli-new/releases/download/v0.1.16
   TRELLIS: 44ab34e4
+  CROMATICA: d2eb21e6
 jobs:
   command:
     runs-on: windows-2025
@@ -102,6 +103,14 @@ jobs:
         if: "!cancelled()"
         run: |
           . "$HOME/env.sh"; make -C desktop TARGET=../$T TRELLIS="$(cd ../trellis; pwd)" 2>&1 | tail -40; ls -l desktop/Vault.app
+      - name: The Cromatica theme
+        if: "!cancelled()"
+        run: |
+          . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/cromatica-theme.git ../cromatica
+          git -C ../cromatica checkout -q $CROMATICA
+          git -C ../cromatica apply "$PWD/.github/cromatica-windows.patch"
+          make -C ../cromatica/theme 2>&1 | grep -v '^ Copying\|^ Creating' | tail -40
+          ls ../cromatica/theme/Cromatica.theme
       - name: Pictures of it
         if: "!cancelled()"
         run: |

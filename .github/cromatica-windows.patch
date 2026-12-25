@@ -1,0 +1,220 @@
+diff --git a/theme/CromaticaToken.m b/theme/CromaticaToken.m
+index f5276ff..3a98c33 100644
+--- a/theme/CromaticaToken.m
++++ b/theme/CromaticaToken.m
+@@ -18,7 +18,12 @@
+ 
+ #import <AppKit/AppKit.h>
+ #import <objc/runtime.h>
++#ifdef _WIN32
++#include <windows.h>
++#include <psapi.h>
++#else
+ #include <dlfcn.h>
++#endif
+ #import <GNUstepGUI/GSTheme.h>
+ #import "CromaticaWindow.h"
+ 
+@@ -467,6 +472,24 @@ croButtonTitle(id self, SEL _cmd, NSAttributedString *t, NSRect f, NSView *v)
+  * colour instead. The tinted copy is made once per image, colour and
+  * representation, straight from the pixels (no offscreen window). */
+ static IMP stockButtonImage;
++/* A function of the program or of any library it has loaded. */
++static void *
++croFunction(const char *name)
++{
++#ifdef _WIN32
++  HMODULE all[512];
++  DWORD size = 0;
++  void *f = NULL;
++
++  if (EnumProcessModules(GetCurrentProcess(), all, sizeof all, &size))
++    for (DWORD i = 0; f == NULL && i < size / sizeof *all && i < 512; i++)
++      f = (void *)GetProcAddress(all[i], name);
++  return f;
++#else
++  return dlsym(RTLD_DEFAULT, name);
++#endif
++}
++
+ static NSMapTable *croTintedIcons;   /* image (weak) -> colour key -> image */
+ 
+ static BOOL
+@@ -487,7 +510,7 @@ croImageIsSymbolic(NSImage *img)
+     return YES;
+   if (!looked)
+     {
+-      trIsSymbolic = (BOOL (*)(NSImage *))dlsym(RTLD_DEFAULT, "TRIconImageIsSymbolic");
++      trIsSymbolic = (BOOL (*)(NSImage *))croFunction("TRIconImageIsSymbolic");
+       looked = YES;
+     }
+   return trIsSymbolic != NULL && trIsSymbolic(img);
+diff --git a/theme/CromaticaWindow.m b/theme/CromaticaWindow.m
+index 086ffe0..690a28e 100644
+--- a/theme/CromaticaWindow.m
++++ b/theme/CromaticaWindow.m
+@@ -32,8 +32,12 @@
+ #import "CromaticaMotion.h"
+ #include <math.h>
+ 
++#ifdef _WIN32
++#include <windows.h>
++#else
+ #include <X11/Xlib.h>
+ #include <X11/Xatom.h>
++#endif
+ #include <string.h>
+ 
+ extern BOOL CromaticaIsDark(void);
+@@ -93,6 +97,7 @@ enum { CroMoveResizeSizeTopLeft = 0, CroMoveResizeSizeTop, CroMoveResizeSizeTopR
+        CroMoveResizeSizeRight, CroMoveResizeSizeBottomRight, CroMoveResizeSizeBottom,
+        CroMoveResizeSizeBottomLeft, CroMoveResizeSizeLeft, CroMoveResizeMove };
+ 
++#ifndef _WIN32
+ static Display *
+ croDisplay(void)
+ {
+@@ -111,6 +116,7 @@ croXWindow(NSWindow *w)
+     return None;
+   return (Window)[GSCurrentServer() windowDevice: [w windowNumber]];
+ }
++#endif
+ 
+ /* The rounded menu body in r: radius rad, the top-left square when asked. */
+ static NSBezierPath *
+@@ -152,6 +158,15 @@ croMenuOutline(NSRect r, CGFloat rad, BOOL squareTopLeft, BOOL flipped)
+  * _NET_WM_CM_Sn and the menu window has an alpha channel (depth 32);
+  * otherwise a cleared corner would show black, and the menu stays
+  * square with a square border (FB: as before). */
++#ifdef _WIN32
++/* The backend's windows have no alpha channel. */
++static BOOL
++croMenuCanCutCorners(NSWindow *w)
++{
++  (void)w;
++  return NO;
++}
++#else
+ static char croAlphaKey;
+ 
+ static BOOL
+@@ -179,6 +194,7 @@ croMenuCanCutCorners(NSWindow *w)
+   snprintf(name, sizeof name, "_NET_WM_CM_S%d", DefaultScreen(d));
+   return XGetSelectionOwner(d, XInternAtom(d, name, False)) != None;
+ }
++#endif
+ 
+ void
+ CromaticaMenuShape(NSView *v, BOOL squareTopLeft, NSColor *border, BOOL openTop)
+@@ -227,6 +243,64 @@ CromaticaMenuShape(NSView *v, BOOL squareTopLeft, NSColor *border, BOOL openTop)
+     }
+ }
+ 
++#ifdef _WIN32
++
++static HWND
++croHWND(NSWindow *w)
++{
++  if (w == nil || [w windowNumber] <= 0)
++    return NULL;
++  return (HWND)[GSCurrentServer() windowDevice: [w windowNumber]];
++}
++
++void
++CromaticaMarkMenuWindow(NSWindow *w, BOOL dropdown)
++{
++  (void)w;
++  (void)dropdown;
++}
++
++/* GNUstep's own loops do it: Windows' would need a frame of its own. */
++static BOOL
++croWMMoveResize(NSWindow *w, int direction)
++{
++  (void)w;
++  (void)direction;
++  return NO;
++}
++
++static int
++croButtonDown(void)
++{
++  /* It asks about the real button, before left and right are swapped. */
++  int button = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
++
++  return (GetAsyncKeyState(button) & 0x8000) != 0;
++}
++
++static void
++croXFlush(void)
++{
++  GdiFlush();
++}
++
++static BOOL
++croWMIsMaximized(NSWindow *w)
++{
++  HWND h = croHWND(w);
++
++  return h != NULL && IsZoomed(h);
++}
++
++static BOOL
++croWMToggleMaximized(NSWindow *w)
++{
++  (void)w;
++  return NO;
++}
++
++#else
++
+ void
+ CromaticaMarkMenuWindow(NSWindow *w, BOOL dropdown)
+ {
+@@ -402,6 +476,8 @@ croWMToggleMaximized(NSWindow *w)
+   return YES;
+ }
+ 
++#endif /* the window system */
++
+ static BOOL
+ croDebugMenu(void)
+ {
+@@ -911,6 +987,13 @@ static const CGFloat CroPlaneMaxW = 320;
+  * passes presses to the window only in the frame and a 12 pt band
+  * outside it, which is where the edges resize from then. */
+ - (void) updateShadow
++#ifdef _WIN32
++{
++  _csd = NO;
++  for (int i = 0; i < 4; i++)
++    _band[i] = 0;
++}
++#else
+ {
+   Display *d = croDisplay();
+   Window xw = (d != NULL && window != nil) ? croXWindow(window) : None;
+@@ -935,6 +1018,7 @@ static const CGFloat CroPlaneMaxW = 320;
+       XFree(data);
+     }
+ }
++#endif
+ 
+ - (BOOL) resizesOutside
+ {
+diff --git a/theme/GNUmakefile b/theme/GNUmakefile
+index 490dbfc..7373bbf 100644
+--- a/theme/GNUmakefile
++++ b/theme/GNUmakefile
+@@ -5,7 +5,11 @@ BUNDLE_EXTENSION = .theme
+ Cromatica_PRINCIPAL_CLASS = CromaticaTheme
+ Cromatica_OBJC_FILES = CromaticaTheme.m CromaticaPainter.m CromaticaMotion.m CromaticaWindow.m CromaticaPath.m CromaticaAlert.m CromaticaToken.m CromaticaKinds.m CromaticaIdentity.m
+ Cromatica_OBJCFLAGS += -Wall $(shell pkg-config --cflags fontconfig)
++ifneq ($(findstring mingw,$(GNUSTEP_TARGET_OS))$(findstring windows,$(GNUSTEP_TARGET_OS)),)
++Cromatica_BUNDLE_LIBS += $(shell pkg-config --libs fontconfig) -lgdi32 -luser32
++else
+ Cromatica_BUNDLE_LIBS += $(shell pkg-config --libs fontconfig x11)
++endif
+ Cromatica_RESOURCE_FILES = \
+ 	Resources/CromaticaColors.plist \
+ 	Resources/CromaticaColors-dark.plist \
