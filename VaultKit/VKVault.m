@@ -1419,11 +1419,31 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   return YES;
 }
 
-- (VKServer *) serverOfKey: (NSString *)key
+- (VKServer *) serverOfRow: (VKRow *)r
 {
-  VKServer *s = [self serverForKey: [self vaultForKey: [self rowForKey: key].vaultKey ?: @""].serverKey ?: @""];
+  VKServer *s = [self serverForKey: [self vaultForKey: r.vaultKey ?: @""].serverKey ?: @""];
 
   return s.address != nil && !s.isElsewhere ? s : nil;
+}
+
+- (VKServer *) serverOfKey: (NSString *)key
+{
+  for (VKRow *r in _all)
+    if ([r.key isEqual: key])
+      return [self serverOfRow: r];
+  return nil;
+}
+
+- (NSArray *) rowsToSendThrough: (VKServer *)server matching: (NSString *)search
+{
+  NSString *want = VKFolded(search);
+  NSMutableArray *a = [NSMutableArray array];
+
+  for (VKRow *r in _all)
+    if ((r.kind == VKKindLogin || r.kind == VKKindWiFi) && [[self serverOfRow: r].key isEqual: server.key]
+        && ([want length] == 0 || [r.foldedAll rangeOfString: want].location != NSNotFound))
+      [a addObject: r];
+  return a;
 }
 
 - (void) findPageWithCode: (NSString *)code

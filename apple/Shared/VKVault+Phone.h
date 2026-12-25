@@ -70,6 +70,14 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) phRenameVault: (NSString *)vault to: (NSString *)name done: (void (^)(NSString *problem))done
   NS_SWIFT_NAME(rename(vault:to:done:));
 
+/* Send to computer. */
+- (nullable VKServer *) phServerOf: (NSString *)key NS_SWIFT_NAME(server(of:));
+- (void) phPage: (NSString *)code
+           done: (void (^)(VKServer *_Nullable on, VKWaitingPage *_Nullable page, NSString *problem))done
+  NS_SWIFT_NAME(page(code:done:));
+- (NSArray<VKRow *> *) phToSend: (VKServer *)server search: (NSString *)search NS_SWIFT_NAME(toSend(on:search:));
+- (nullable NSString *) phGuest: (NSString *)key NS_SWIFT_NAME(guestCode(_:));
+
 /* More servers. */
 - (BOOL) phCallServer: (NSString *)key name: (NSString *)name NS_SWIFT_NAME(call(server:name:));
 - (BOOL) phDropServer: (NSString *)key NS_SWIFT_NAME(drop(server:));
@@ -101,6 +109,9 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @interface VKServer (Phone)
+- (void) phPage: (void (^)(NSString *_Nullable address, NSString *problem))done NS_SWIFT_NAME(page(done:));
+- (void) phSend: (NSString *)key to: (VKWaitingPage *)page done: (void (^)(NSString *problem))done
+  NS_SWIFT_NAME(send(_:to:done:));
 - (void) phNewCode: (void (^)(NSString *_Nullable code, NSString *problem))done NS_SWIFT_NAME(newCode(done:));
 - (void) phJoin: (NSString *)invitation done: (void (^)(NSString *problem))done NS_SWIFT_NAME(join(invitation:done:));
 - (void) phFind: (NSString *)code done: (void (^)(VKAsking *_Nullable who, NSString *problem))done

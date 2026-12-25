@@ -1,5 +1,6 @@
 // Drives the app as a person would, and keeps pictures of it. What the system
 // does on every phone has to go on working under our own bars.
+import CoreImage.CIFilterBuiltins
 import Network
 import XCTest
 
@@ -10,8 +11,9 @@ final class PhoneTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func start(_ name: String, extra: [String] = []) {
+    private func start(_ name: String, extra: [String] = [], environment: [String: String] = [:]) {
         app = XCUIApplication()
+        app.launchEnvironment = environment
         app.launchEnvironment["VAULT_FILE"] = NSTemporaryDirectory() + "vault-\(name)/Vault.db"
         app.launchEnvironment["VAULT_FRESH"] = "1"
         app.launchArguments = extra
@@ -405,6 +407,105 @@ final class PhoneTests: XCTestCase {
         app.buttons["OK"].tap()
         XCTAssertTrue(app.staticTexts["notice"].waitForNonExistence(timeout: 20))
         sees("Synced")
+    }
+
+    /// One password goes to a page on somebody's computer: with a code that the
+    /// app scans from a picture, and with a link that the Camera app opens.
+    func testSending() throws {
+        let seen = NSTemporaryDirectory() + "scan.png"
+        try? FileManager.default.removeItem(atPath: seen)
+        start("sending", environment: ["VAULT_SCAN": seen])
+        makeVault()
+        addLogin("Rail pass", "anna@example.com")
+
+        // Without a server it can only be typed.
+        app.buttons["row-Rail pass"].tap()
+        app.buttons["Send to computer"].tap()
+        sees("is on this iPhone only")
+        picture("70-no-server")
+        app.buttons["Type it instead"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["send-large"].waitForExistence(timeout: 5))
+        picture("71-type-it")
+        app.buttons["Cancel"].tap()
+        app.buttons["back"].tap()
+
+        tabs.settings.tap()
+        app.buttons["Use it…"].firstMatch.tap()
+        form([lab("invitation")])
+        sees("Synced")
+        tabs.vault.tap()
+        app.buttons["row-Rail pass"].tap()
+        app.buttons["Send to computer"].tap()
+        let address = app.staticTexts["send-address"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        for _ in 0..<20 where !address.label.hasSuffix("/get") { Thread.sleep(forTimeInterval: 0.5) }
+        XCTAssertEqual(address.label, "http://localhost:17771/get")
+        picture("72-scan")
+        var page = lab("page").components(separatedBy: "\n")
+        let f = CIFilter.qrCodeGenerator()
+        f.message = Data(page[0].utf8)
+        let image = try XCTUnwrap(f.outputImage).transformed(by: .init(scaleX: 8, y: 8))
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        // White around it, as on a page.
+        let paper = CIImage(color: .white).cropped(to: image.extent.insetBy(dx: -60, dy: -60))
+        try CIContext().writePNGRepresentation(of: image.composited(over: paper), to: URL(fileURLWithPath: seen), format: .RGBA8, colorSpace: space)
+        let words = app.staticTexts["send-words"]
+        XCTAssertTrue(words.waitForExistence(timeout: 40))
+        XCTAssertEqual(words.label, page[1])
+        picture("73-confirm")
+        app.buttons["send-go"].tap()
+        sees("The computer shows it for 60 seconds.")
+        let got = lab("shown").components(separatedBy: "\n")
+        XCTAssertEqual(got.first, "anna@example.com")
+        XCTAssertTrue((got.last ?? "").count > 12)
+        picture("74-sent")
+        app.buttons["Remind me tomorrow"].tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
+        if allow.waitForExistence(timeout: 10) { allow.tap() }
+        sees("You’ll be reminded tomorrow.")
+        app.buttons["Done"].tap()
+
+        // The Camera opens the link while the vault is locked.
+        page = lab("page").components(separatedBy: "\n")
+        app.terminate()
+        app.launchEnvironment["VAULT_FRESH"] = nil
+        app.launchEnvironment["VAULT_SCAN"] = nil
+        app.launchEnvironment["VAULT_LINK"] = page[0]
+        app.launch()
+        type("invented passphrase\n", into: app.secureTextFields["secret-0"])
+        let row = app.buttons["send-Rail pass"]
+        XCTAssertTrue(row.waitForExistence(timeout: 40))
+        picture("75-which-password")
+        row.tap()
+        XCTAssertEqual(words.label, page[1])
+        app.buttons["send-go"].tap()
+        sees("The computer shows it for 60 seconds.")
+        XCTAssertTrue(lab("shown").hasPrefix("anna@example.com"))
+        app.buttons["Done"].tap()
+
+        // A code that's used up says so.
+        app.terminate()
+        app.launch()
+        type("invented passphrase\n", into: app.secureTextFields["secret-0"])
+        sees("That code has been used")
+        picture("76-used-up")
+        app.buttons["Cancel"].tap()
+
+        // A guest's phone reads the network from the screen.
+        app.buttons["New"].tap()
+        app.buttons["Wi-Fi"].tap()
+        type("Home Wi-Fi", into: app.textFields["new-1"])
+        type("Lindenweg 4", into: app.textFields["new-6"])
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Let a guest’s phone join…"].waitForExistence(timeout: 5))
+        app.buttons["Let a guest’s phone join…"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["guest-code"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 1)
+        let screen = try XCTUnwrap(CIImage(data: XCUIScreen.main.screenshot().pngRepresentation))
+        let read = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil)?.features(in: screen)
+        let text = (read?.first as? CIQRCodeFeature)?.messageString ?? ""
+        XCTAssertTrue(text.hasPrefix("WIFI:T:WPA;S:Lindenweg 4;P:"), text)
+        picture("77-guest")
     }
 
     func testLargestLetters() {

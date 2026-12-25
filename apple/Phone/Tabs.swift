@@ -52,6 +52,14 @@ struct Tabs: View {
             .overlay(alignment: .top) { Look.rule.frame(height: 0.5) }
         }
         .background(Touches { model.vault.userIsHere() })
+        .sheet(item: $model.sending) { SendSheet(sending: $0) }
+        .onChange(of: model.link, initial: true) { _, link in
+            guard let link else { return }
+            model.link = nil
+            // The entry that's open is offered first.
+            let last = paths[place]?.last
+            model.sending = Sending(link: link, open: last.flatMap { Room($0) == nil ? $0 : nil })
+        }
     }
 
     @ViewBuilder private func screen(_ p: Place) -> some View {

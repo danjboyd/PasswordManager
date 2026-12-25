@@ -4,6 +4,8 @@
 <dict>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Scans the code that a computer shows, to send it one password.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlocks your passwords, in place of typing the passphrase.</string>
 	<key>UIAppFonts</key>

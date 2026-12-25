@@ -15,11 +15,15 @@ struct VaultApp: App {
                 if phase != .active { Cover() }
             }
             .environmentObject(model)
+            // From the Camera: a page waits for a password. Nothing is done with
+            // it until someone unlocks the vault, looks and says so.
+            .onOpenURL { model.link = $0 }
             .tint(Look.focus)
             .preferredColorScheme(ProcessInfo.processInfo.environment["VAULT_DARK"] == nil ? nil : .dark)
         }
         .onChange(of: phase) { _, now in
             if now == .active { model.vault.tick() }
+            if now == .background { Finishing.start(model.vault) }
         }
     }
 
@@ -74,6 +78,9 @@ final class Model: ObservableObject {
     /// have a new password since.
     @Published var toChange: [String] = []
     @Published var changed: Set<String> = []
+    /// A link that waits for the vault to open, and the sheet that it leads to.
+    @Published var link: URL?
+    @Published var sending: Sending?
     private var timer: Timer?
 
     init() {
@@ -84,6 +91,7 @@ final class Model: ObservableObject {
         if env["VAULT_FRESH"] != nil, env["VAULT_FILE"] != nil {
             try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent)
         }
+        link = env["VAULT_LINK"].flatMap { URL(string: $0) }
         #endif
         vault = VKVault.phone(path: path, name: UIDevice.current.name) { secret in
             UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: secret]],
@@ -111,6 +119,7 @@ final class Model: ObservableObject {
     func look() {
         changes += 1
         if isOpen != vault.isUnlocked { isOpen = vault.isUnlocked }
+        if !isOpen, sending != nil { sending = nil }
         if !isOpen, !toChange.isEmpty { toChange = []; changed = [] }
         Suggestions.follow(vault)
     }
@@ -128,4 +137,34 @@ final class Model: ObservableObject {
     }
 
     var hasUndo: Bool { vault.messageHasUndo() }
+}
+
+/// A change that was made just before leaving the app still goes out: the
+/// system gives it half a minute. Later than that nothing is synced, because the
+/// vault is locked and its keys are gone. It syncs again when it's opened.
+@MainActor
+private enum Finishing {
+    private static var task = UIBackgroundTaskIdentifier.invalid
+
+    static func start(_ vault: VKVault) {
+        let on = vault.connected.filter { $0.state != .signIn }
+        guard task == .invalid, vault.isUnlocked, !on.isEmpty else { return }
+        task = UIApplication.shared.beginBackgroundTask(withName: "Syncing") { stop() }
+        on.forEach { $0.syncNow() }
+        Task {
+            // A sync says nothing when it ends, but it's rarely longer than this.
+            for i in 0..<20 where task != .invalid && vault.isUnlocked {
+                try? await Task.sleep(for: .seconds(1))
+                if i > 1, vault.connected.allSatisfy({ $0.state == .done }) { break }
+                if UIApplication.shared.applicationState == .active { break }
+            }
+            stop()
+        }
+    }
+
+    private static func stop() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
+    }
 }

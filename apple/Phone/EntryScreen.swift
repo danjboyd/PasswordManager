@@ -12,6 +12,7 @@ struct EntryScreen: View {
     @State private var earlier = false
     @State private var asksPurge = false
     @State private var moves = false
+    @State private var guest = false
     @FocusState private var typing: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -31,10 +32,21 @@ struct EntryScreen: View {
         .background(Look.canvas)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) {
-            Header(title: from, back: { keep(); dismiss() }) { EmptyView() }
+            Header(title: from, back: { keep(); dismiss() }) {
+                if let e = vault.entry(key), sends(e) {
+                    Button { keep(); model.sending = Sending(key: key) } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Text("Send to computer").lineLimit(1).fixedSize()
+                            Image(systemName: "desktopcomputer")
+                        }
+                    }
+                    .buttonStyle(CroButton()).accessibilityLabel("Send to computer")
+                }
+            }
         }
         .accessibilityAction(.escape) { keep(); dismiss() }
         .onDisappear { keep() }
+        .sheet(isPresented: $guest) { GuestSheet(key: key) }
         .onChange(of: typing) { _, now in if !now { keep() } }
         .onChange(of: text) { vault.userIsHere() }
         .confirmationDialog("Delete it forever?", isPresented: $asksPurge, titleVisibility: .visible) {
@@ -49,6 +61,10 @@ struct EntryScreen: View {
                 }
             }
         } message: { Text(whoSees) }
+    }
+
+    private func sends(_ e: VKEntry) -> Bool {
+        (e.kind == .login || e.kind == .wiFi) && e.has(.password) && fresh == nil && !vault.showsDeleted
     }
 
     private var home: VKVaultInfo? {
@@ -104,6 +120,9 @@ struct EntryScreen: View {
                         if f != .category { line(f, e) }
                     }
                     if f == .password, fresh != nil { replacement }
+                }
+                if e.kind == .wiFi, editing == nil, fresh == nil, !vault.showsDeleted, vault.guestCode(key) != nil {
+                    Button("Let a guest’s phone join…") { guest = true }.buttonStyle(CroButton())
                 }
                 if !missing.isEmpty, editing == nil, fresh == nil, !vault.showsDeleted {
                     ViewThatFits(in: .horizontal) {

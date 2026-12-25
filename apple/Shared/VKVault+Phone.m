@@ -54,6 +54,17 @@ telling(Told done)
                      done: telling(done)];
 }
 
+- (VKServer *) phServerOf: (NSString *)key { return [self serverOfKey: key]; }
+- (NSArray *) phToSend: (VKServer *)s search: (NSString *)search { return [self rowsToSendThrough: s matching: search]; }
+- (NSString *) phGuest: (NSString *)key { return [self guestCodeOfKey: key]; }
+
+- (void) phPage: (NSString *)code done: (void (^)(VKServer *, VKWaitingPage *, NSString *))done
+{
+  [self findPageWithCode: code done: ^(VKServer *s, VKWaitingPage *p, NSError *e) {
+    done(s, p, [e localizedDescription] ?: @"");
+  }];
+}
+
 - (VKRow *) phRow: (NSString *)key { return [self rowForKey: key]; }
 - (VKEntry *) phEntry: (NSString *)key { return [self entryForKey: key]; }
 - (NSString *) phUnder: (VKRow *)row { return [self subtitleOf: row]; }
@@ -233,7 +244,7 @@ telling(Told done)
   [self letPerson: code named: name as: owner ? VKRoleOwner : VKRoleMember intoVault: vault done: telling(done)];
 }
 
-- (void) phShutOut: (NSString *)code vault: (NSString *)vault done: (void (^)(NSArray *, NSString *))done
+- (void) phShutOut: (NSString *)code vault: (NSString *)vault done: (void (^)(NSArray<NSString *> *, NSString *))done
 {
   [self removePerson: code fromVault: vault done: ^(NSArray *rows, NSError *e) {
     done([rows valueForKey: @"key"], rows != nil ? @"" : [e localizedDescription] ?: @"That didn’t work.");
@@ -314,6 +325,16 @@ telling(Told done)
 @end
 
 @implementation VKServer (Phone)
+
+- (void) phPage: (void (^)(NSString *, NSString *))done
+{
+  [self findPage: ^(NSString *at, NSError *e) { done(at, [e localizedDescription] ?: @""); }];
+}
+
+- (void) phSend: (NSString *)key to: (VKWaitingPage *)page done: (Told)done
+{
+  [self send: key toPage: page done: telling(done)];
+}
 
 - (void) phNewCode: (void (^)(NSString *, NSString *))done
 {

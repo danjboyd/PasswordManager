@@ -446,6 +446,8 @@ typedef void (^VKDone)(NSError *_Nullable error);
                      done: (void (^)(VKServer *_Nullable, VKWaitingPage *_Nullable, NSError *_Nullable))done;
 /* The server that an entry is on, or nil if it's on this computer only. */
 - (nullable VKServer *) serverOfKey: (NSString *)key;
+/* The logins and Wi-Fi networks that are on a server, whatever the list shows. */
+- (NSArray<VKRow *> *) rowsToSendThrough: (VKServer *)server matching: (NSString *)search;
 /* What a picture for a guest's phone says, so that it can join a Wi-Fi network.
  * nil if it isn't one, or devices disagree about its password. */
 - (nullable NSString *) guestCodeOfKey: (NSString *)key;

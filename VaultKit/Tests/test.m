@@ -625,6 +625,9 @@ withPages(NSString *dir, NSString *tool)
   SAME(lab(at[0], @"shown"), @"anna\nFirst-1");
   CHECK([[look(shown[0]) localizedDescription] hasPrefix: @"That code has been used"]);
 
+  SAME([[[v rowsToSendThrough: v.mainServer matching: @"MAI"] valueForKey: @"title"] componentsJoinedByString: @","], @"Mail");
+  CHECK([[v rowsToSendThrough: v.mainServer matching: @""] count] == 2);
+
   /* The other server isn't this person's yet, and then it is. */
   shown = [lab(at[1], @"page") componentsSeparatedByString: @"\n"];
   CHECK([[look(shown[0]) localizedDescription] hasPrefix: @"That page isn’t on a server of yours"]);
@@ -637,7 +640,7 @@ withPages(NSString *dir, NSString *tool)
     if ([i.serverKey isEqual: on.key])
       {
         work = [v moveKey: mail toVault: i.key error: NULL];
-        CHECK([v serverOfKey: work] == on);
+        CHECK([v serverOfKey: work] == on && [[v rowsToSendThrough: on matching: @""] count] == 1);
         CHECK(await(^(VKDone k) { [on send: work toPage: page done: k]; }) == nil);
         SAME(lab(at[1], @"shown"), @"anna\nFirst-1");
       }
