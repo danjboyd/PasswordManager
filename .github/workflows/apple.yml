@@ -1,5 +1,5 @@
 # The Mac and iPhone apps, with pictures of their screens. A branch try/apple…
-# runs it too.
+# runs it too, and try/apple-mac and try/apple-phone only half of it.
 name: apple
 on:
   push:
@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   mac:
+    if: github.ref != 'refs/heads/try/apple-phone'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -31,6 +32,7 @@ jobs:
           path: mac/build/pictures
           if-no-files-found: ignore
   phone:
+    if: github.ref != 'refs/heads/try/apple-mac'
     runs-on: macos-26
     timeout-minutes: 60
     steps:

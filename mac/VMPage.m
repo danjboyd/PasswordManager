@@ -17,7 +17,7 @@ BOOL (^VMOpenPage)(NSURL *) = ^BOOL(NSURL *url) { return [[NSWorkspace sharedWor
 - (BOOL) isFlipped { return YES; }
 @end
 
-static const CGFloat wide = 520, margin = 24;
+static const CGFloat across = 520, margin = 24;
 
 @implementation VMPage
 {
@@ -34,7 +34,7 @@ static const CGFloat wide = 520, margin = 24;
 
 - (void) loadView
 {
-  NSScrollView *s = [[NSScrollView alloc] initWithFrame: NSMakeRect(0, 0, wide, 430)];
+  NSScrollView *s = [[NSScrollView alloc] initWithFrame: NSMakeRect(0, 0, across, 430)];
   VMTop *top = [VMTop new];
 
   _lines = [NSStackView new];
@@ -48,7 +48,7 @@ static const CGFloat wide = 520, margin = 24;
   for (NSView *v in @[top, _lines])
     [v setTranslatesAutoresizingMaskIntoConstraints: NO];
   [NSLayoutConstraint activateConstraints: @[
-    [[s widthAnchor] constraintEqualToConstant: wide],
+    [[s widthAnchor] constraintEqualToConstant: across],
     [[s heightAnchor] constraintEqualToConstant: 430],
     [[top topAnchor] constraintEqualToAnchor: [[s contentView] topAnchor]],
     [[top leadingAnchor] constraintEqualToAnchor: [[s contentView] leadingAnchor]],
@@ -119,7 +119,7 @@ static const CGFloat wide = 520, margin = 24;
 {
   NSTextField *l = VMWords(text);
 
-  [l setPreferredMaxLayoutWidth: wide - 2 * margin - 16];
+  [l setPreferredMaxLayoutWidth: across - 2 * margin - 16];
   [self put: l];
 }
 
@@ -201,7 +201,7 @@ static const CGFloat wide = 520, margin = 24;
 }
 
 - (void) ask: (NSString *)title text: (NSString *)text labels: (NSArray *)labels values: (NSArray *)values
-      either: (NSArray *)either go: (NSString *)go then: (void (^)(NSArray *, NSInteger))then
+      either: (NSArray *)either go: (NSString *)go then: (void (^)(NSArray<NSString *> *, NSInteger))then
 {
   NSAlert *a = [NSAlert new];
   NSStackView *s = [NSStackView new];
