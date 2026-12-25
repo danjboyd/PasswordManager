@@ -219,6 +219,7 @@ final class PhoneTests: XCTestCase {
         tabs.settings.tap()
         let face = starting("Face ID")
         try XCTSkipUnless(face.waitForExistence(timeout: 5), "this simulator has no face")
+        app.swipeUp()   // it's under the message at first
         face.tap()
         type("wrong", into: app.secureTextFields["ask-0"])
         app.buttons["Turn on"].tap()
@@ -338,8 +339,7 @@ final class PhoneTests: XCTestCase {
         sees("1 person")
         app.buttons["Add someone…"].tap()
         form(["AAAA-AAAA-AAAA-AAAA-AAAA", "Bo"])
-        XCTAssertTrue(app.buttons["form-go"].waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["form-go"].waitForExistence(timeout: 20), "a wrong code comes back to be corrected")
+        sees("Nobody on this server has that code", "a wrong code comes back to be corrected")
         picture("55-wrong-code")
         app.buttons["Cancel"].tap()
         app.buttons["Add someone…"].tap()

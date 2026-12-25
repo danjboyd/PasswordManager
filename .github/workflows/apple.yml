@@ -25,6 +25,9 @@ jobs:
         # The `vault` command beside it has VAULT_FILE as one of its options.
         run: "! grep -rlE --exclude-dir=Helpers 'VAULT_(FILE|FILL|FRESH|TOOL)' mac/build/Vault.app"
       - run: make -C mac pictures
+      - name: What stays in memory and files after locking
+        if: always()
+        run: make -C mac leftovers
       - if: always()
         uses: actions/upload-artifact@v4
         with:

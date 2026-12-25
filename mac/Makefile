@@ -51,7 +51,15 @@ pictures: build/pictures-test
 	  trap "kill $$one $$two" EXIT; \
 	  ./build/pictures-test $(RUST)/vault $(ROOT)/apple/Fonts build/pictures
 
+build/leftovers-test: rust Tests/leftovers.m $(APP) $(KIT)
+	mkdir -p build
+	clang $(FLAGS) -DVAULT_TESTS Tests/leftovers.m $(APP) $(KIT) $(LIBS) -o $@
+
+# What stays in memory and in files after locking.
+leftovers: build/leftovers-test
+	Tests/leftovers.sh build/leftovers-test $(RUST)/vault $(ROOT)/apple/Fonts
+
 clean:
 	rm -rf build
 
-.PHONY: all rust pictures clean
+.PHONY: all rust pictures leftovers clean

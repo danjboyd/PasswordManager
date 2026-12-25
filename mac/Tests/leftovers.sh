@@ -1,0 +1,23 @@
+#!/bin/bash
+# leftovers.sh TEST-PROGRAM VAULT-COMMAND FONTS-FOLDER: see leftovers.m.
+# Then it looks in the files that were made, and for crash reports.
+set -u
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+words=(Planted-Alpha-7731 "Planted Title Charlie" planted-user-delta planted-echo.test
+  "Planted note foxtrot" Planted-Passphrase-golf Planted-Typed-hotel)
+turned=$(python3 -c "import sys; print(','.join(''.join('%02x' % (b ^ 0x55) for b in s.encode()) for s in sys.argv[1:]))" "${words[@]}")
+printf 'title,username,password,url,notes\n%s,%s,%s,https://%s,%s\n' \
+  "${words[1]}" "${words[2]}" "${words[0]}" "${words[3]}" "${words[4]}" >"$T/in.csv"
+mkdir "$T/home"; export VAULT_FILE=$T/home/v.db VAULT_TOOL=$2
+printf '%s\n%s\n' "${words[5]}" "${words[5]}" | "$2" start >/dev/null 2>&1 || { echo "FAIL no vault"; exit 1; }
+printf '%s\n' "${words[5]}" | "$2" import "$T/in.csv" >/dev/null 2>&1 || { echo "FAIL no import"; exit 1; }
+rm "$T/in.csv"
+bad=0
+"$1" "$3" "$turned" 2>&1 | tee "$T/home/log"; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
+for w in "${words[@]}"; do
+  if grep -rlaF -- "$w" "$T/home" "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Preferences" \
+    "$HOME/Library/Saved Application State" "$HOME/Library/Caches" 2>/dev/null; then
+    echo "FAIL “$w” is in a file"; bad=1
+  fi
+done
+exit $bad
