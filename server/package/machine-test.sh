@@ -5,6 +5,9 @@
 #   machine-test.sh after-reboot ./vault
 #   machine-test.sh upgrade NEWER.deb ./vault
 #   machine-test.sh remove
+# and on a second clean machine at the same address, with a.db and b.db from the
+# first, and one of its nightly backups:
+#   machine-test.sh lost vaultserver.deb ./vault BACKUP
 # or, for the containers, with the folder container/ here:
 #   machine-test.sh containers vaultserver.deb ./vault
 #   machine-test.sh after-reboot ./vault
@@ -119,6 +122,21 @@ case $step in
     sudo vaultserver doctor >doctor.log || { cat doctor.log; no doctor; }
     works 'After an upgrade'
     ok "a newer package kept everything"
+    ;;
+  lost)
+    # The first machine is gone, with everything on it but this backup.
+    vault=$(realpath "$2") kept=$(realpath "$3")
+    start=$SECONDS
+    sudo apt-get update -q >/dev/null
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$(realpath "$1")" >apt.log 2>&1 || { tail apt.log; no install; }
+    sudo vaultserver setup --address "$(hostname -I | cut -d' ' -f1)" >setup.log 2>&1 || { cat setup.log; no setup; }
+    # A stranger's server at the old address gets nothing.
+    if echo "$pass" | v a.db sync >sync.log 2>&1; then no "a computer trusted a new server at the old address"; fi
+    ok "a new server at the old address isn't trusted: $(tail -1 sync.log)"
+    sudo vaultserver restore "$kept" --yes >restore.log 2>&1 || { cat restore.log; no restore; }
+    sudo vaultserver doctor >doctor.log || { cat doctor.log; no doctor; }
+    restored
+    ok "everything is back on a new machine after $((SECONDS - start)) s"
     ;;
   remove)
     sudo apt-get purge -y -q vaultserver >apt.log 2>&1 || { tail apt.log; no purge; }
