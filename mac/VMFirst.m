@@ -1,6 +1,7 @@
 #import "VMMain.h"
 #import "VMLook.h"
 #import "VMKeeper.h"
+#import "VTSquares.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover, VMForgot };
@@ -529,6 +530,32 @@ VMShowNewCode(NSWindow *window, VKServer *server, void (^done)(NSString *problem
       done(@"");
     }];
   }];
+}
+
+void
+VMShowPersonCode(NSWindow *window, VKServer *server)
+{
+  NSAlert *a = [NSAlert new];
+  NSString *code = server.personCode;
+  VTSquares *q = [[VTSquares alloc] initWithFrame: NSMakeRect(0, 34, 232, 232)];
+  NSTextField *l = VMLabel(code, [NSFont monospacedSystemFontOfSize: 13 weight: NSFontWeightMedium], [NSColor labelColor]);
+  NSView *both = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 232, 266)];
+
+  q.text = code;
+  [q setAccessibilityElement: YES];
+  [q setAccessibilityRole: NSAccessibilityImageRole];
+  [q setAccessibilityLabel: @"Your code as a QR code"];
+  [l setSelectable: YES];
+  [l setAlignment: NSTextAlignmentCenter];
+  [l setFrame: NSMakeRect(0, 4, 232, 20)];
+  [both addSubview: q];
+  [both addSubview: l];
+  [a setMessageText: @"Your code"];
+  [a setInformativeText: @"Someone who wants to share with you scans it with the iPhone app, or you read it out"
+    @" to them. It isn’t secret."];
+  [a setAccessoryView: both];
+  [a addButtonWithTitle: @"Done"];
+  [a beginSheetModalForWindow: window completionHandler: nil];
 }
 
 void

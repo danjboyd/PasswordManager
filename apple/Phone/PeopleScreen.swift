@@ -26,6 +26,7 @@ struct VaultsScreen: View {
     @State private var form: Typing?
     @State private var sure: Sure?
     @State private var words = ""
+    @State private var mine: String?
 
     private var vault: VKVault { model.vault }
 
@@ -47,13 +48,15 @@ struct VaultsScreen: View {
                 }
                 ForEach(on, id: \.key) { s in
                     FactRow(title: on.count > 1 ? "Your code on \(s.title)" : "Your code", under: s.personCode) {
+                        Button("Show…") { mine = s.personCode }.buttonStyle(CroButton())
                         Button("Copy") { _ = vault.copy(text: s.personCode, name: "Your code") }.buttonStyle(CroButton())
                     }
                 }
-                Sentence("Someone who wants to let you into a vault asks you for it. Read it to them yourself. It isn’t secret.")
+                Sentence("Someone who wants to let you into a vault asks you for it. Show it or read it to them yourself. It isn’t secret.")
             }
         }
         .asks($form, $sure, $words)
+        .showsCode($mine)
     }
 
     private func make(_ on: [VKServer]) {
@@ -75,7 +78,7 @@ struct PeopleScreen: View {
     @State private var words = ""
 
     private var vault: VKVault { model.vault }
-    private static let ask = "Ask them for their code, under Vaults in their Vault, and have them read it to you. Don’t take it from an email: whoever sent it could be someone else."
+    private static let ask = "Ask them for their code, under Vaults in their Vault, and scan it from their screen or have them read it to you. Don’t take it from an email: whoever sent it could be someone else."
 
     var body: some View {
         Page(from: from, back: back) {
@@ -125,7 +128,7 @@ struct PeopleScreen: View {
 
     private func add(_ v: VKVaultInfo, _ text: String, _ typed: [String]) {
         form = Typing(title: "Add someone to \(v.name)", text: text,
-                    fields: [.init(label: "Their code", text: typed[0]), .init(label: "Their name", text: typed[1], capitals: true)],
+                    fields: [.init(label: "Their code", text: typed[0], scans: true), .init(label: "Their name", text: typed[1], capitals: true)],
                     either: ["Can use it", "Owner"], go: "Add") { t, i in
             vault.letIn(person: t[0], name: t[1], owner: i == 1, vault: v.key) { why in
                 model.look()

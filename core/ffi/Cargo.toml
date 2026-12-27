@@ -33,6 +33,8 @@ tpm = ["vault-pin/tpm"]
 hello-stand-in = ["vault-pin/hello-stand-in"]
 
 [dependencies]
+# A person's code as a QR code. The server uses it too. No dependencies of its own.
+qrcodegen = "1.8.0"
 vault-advice.workspace = true
 vault-convert.workspace = true
 vault-crypto.workspace = true

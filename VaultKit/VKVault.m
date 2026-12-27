@@ -490,6 +490,27 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 }
 @end
 
+NSData *
+VKSquares(NSString *text)
+{
+  __block NSData *d = nil;
+
+  (void)VKWithBytes(text, ^(VaultBytes b) {
+    VaultText *t = NULL;
+    VaultStatus s = vault_qr(b, &t);
+
+    if (s == VAULT_OK)
+      {
+        VaultBytes q = vault_text_bytes(t);
+
+        d = [NSData dataWithBytes: q.data length: q.length];
+      }
+    vault_text_free(t);
+    return s;
+  });
+  return d;
+}
+
 @implementation VKCompany
 {
   VaultCompany *_company;

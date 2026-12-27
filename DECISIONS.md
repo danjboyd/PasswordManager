@@ -314,6 +314,9 @@ asks for those to be designed first.
 - **People are named by code.** The owner types 20 letters that the other person reads
   out. They're the start of a user ID, which is a hash of that person's first keys, so the
   server can't answer with someone else. There's no list of people to look through.
+- **The code can be scanned too (Dec 27).** Every app shows it as a QR code, and the iPhone
+  reads it, straight from the other person's screen. It's the same 20 letters and nothing
+  else, so there's no new format.
 - **Names for people** exist only on the device where they were typed.
 - **A member can change the vault's key** but nothing else about it, so that removing a
   lost phone works for members too.

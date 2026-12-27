@@ -1,6 +1,8 @@
 /* Drives the real app with an invented vault, checks what should happen, and
  * leaves pictures of its screens.
  *   pictures-test VAULT-COMMAND FONTS-FOLDER PICTURES-FOLDER */
+#import <CoreImage/CoreImage.h>
+#import "VTSquares.h"
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 #import "VMApp.h"
@@ -249,6 +251,21 @@ people(VMApp *app, NSString *entry)
   [settings showTab: 3];
   check(until(^{ return says(s, @"Family"); }), @"a vault that someone shares appears");
   picture(s, @"22-vaults");
+  press(s, @"Show… your code");
+  check(says([s attachedSheet], code), @"it shows this person's code");
+  {
+    /* What a phone would see, read by the system. */
+    NSView *q = [all([[s attachedSheet] contentView], [VTSquares class]) firstObject];
+    NSBitmapImageRep *r = [q bitmapImageRepForCachingDisplayInRect: [q bounds]];
+    CIDetector *d = [CIDetector detectorOfType: CIDetectorTypeQRCode context: nil options: nil];
+    NSArray *found;
+
+    [q cacheDisplayInRect: [q bounds] toBitmapImageRep: r];
+    found = [d featuresInImage: [[CIImage alloc] initWithBitmapImageRep: r]];
+    check([[(CIQRCodeFeature *)[found firstObject] messageString] isEqual: code], @"and a camera can read it");
+  }
+  picture([s attachedSheet] ?: s, @"22b-your-code");
+  press([s attachedSheet], @"Done");
   press(s, @"People Family");
   (void)lab(17771, @"rescue");
   check(until(^{ return says(w, @"Recovery was used on Family"); }), @"the main window says that recovery was used");

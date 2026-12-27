@@ -140,7 +140,8 @@
     <button kind="primary" action="noop:">Make it</button>
   </dialog>
   <dialog id="myCode" title="Your code" text="Read it out to someone who wants to share with you, on the phone or face to face. It isn’t secret.">
-    <row><label id="myCodeText" selectable="yes" style="width: 440px; font-size: 24px; font-weight: 500; text-align: center"/></row>
+    <column><row style="justify-content: center"><view id="myCodeSquares" type="VTSquares" a11y-label="Your code as a QR code" style="width: 174px; height: 174px"/></row>
+    <row><label id="myCodeText" selectable="yes" style="width: 440px; font-size: 24px; font-weight: 500; text-align: center"/></row></column>
     <button id="myCodeCopier" kind="secondary" action="copyMyCode:">Copy</button>
     <button kind="primary" action="noop:">Done</button>
   </dialog>

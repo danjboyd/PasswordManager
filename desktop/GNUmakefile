@@ -22,7 +22,7 @@ TARGET ?= ../target/debug
 TRELLIS ?= $(HOME)/git/gnustep-trellis
 
 APP_NAME = Vault
-Vault_OBJC_FILES = main.m VTWindow.m VTStockFile.m VTFirst.m VTMain.m VTPanels.m VTPeople.m VTCompany.m $(WATCH) ../VaultKit/VKVault.m ../VaultKit/VKServer.m ../VaultKit/VKWords.m ../VaultKit/VKSync.m
+Vault_OBJC_FILES = main.m VTWindow.m VTStockFile.m VTFirst.m VTMain.m VTPanels.m VTPeople.m VTCompany.m VTSquares.m $(WATCH) ../VaultKit/VKVault.m ../VaultKit/VKServer.m ../VaultKit/VKWords.m ../VaultKit/VKSync.m
 Vault_C_FILES = VTWipe.c
 Vault_INCLUDE_DIRS = -I../VaultKit -I../core/ffi/include \
   -I$(TRELLIS)/Source/View -I$(TRELLIS)/Source/Engine

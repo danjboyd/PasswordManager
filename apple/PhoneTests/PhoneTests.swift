@@ -28,6 +28,16 @@ final class PhoneTests: XCTestCase {
         add(a)
     }
 
+    /// What the camera sees: a QR code with white around it, as on a page.
+    private func draw(_ text: String, at path: String) throws {
+        let f = CIFilter.qrCodeGenerator()
+        f.message = Data(text.utf8)
+        let image = try XCTUnwrap(f.outputImage).transformed(by: .init(scaleX: 8, y: 8))
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let paper = CIImage(color: .white).cropped(to: image.extent.insetBy(dx: -60, dy: -60))
+        try CIContext().writePNGRepresentation(of: image.composited(over: paper), to: URL(fileURLWithPath: path), format: .RGBA8, colorSpace: space)
+    }
+
     private func type(_ text: String, into e: XCUIElement) {
         XCTAssertTrue(e.waitForExistence(timeout: 5), "\(e)")
         e.tap()
@@ -306,8 +316,10 @@ final class PhoneTests: XCTestCase {
     }
 
     /// With a server that really answers, and other people on it.
-    func testServersAndPeople() {
-        start("servers")
+    func testServersAndPeople() throws {
+        let seen = NSTemporaryDirectory() + "person.png"
+        try? FileManager.default.removeItem(atPath: seen)
+        start("servers", environment: ["VAULT_SCAN": seen])
         makeVault()
         addLogin("Mail", "anna@example.com")
         addLogin("Rail pass", "anna@example.com")
@@ -324,6 +336,13 @@ final class PhoneTests: XCTestCase {
         let label = saying("Your code,").label
         let code = label.range(of: "[0-9A-Z]{4}(-[0-9A-Z]{4}){4}", options: .regularExpression).map { String(label[$0]) } ?? ""
         XCTAssertFalse(code.isEmpty, label)
+        app.buttons["Show…"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["person-code"].waitForExistence(timeout: 5))
+        picture("51b-your-code")
+        let screen = try XCTUnwrap(CIImage(data: XCUIScreen.main.screenshot().pngRepresentation))
+        let read = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: nil)?.features(in: screen)
+        XCTAssertEqual((read?.first as? CIQRCodeFeature)?.messageString, code, "another phone can read it")
+        app.buttons["Done"].tap()
         _ = lab("family?\(code)")
         sees("Family", "after it was shared")
         picture("52-vaults")
@@ -350,8 +369,19 @@ final class PhoneTests: XCTestCase {
         sees("Nobody on this server has that code", "a wrong code comes back to be corrected")
         picture("55-wrong-code")
         app.buttons["Cancel"].tap()
+        // The right one comes from his screen. Something else isn't taken.
+        try draw("https://example.com", at: seen)
         app.buttons["Add someone…"].tap()
-        form([lab("person"), "Bo"])
+        app.buttons["Scan it"].tap()
+        sees("That isn’t somebody’s code.")
+        try draw(lab("person"), at: seen)
+        app.buttons["Scan it"].tap()
+        let theirs = app.descendants(matching: .any)["form-0"]
+        XCTAssertTrue(theirs.waitForExistence(timeout: 10))
+        XCTAssertEqual(theirs.value as? String, lab("person"))
+        picture("55b-scanned")
+        type("Bo", into: app.descendants(matching: .any)["form-1"])
+        app.buttons["form-go"].tap()
         sees("2 people")
         picture("56-shared")
 
@@ -459,13 +489,7 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(address.label, "http://localhost:17771/get")
         picture("72-scan")
         var page = lab("page").components(separatedBy: "\n")
-        let f = CIFilter.qrCodeGenerator()
-        f.message = Data(page[0].utf8)
-        let image = try XCTUnwrap(f.outputImage).transformed(by: .init(scaleX: 8, y: 8))
-        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
-        // White around it, as on a page.
-        let paper = CIImage(color: .white).cropped(to: image.extent.insetBy(dx: -60, dy: -60))
-        try CIContext().writePNGRepresentation(of: image.composited(over: paper), to: URL(fileURLWithPath: seen), format: .RGBA8, colorSpace: space)
+        try draw(page[0], at: seen)
         let words = app.staticTexts["send-words"]
         XCTAssertTrue(words.waitForExistence(timeout: 40))
         XCTAssertEqual(words.label, page[1])

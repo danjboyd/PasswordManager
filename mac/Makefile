@@ -7,12 +7,12 @@ SIGN := -
 ROOT := ..
 RUST := $(ROOT)/target/release
 KIT := $(addprefix $(ROOT)/VaultKit/,VKVault.m VKServer.m VKWords.m VKSync.m)
-APP := VMApp.m VMMain.m VMCard.m VMFirst.m VMSettings.m VMLook.m VMKeeper.m VMChoose.m VMPage.m VMServers.m VMVaults.m
+APP := VMApp.m VMMain.m VMCard.m VMFirst.m VMSettings.m VMLook.m VMKeeper.m VMChoose.m VMPage.m VMServers.m VMVaults.m $(ROOT)/desktop/VTSquares.m
 FILL := Fill/VFController.m VMChoose.m VMKeeper.m VMLook.m
-FLAGS := -fobjc-arc -Wall -Wextra -Werror -O2 -g -mmacosx-version-min=26.0 -I. -I$(ROOT)/VaultKit \
+FLAGS := -fobjc-arc -Wall -Wextra -Werror -O2 -g -mmacosx-version-min=26.0 -I. -I$(ROOT)/VaultKit -I$(ROOT)/desktop \
   -I$(ROOT)/core/ffi/include
 LIBS := $(RUST)/libvault_ffi.a -framework AppKit -framework Security -framework UniformTypeIdentifiers \
-  -framework AuthenticationServices -framework LocalAuthentication -liconv
+  -framework CoreImage -framework AuthenticationServices -framework LocalAuthentication -liconv
 OUT := build/Vault.app/Contents
 EXT := $(OUT)/PlugIns/VaultFill.appex
 # macOS ends a program that claims these without a registered developer.

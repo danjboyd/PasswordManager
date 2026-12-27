@@ -135,6 +135,7 @@ struct ServerScreen: View {
     @State private var form: Typing?
     @State private var sure: Sure?
     @State private var words = ""
+    @State private var mine: String?
     @State private var code: String?
 
     private var vault: VKVault { model.vault }
@@ -145,6 +146,7 @@ struct ServerScreen: View {
             if let s = vault.servers.first(where: { $0.key == key }) { rows(s) }
         }
         .asks($form, $sure, $words)
+        .showsCode($mine)
         .sheet(isPresented: Binding(get: { code != nil }, set: { if !$0 { code = nil } })) { CodeSheet(code: code ?? "") { code = nil } }
     }
 
@@ -171,6 +173,7 @@ struct ServerScreen: View {
             .buttonStyle(CroButton())
         }
         FactRow(title: "Your code", under: s.personCode) {
+            Button("Show…") { mine = s.personCode }.buttonStyle(CroButton())
             Button("Copy") { _ = vault.copy(text: s.personCode, name: "Your code") }.buttonStyle(CroButton())
         }
         Sentence("Others on this server need it to let you into a vault. Read it to them yourself. It isn’t secret.")

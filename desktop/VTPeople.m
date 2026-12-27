@@ -207,8 +207,8 @@ people(VKVaultInfo *v)
 
 - (void) showCodeOn: (VKServer *)server
 {
-  [self showCode: server.personCode titled: @"Your code" text: @"Read it out to someone who wants to share"
-    @" with you, on the phone or face to face. It isn’t secret."];
+  [self showCode: server.personCode titled: @"Your code" text: @"Someone who wants to share with you scans it with"
+    @" the iPhone app, or you read it out to them. It isn’t secret."];
 }
 
 - (void) showCode: (NSString *)code titled: (NSString *)title text: (NSString *)text
@@ -216,6 +216,7 @@ people(VKVaultInfo *v)
   [self.myCode setTitle: title];
   [self.myCode setText: text];
   [self.myCodeText setStringValue: code];
+  self.myCodeSquares.text = code;
   [self.myCode beginForWindow: _window completion: nil];
   /* Escape would press this one, for want of a Cancel. */
   [self.myCodeCopier setKeyEquivalent: @""];

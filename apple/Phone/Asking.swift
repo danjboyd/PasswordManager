@@ -7,6 +7,8 @@ import SwiftUI
 struct Typing: Identifiable {
     struct Field {
         var label: String, text = "", secret = false, capitals = false
+        /// Someone's code, which the camera can read from their screen.
+        var scans = false
     }
     let id = UUID()
     var title: String, text = ""
@@ -55,6 +57,8 @@ private struct FormSheet: View {
     let form: Typing, close: ((() -> Void)?) -> Void
     @State private var texts: [String] = []
     @State private var choice = 0
+    @State private var camera: Int?
+    @State private var problem = ""
     @FocusState private var focus: Int?
 
     var body: some View {
@@ -95,8 +99,21 @@ private struct FormSheet: View {
         let f = form.fields[i]
 
         return VStack(alignment: .leading, spacing: 5) {
-            Text(f.label).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.quiet)
-            if f.secret {
+            HStack(alignment: .lastTextBaseline) {
+                Text(f.label).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.quiet)
+                if f.scans {
+                    Spacer()
+                    Button(camera == i ? "Type it" : "Scan it") {
+                        problem = ""
+                        camera = camera == i ? nil : i
+                        focus = camera == nil ? i : nil
+                    }
+                    .buttonStyle(CroButton())
+                }
+            }
+            if camera == i {
+                Scanner { scanned($0, i) }.frame(height: 220).clipShape(RoundedRectangle(cornerRadius: 10))
+            } else if f.secret {
                 SecureField(f.label, text: $texts[i], prompt: Text(""))
                     .accessibilityIdentifier("form-\(i)").focused($focus, equals: i).croField(focused: focus == i)
             } else {
@@ -104,6 +121,57 @@ private struct FormSheet: View {
                     .autocorrectionDisabled().textInputAutocapitalization(f.capitals ? .words : .never)
                     .accessibilityIdentifier("form-\(i)").focused($focus, equals: i).croField(focused: focus == i)
             }
+            if f.scans, !problem.isEmpty { Text(problem).font(Look.text(15)).foregroundStyle(Look.ink) }
+        }
+    }
+
+    /// Only a person's code goes into the field. It's compared by the scan, so
+    /// what's left is their name.
+    private func scanned(_ text: String, _ i: Int) {
+        camera = nil
+        if text.range(of: "^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$", options: .regularExpression) != nil {
+            texts[i] = text
+            focus = i + 1 < form.fields.count ? i + 1 : nil
+        } else {
+            problem = "That isn’t somebody’s code. They find theirs under Vaults."
+        }
+    }
+}
+
+/// This person's code, for someone else to scan or to hear.
+struct PersonSheet: View {
+    let code: String
+    @EnvironmentObject private var model: Model
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Your code").font(Look.text(24, .medium, .title2)).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("Done") { dismiss() }.buttonStyle(CroButton())
+                }
+                if let i = Codes.draw(code) {
+                    Image(decorative: i, scale: 1).interpolation(.none).resizable().scaledToFit()
+                        .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 10)).frame(maxWidth: 300)
+                        .accessibilityElement().accessibilityLabel("Your code as a QR code").accessibilityIdentifier("person-code")
+                }
+                Text(code).font(.system(.title3, design: .monospaced)).textSelection(.enabled)
+                Text("Someone who wants to share with you scans it with their iPhone, or you read it out to them. It isn’t secret.")
+                    .font(Look.text(16)).foregroundStyle(Look.quiet).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(Look.ink).padding(20)
+        }
+        .background(Look.canvas)
+        .onChange(of: model.isOpen) { _, open in if !open { dismiss() } }
+    }
+}
+
+extension View {
+    func showsCode(_ code: Binding<String?>) -> some View {
+        sheet(isPresented: Binding(get: { code.wrappedValue != nil }, set: { if !$0 { code.wrappedValue = nil } })) {
+            PersonSheet(code: code.wrappedValue ?? "")
         }
     }
 }

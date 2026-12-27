@@ -2,6 +2,7 @@
 
 use super::server::VaultServer;
 use super::*;
+use qrcodegen::{QrCode, QrCodeEcc};
 use std::time::Duration;
 use vault_store::Error;
 use vault_store::session::shared::{VaultInfo as Info, person_code};
@@ -70,6 +71,22 @@ const RECOVERY: i32 = 3;
 
 fn optional(t: Option<&String>) -> VaultBytes {
     t.map_or(VaultBytes::NONE, |t| VaultBytes::of(t.as_bytes()))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_qr(text: VaultBytes, out: *mut *mut VaultText) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let code = QrCode::encode_text(text.text()?, QrCodeEcc::Medium)
+                .map_err(|_| VaultStatus::TooLarge)?;
+            let all = 0..code.size();
+            let one = |y| all.clone().map(move |x| (x, y));
+            let square = |(x, y)| if code.get_module(x, y) { b'1' } else { b'0' };
+            let squares: Vec<u8> = all.clone().flat_map(one).map(square).collect();
+            Ok(VaultText(Blob::from(squares.as_slice())))
+        })
+    })
 }
 
 #[unsafe(no_mangle)]

@@ -97,10 +97,12 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
     }
   for (VKServer *s in on)
     [self line: [on count] > 1 ? [@"Your code on " stringByAppendingString: s.title] : @"Your code" under: s.personCode
-       buttons: @[[self button: @"Copy" about: @"your code" act: ^{
+       buttons: @[[self button: @"Show…" about: @"your code" act: ^{
+      VMShowPersonCode([[self view] window], s);
+    }], [self button: @"Copy" about: @"your code" act: ^{
       [self.vault copyText: s.personCode named: @"Your code" error: NULL];
     }]]];
-  [self words: @"Someone who wants to let you into a vault asks you for it. Read it to them yourself. It isn’t secret."];
+  [self words: @"Someone who wants to let you into a vault asks you for it. Show it or read it to them yourself. It isn’t secret."];
   [self buttons: @[[self button: @"New vault…" about: nil act: ^{ [self make: on]; }]]];
 }
 

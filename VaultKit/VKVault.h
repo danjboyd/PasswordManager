@@ -193,6 +193,10 @@ typedef NS_ENUM(NSInteger, VKRole) {
 @property (readonly) NSString *problem;
 @end
 
+/* A QR code of something that isn't secret: rows of equal length from the top, a
+ * byte for each square, '1' for dark. nil if it's too long for one. */
+NSData *_Nullable VKSquares(NSString *text);
+
 /* Company recovery with its whole key. Let go of it soon, and when the vault
  * locks. */
 @interface VKCompany : NSObject

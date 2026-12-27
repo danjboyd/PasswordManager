@@ -54,6 +54,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /* Make a recovery code and show it once, with a button that prints it.
  * `problem` is empty when it worked. */
+/* This person's code, to scan or to read out. */
+void VMShowPersonCode(NSWindow *window, VKServer *server);
 void VMShowNewCode(NSWindow *window, VKServer *server, void (^done)(NSString *problem));
 void VMPrintCode(NSString *code);
 /* Ask for a folder and save the encrypted copy there. */

@@ -523,6 +523,9 @@ void vault_vaults_free(VaultVaults *vaults);
 /* This person's code, for others to let them in with. */
 VaultStatus vault_person_code(const VaultSession *session, const VaultID *place,
                               VaultText **out);
+/* Something that isn't secret as a QR code: `n` rows of `n` squares from the top,
+ * each `1` for dark or `0`. It needs a light edge 4 squares wide. */
+VaultStatus vault_qr(VaultBytes text, VaultText **out);
 /* Who last changed an entry, if that was somebody else: what this person calls
  * them, or nothing. VAULT_NOT_FOUND if it was this person. Free the text. */
 VaultStatus vault_changed_by(const VaultSession *session, const VaultID *id,

@@ -278,7 +278,9 @@
   [self line: s.stateText under: s.address buttons: @[[self button: @"Sync now" about: nil act: ^{ [s syncNow]; }]]];
   [self line: @"Name" under: s.hasName ? s.title : @"None yet" buttons: @[
     [self button: @"Rename…" about: @"the server" act: ^{ [self rename: s]; }]]];
-  [self line: @"Your code" under: s.personCode buttons: @[[self button: @"Copy" about: @"your code" act: ^{
+  [self line: @"Your code" under: s.personCode buttons: @[[self button: @"Show…" about: @"your code" act: ^{
+    VMShowPersonCode([[self view] window], s);
+  }], [self button: @"Copy" about: @"your code" act: ^{
     [self.vault copyText: s.personCode named: @"Your code" error: NULL];
   }]]];
   if (several)

@@ -394,6 +394,13 @@ withPeople(NSString *dir, NSString *tool)
   CHECK([ann makeVault: @" " on: ann.mainServer error: &e] == nil);
   SAME([e localizedDescription], @"Give it a name of up to 80 letters.");
   tomCode = tom.personCode;
+  /* Three of its corners are the same: a dark square's edge. */
+  {
+    NSData *q = VKSquares(tomCode);
+
+    CHECK([q length] == 25 * 25 && memcmp([q bytes], "11111110", 8) == 0);
+    CHECK(VKSquares([@"" stringByPaddingToLength: 9000 withString: @"x" startingAtIndex: 0]) == nil);
+  }
   CHECK([tomCode length] == 24 && ![tomCode isEqual: ann.personCode]);
   e = await(^(VKDone k) {
     [ann letPerson: tomCode named: @"Tom" as: VKRoleMember intoVault: team done: k]; });

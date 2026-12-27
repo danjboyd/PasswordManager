@@ -3,6 +3,7 @@
 #import "TRVirtualBox.h"
 #import "TRWindowHeader.h"
 #import "TRDialog.h"
+#import "VTSquares.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -74,6 +75,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSButton *companyPrint;
 @property (nonatomic, strong) NSPopUpButton *companyVault, *companyLost;
 @property (nonatomic, strong) TRBoxView *companyInCodeRow;
+@property (nonatomic, strong) VTSquares *myCodeSquares;
 - (IBAction) showList: (nullable id)sender;
 - (IBAction) cancelEdit: (nullable id)sender;
 - (IBAction) replacePassword: (nullable id)sender;
