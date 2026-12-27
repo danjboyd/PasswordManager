@@ -111,7 +111,6 @@ inLines(NSString *piece)
   [self.companyPiece setTitle: title];
   [self.companyCodeText setStringValue: c.code];
   [self.companyPieceText setStringValue: inLines([c pieceAtIndex: i])];
-  [self.companyPrint setHidden: !VTCanPrint()];
   [self.companyPiece beginForWindow: _window completion: ^(NSButton *b) {
     [self.companyPieceText setStringValue: @""];
     if (b == nil || ![self->_vault isUnlocked])
@@ -137,6 +136,8 @@ inLines(NSString *piece)
   }];
   /* It's only shown once, so Escape does nothing here, and doesn't print. */
   [self.companyPrint setKeyEquivalent: @""];
+  /* Opening it shows every button. */
+  [self.companyPrint setHidden: !VTCanPrint()];
 }
 
 /* ---- Allowing it ---- */

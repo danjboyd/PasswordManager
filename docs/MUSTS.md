@@ -63,7 +63,7 @@ runs one.
 | A made password comes from the core and has 50 bits | Test | `four_words_and_a_number_worth_fifty_bits` |
 | Choosing another entry while adding loses nothing | Test | Kept encrypted: `a_day_of_use`, VaultKit's drafts. The screens were tried by hand |
 | Accessible labels turn dark on saffron | By design | Cromatica's setting. **Gap:** not tried in Vault |
-| Everything works by keyboard, with a visible ring | Seen | On Linux by hand, in part on Windows by the walk. **Gap:** no test goes through every action |
+| Everything works by keyboard, with a visible ring | Test | `desktop/Tests/keys` on Linux, in part on Windows by the walk. **Gap:** the screens that need a server |
 | No administrator rights to run | Test | The AppImage runs as anyone, and the MSI is per person (`windows/try.ps1`) |
 | The iPhone's swipes, taps on tabs, large text, dark and so on | Test, in part | `testWhatPhonesDo`, `testLargestLetters` in Apple's simulator. **Gap:** VoiceOver, Reduce Motion, Increase Contrast, real phones |
 | The filling extension stays within its memory limit with 5,000 entries | **Gap** | 55 MB measured on Linux. Not measured on an iPhone |

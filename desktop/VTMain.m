@@ -2046,7 +2046,6 @@ textIn(id input)
 {
   [_codeDialog setText: words];
   [_codeText setStringValue: code];
-  [_printButton setHidden: !VTCanPrint()];
   if (!VTCanPrint())
     [_codeDialog setText: [words stringByAppendingString: @" There’s no printer set up here, so write it down."]];
   [_codeDialog beginForWindow: _window completion: ^(NSButton *b) {
@@ -2063,6 +2062,8 @@ textIn(id input)
   }];
   /* It's only shown once, so Escape does nothing here, and doesn't print. */
   [_printButton setKeyEquivalent: @""];
+  /* Opening it shows every button. */
+  [_printButton setHidden: !VTCanPrint()];
 }
 
 - (void) showCode: (NSString *)code error: (NSError *)error

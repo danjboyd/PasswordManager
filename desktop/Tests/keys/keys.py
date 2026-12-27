@@ -1,0 +1,304 @@
+#!/usr/bin/python3
+"""Use the whole app without a mouse, on a screen of its own.
+
+    desktop/Tests/keys/keys.py [PICTURES]    needs Xvfb, xdotool, ImageMagick and
+                                             a window manager in $WM
+
+On every screen it presses Tab until it's round, and checks that this reaches
+each button, field and line that a mouse could use, that nothing hidden gets the
+keyboard, and that one sees where the keyboard is. Invented data only. It takes a
+minute and a half, and doesn't try what needs a server. Build the app first, and
+source GNUstep.sh.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DESKTOP = os.path.join(HERE, "..", "..")
+TRELLIS = os.environ.get("TRELLIS", os.path.expanduser("~/git/gnustep-trellis"))
+WIDE = 1100
+PASS = "plum teal saffron"
+pictures = sys.argv[1] if len(sys.argv) > 1 else None
+home = tempfile.mkdtemp(prefix="vk.", dir="/tmp")
+os.makedirs(home + "/run", mode=0o700)
+flags = subprocess.run(["gnustep-config", "--objc-flags"], capture_output=True, text=True, check=True).stdout.split()
+subprocess.run(["clang", *[f for f in flags if f not in ("-MMD", "-MP")], "-fobjc-arc", "-shared", "-fPIC",
+                "-I" + TRELLIS + "/Source/View", "-I" + TRELLIS + "/Source/Engine",
+                HERE + "/probe.m", "-o", home + "/probe.so"], check=True, stderr=subprocess.DEVNULL)
+out, into = os.pipe()
+screen = subprocess.Popen(["Xvfb", "-displayfd", str(into), "-screen", "0", "1100x800x24"],
+                          pass_fds=[into], stderr=subprocess.DEVNULL)
+env = dict(os.environ, DISPLAY=":" + os.read(out, 9).decode().strip(), HOME=home, GNUSTEP_HOME=home, TMPDIR=home,
+           XDG_RUNTIME_DIR=home + "/run", VAULT_FILE=home + "/v.db", PROBE_FILE=home + "/probe",
+           LD_LIBRARY_PATH=TRELLIS + "/obj:" + os.environ.get("LD_LIBRARY_PATH", ""))
+for gone in ("WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
+    env.pop(gone, None)
+running = [screen]
+if os.environ.get("WM"):
+    running.append(subprocess.Popen([os.environ["WM"]], env=env, stderr=subprocess.DEVNULL))
+theme = ["-GSTheme", os.environ["THEME"]] if os.environ.get("THEME") else []
+app = subprocess.Popen([DESKTOP + "/Vault.app/Vault", *theme], env=dict(env, LD_PRELOAD=home + "/probe.so"),
+                       stdout=open(home + "/log", "w"), stderr=subprocess.STDOUT)
+running.append(app)
+bad = 0
+section = 1                    # the first menu is the app's own, and not shown
+
+
+def look():
+    open(home + "/probe.go", "w").close()
+    for _ in range(500):
+        if os.path.exists(home + "/probe.out"):
+            with open(home + "/probe.out") as f:
+                seen = json.load(f)
+            os.unlink(home + "/probe.out")
+            return seen
+        if app.poll() is not None:
+            break
+        time.sleep(0.01)
+    sys.exit("the app isn't there any more:\n" + open(home + "/log").read()[-2000:])
+
+
+def keys(*names):
+    subprocess.run(["xdotool", "key", "--delay", "25", *names], env=env, check=True)
+    time.sleep(0.12)
+
+
+def write(text):
+    subprocess.run(["xdotool", "type", "--delay", "12", text], env=env, check=True)
+    time.sleep(0.12)
+
+
+def shot(name=None):
+    if name and pictures:
+        subprocess.run(["import", "-window", "root", os.path.join(pictures, name + ".png")], env=env, check=True)
+    return subprocess.run(["import", "-window", "root", "-depth", "8", "rgb:-"], env=env, check=True,
+                          capture_output=True).stdout
+
+
+def differ(one, two, x, y, w, h):
+    """Whether two pictures of the screen differ there."""
+    left, right = max(x, 0) * 3, min(x + w, WIDE) * 3
+    return any(one[r * WIDE * 3 + left:r * WIDE * 3 + right] != two[r * WIDE * 3 + left:r * WIDE * 3 + right]
+               for r in range(max(y, 0), min(y + h, 800)))
+
+
+def until(what, words, seconds=15):
+    """Wait for a screen that says this."""
+    for _ in range(seconds * 10):
+        seen = look()
+        if any(words in w for w in seen["words"]) or words == seen["title"]:
+            return seen
+        time.sleep(0.1)
+    shot("lost")
+    sys.exit(f"FAIL {what}: “{words}” never came. It says {seen['words'][:12]}")
+
+
+def fail(where, what):
+    global bad
+    bad += 1
+    print(f"FAIL {where}: {what}")
+
+
+def called(v):
+    return f"{v['name'] or v['action'] or v['kind']} ({v['kind']})"
+
+
+def around(where, but=()):
+    """Press Tab until it's round, and compare with what a mouse could use."""
+    seen = look()
+    want = {v["id"]: v for v in seen["use"]}
+    first = seen.get("focus", {}).get("id")
+    stops, before, last = {}, shot(where.replace(" ", "-")), seen.get("focus")
+    for _ in range(60):
+        keys("Tab")
+        now = look()
+        f = now.get("focus")
+        if f is None or now["gone"]:
+            fail(where, f"after {called(last) if last else 'nothing'} the keyboard went to the {now['holder']}" if f is None else f"it went to {called(f)}, which isn't on the screen")
+            break
+        after = shot()
+        if last and last["id"] != f["id"]:
+            for v in (last, f):
+                x, y, w, h = v["at"]
+                if not differ(before, after, int(x) - 5, int(y) - 5, int(w) + 10, int(h) + 10):
+                    fail(where, f"nothing shows that the keyboard is on {called(v)}")
+        before, last = after, f
+        if f["id"] in stops:
+            break
+        stops[f["id"]] = f
+    for i, v in want.items():
+        if i not in stops and i != first and not any(b in called(v) for b in but):
+            fail(where, f"Tab doesn't reach {called(v)}")
+    print(f"     {where}: {len(stops)} stops for {len(want)} things")
+
+
+def backwards(where):
+    """Shift-Tab goes round too."""
+    seen = look()
+    met = set()
+    for _ in range(60):
+        keys("shift+Tab")
+        now = look()
+        f = now.get("focus")
+        if f is None or now["gone"]:
+            fail(where, "Shift-Tab leaves the keyboard nowhere")
+            return
+        if f["id"] in met:
+            break
+        met.add(f["id"])
+    if len(met - {"menu"}) != len(seen["use"]):
+        fail(where, f"Shift-Tab reaches {len(met)} of {len(seen['use'])} things")
+
+
+def menu(top, item):
+    """Choose from the menu with F10 and the arrows. It opens where it was last."""
+    global section
+    all_of = look()["menus"]
+    names = [m[0].strip("\u00a0 ") for m in all_of]
+    to = names.index(top)
+    items = [i for i in all_of[to][1] if i[1]]
+    at = [i[0] for i in items].index(item)
+    keys("F10")
+    time.sleep(0.3)
+    keys("Left", *["Down" if to > section else "Up"] * abs(to - section), "Right", *["Down"] * at)
+    keys("Return")
+    time.sleep(0.3)
+    section = to
+
+
+def tab_to(name):
+    for _ in range(60):
+        f = look().get("focus")
+        if f and name in (f["name"], f["action"]):
+            return
+        keys("Tab")
+    shot("lost")
+    sys.exit(f"FAIL can't get to {name}")
+
+
+def dialog(name, *said):
+    """A dialog: try it, and close it again."""
+    time.sleep(0.4)
+    if not look()["dialog"]:
+        fail(name, "its dialog didn't open")
+        return
+    around(name)
+    keys("Escape")
+    time.sleep(0.3)
+    if look()["dialog"]:
+        fail(name, "Escape doesn't close it")
+
+
+def walk():
+    until("start", "Your passwords, on your computer")
+    around("first screen")
+    backwards("first screen")
+    for button, name in (("joinOther:", "join another computer"), ("recover:", "get them back")):
+        tab_to(button)
+        keys("Return")
+        time.sleep(0.3)
+        around(name)
+        keys("Escape")
+        until(name, "Your passwords, on your computer")
+    tab_to("start:")
+    keys("Return")
+    around("choose a passphrase")
+    backwards("choose a passphrase")
+    tab_to("Passphrase")
+    write(PASS)
+    keys("Tab")
+    write(PASS)
+    keys("Return")
+    until("a new vault", "In case something goes wrong")
+    around("ways back")
+    tab_to("makeCode:")
+    keys("Return")
+    until("a recovery code", "Write", 20)
+    around("the code")
+    tab_to("finish:")
+    keys("Return")
+    until("the list", "No passwords yet")
+    around("empty list")
+    for i, kind in enumerate(("Login", "Wi-Fi", "Card", "Note")):
+        keys("ctrl+n")
+        time.sleep(0.3)
+        tab_to("pickKind:")
+        keys(*["Right"] * i, "space") if i else None
+        time.sleep(0.3)
+        around("new " + kind)
+        tab_to("Name")
+        write("Invented " + kind)
+        if kind == "Login":
+            tab_to("Site")
+            write("shop.example")
+        if kind == "Card":
+            # Refused: the keyboard goes to what's wrong. It once went nowhere,
+            # and Tab and Return then pressed a button of the first screen.
+            tab_to("Expires")
+            write("13/27")
+            keys("Return")
+            time.sleep(0.3)
+            if look().get("focus", {}).get("name") != "Expires":
+                fail("a wrong date", "the keyboard isn't in its field")
+            keys("ctrl+a")
+            write("09/29")
+        keys("ctrl+Return" if kind == "Note" else "Return")
+        time.sleep(0.5)
+        if "Invented " + kind not in look()["words"]:
+            fail("new " + kind, "it isn't there")
+        around("a " + kind)
+        backwards("a " + kind)
+    keys("ctrl+f")
+    write("Login")
+    time.sleep(0.4)
+    tab_to("Change password") if any(v["name"] == "Change password" for v in look()["use"]) else tab_to("Change sign-in name")
+    keys("Return")
+    time.sleep(0.3)
+    around("changing a value")
+    keys("Escape")
+    time.sleep(0.3)
+    if not look().get("focus"):
+        fail("changing a value", "after Escape the keyboard is nowhere")
+    keys("ctrl+Delete")
+    time.sleep(0.5)
+    around("after deleting")
+    keys("ctrl+f", "Escape")
+    for top, item in (("Show", "Recently deleted"), ("Show", "Health"), ("Settings", "Server and computers"),
+                      ("Settings", "Locking and passphrase"), ("Show", "Vaults")):
+        menu(top, item)
+        time.sleep(0.6)
+        around(item)
+    menu("Show", "All passwords")
+    menu("Settings", "New recovery code…")
+    dialog("ask for a new code")
+    menu("Passwords", "Export to KeePass…")
+    dialog("export to KeePass")
+    menu("Passwords", "Export to CSV…")
+    dialog("export to CSV")
+    menu("Settings", "Lock")
+    until("locking", "Vault is locked")
+    around("locked")
+    tab_to("forgot:")
+    keys("Return")
+    time.sleep(0.3)
+    around("forgot the passphrase")
+    keys("Escape")
+    until("back", "Vault is locked")
+    write(PASS)
+    keys("Return")
+    until("unlocking", "Invented Card")
+    print("ok   everything can be done without a mouse" if bad == 0 else f"{bad} things to fix")
+
+
+if __name__ == "__main__":
+    try:
+        walk()
+    finally:
+        for p in reversed(running):
+            p.terminate()
+        subprocess.run(["rm", "-r", home], check=False)
+    sys.exit(1 if bad else 0)

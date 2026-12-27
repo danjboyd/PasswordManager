@@ -586,15 +586,32 @@ One agent attacked the core and one the apps, with proofs. They aren't an outsid
 
 An agent that hadn't seen the app tried 16 tasks on Linux and looked at the other apps' pictures. It finished all of them.
 
-- **A dialog could go behind the main window,** also the one that shows a recovery code once. Dialogs now tell the system which window they belong to, and a click on that window brings a covered one back.
+- **A dialog could go behind the main window,** also the one that shows a recovery code once. A click on that window now brings a covered one back. (Trellis already told the desktop which window a dialog belongs to. The window manager of our tests ignores that, so a real desktop may never have shown this.)
 - **A new recovery code is only made after a question.** Each click made one that works.
 - **An easy passphrase needs a second press.** It isn't refused: it's their vault.
 - **Delete alone deletes nothing,** because the keyboard is nearly always in the search field. It's Ctrl+Delete.
 - **After "Forgot your passphrase?" this computer is listed twice,** once with keys that nobody has. The question for removing that one now says so. It isn't removed by itself: a server that still counts on it might be connected later.
 - **On the iPhone, a password shown in large letters keeps its words whole.**
+- **An eye shows what's typed** on the lock screen and where a passphrase is chosen. The memory test uses it too. The other dialogs that ask for a passphrase don't have it yet.
+- **A card can't expire in month 13.** Only digits, a mark and digits are looked at. Anything else is the user's own way of writing it, and a date in the past is fine.
+- **The keyboard stays where it was** after Return or Escape in a field, and goes to the wrong field when saving is refused. It went nowhere before, and Tab and Return then pressed the first screen's **Start**, which showed that screen over an open vault. The vault wasn't at risk: Vault never makes one where a file already is.
+- **Without a printer, Vault says so** where it shows a code that's only shown once.
 - **Not changed:** what's typed in GNUstep's own file window is ignored until a file is clicked, which only happens without a desktop's portal. Long names end without "…", which Trellis has to draw.
 
 ## Installers for laptops and Macs (Dec 27, 2026)
 
 - **An AppImage and a small script** put Vault into one account on a Debian desktop, with an entry in the menu. Nothing needs administrator rights.
 - **A disk image for Macs,** made with gnustep-packager. It's signed for tests only, so macOS refuses it on other computers until there's an Apple developer account. The `vault` command in it only runs when the app starts it, because it shares the app's sandbox.
+
+## The same package from anyone's computer (Dec 27, 2026)
+
+The spec wants reproducible builds, so that someone else can build a release and compare it. `desktop/package/reproduce.sh` builds a commit twice, in two folders, and compares the Debian packages byte for byte. They are the same.
+
+- **What differed before:** the folder's name, in our debug information. The core is now built without any, and the app's names a made-up folder.
+- **What has to be the same:** the compilers, GNUstep, Trellis and Cromatica, which this doesn't build again. It was only tried on one computer.
+- **Not looked at:** the AppImage, and the Windows, Mac and iPhone apps. A signature and its time differ by nature.
+- **GitHub's actions are pinned to commits,** because a tag can be moved.
+
+## Without a mouse (Dec 27, 2026)
+
+`desktop/Tests/keys/keys.py` goes through 27 screens and dialogs on Linux with Tab, Shift-Tab, the arrows, Return and F10. On each it compares what Tab reaches with everything a mouse could use, and looks for the ring in pictures of the screen. Everything can be reached and seen. It doesn't try the screens that need a server: sharing, company recovery and letting in a computer.
