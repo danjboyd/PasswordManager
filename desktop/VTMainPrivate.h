@@ -78,6 +78,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) VTSquares *myCodeSquares;
 - (IBAction) showList: (nullable id)sender;
 - (IBAction) cancelEdit: (nullable id)sender;
+- (IBAction) saveEdit: (nullable id)sender;
 - (IBAction) replacePassword: (nullable id)sender;
 - (IBAction) makeAnother: (nullable id)sender;
 - (IBAction) searchPressed: (nullable id)sender;

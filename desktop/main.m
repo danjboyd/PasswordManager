@@ -67,7 +67,8 @@ group(NSMenu *menu, NSString *title)
   add(m, @"Search", @selector(focusSearch:), @"f", NSControlKeyMask, _main);
   m = group(menu, @"Passwords");
   add(m, @"Add", @selector(addEntry:), @"n", NSControlKeyMask, _main);
-  add(m, @"Copy password", @selector(copyMain:), @"", 0, _main);
+  /* Also Control-C while no text is selected. */
+  add(m, @"Copy password", @selector(copyMain:), @"C", NSControlKeyMask | NSShiftKeyMask, _main);
   add(m, @"Copy sign-in name", @selector(copyUsername:), @"b", NSControlKeyMask, _main);
   add(m, @"Copy one-time code", @selector(copyCode:), @"t", NSControlKeyMask, _main);
   add(m, @"Move to another vault…", @selector(moveEntry:), @"", 0, _main);

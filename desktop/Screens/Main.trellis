@@ -452,6 +452,14 @@
   </row>
 </template>
 
+<template id="edit-foot">
+  <row class="replace-foot">
+    <label class="grow"/>
+    <button class="big-button" action="cancelEdit:">Cancel</button>
+    <button class="big-button" kind="primary" action="saveEdit:">Save</button>
+  </row>
+</template>
+
 <template id="earlier">
   <row class="line">
     <label id="key" class="k"/>

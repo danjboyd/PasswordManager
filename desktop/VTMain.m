@@ -860,7 +860,7 @@ sameStop(NSView *a, NSView *b)
       [(NSView *)VTFind(card, @"plane") setToolTip: @"Click to change the name"];
     }
   if (_editing == VKFieldTitle)
-    [lines addSubview: [self inputFor: VKFieldTitle text: e.title]];
+    [self addInputFor: VKFieldTitle text: e.title to: lines];
   for (NSNumber *n in VKFieldsOfKind(e.kind))
     {
       VKField field = [n integerValue];
@@ -868,7 +868,7 @@ sameStop(NSView *a, NSView *b)
       NSArray *choices = [e choicesForField: field];
 
       if (field == _editing)
-        [lines addSubview: [self inputFor: field text: [e textForField: field]]];
+        [self addInputFor: field text: [e textForField: field] to: lines];
       else if ([choices count] > 1 && !deleted)
         [self addChoices: choices field: field to: lines];
       else if (!has && field == VKFieldPassword && _generated != nil)
@@ -1104,6 +1104,20 @@ sameStop(NSView *a, NSView *b)
   if (_editing == field)
     _input = input;
   return l;
+}
+
+- (void) addInputFor: (VKField)field text: (NSString *)text to: (TRBoxView *)lines
+{
+  NSView *f = [self make: @"edit-foot"];
+
+  VTAim(f, self, 0);
+  [lines addSubview: [self inputFor: field text: text]];
+  [lines addSubview: f];
+}
+
+- (IBAction) saveEdit: (id)sender
+{
+  [self commitEdit];
 }
 
 - (void) edit: (VKField)field
@@ -1988,7 +2002,7 @@ textIn(id input)
   if (![_vault isUnlocked] || [_window screenOwner] != self)
     return NO;
   if (a == @selector(undo:))
-    return [_vault canUndo];
+    return _editing == 0 && _generated == nil && [_vault canUndo];
   if (a == @selector(moveEntry:))
     return entry && ![_vault showsDeleted] && [[_vault vaults] count] > 1;
   if (a == @selector(copyToOpenVault:))
