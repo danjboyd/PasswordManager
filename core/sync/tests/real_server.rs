@@ -316,7 +316,13 @@ fn a_removed_computer_and_strangers_are_shut_out() {
                 .map(|i| u8::from_str_radix(&id[2 * i..2 * i + 2], 16).unwrap())
                 .collect();
             let id = (1, Value::bytes(&id));
-            let got = ask(&mut w, "POST", "/v1/session/challenge", &[id.clone()]).unwrap();
+            let got = ask(
+                &mut w,
+                "POST",
+                "/v1/session/challenge",
+                std::slice::from_ref(&id),
+            )
+            .unwrap();
             let body = [id, (2, got[&1].clone()), (3, Value::bytes(&bad))];
             let start = Instant::now();
             assert!(ask(&mut w, "POST", "/v1/session", &body).is_err());
