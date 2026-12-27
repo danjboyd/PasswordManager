@@ -103,13 +103,17 @@ private struct Stalls: View {
 
         private func type(_ letters: String, into field: UITextField) async {
             try? await Task.sleep(for: .seconds(4))
-            typing = 0
-            for c in letters {
+            var each: [Int] = []
+            for (i, c) in letters.enumerated() {
+                typing = 0
+                let begun = CACurrentMediaTime()
                 field.insertText(String(c))
-                try? await Task.sleep(for: .milliseconds(150))
+                // How long the letter itself took, and then what came of it.
+                let own = Int((CACurrentMediaTime() - begun) * 1000)
+                try? await Task.sleep(for: .milliseconds(i + 1 == letters.count ? 1000 : 150))
+                each += [Int((typing ?? 0) * 1000), own]
             }
-            try? await Task.sleep(for: .seconds(1))
-            typed = "\(Int((typing ?? 0) * 1000))"
+            typed = ([each.max() ?? 0] + each).map(String.init).joined(separator: " ")
             typing = nil
         }
 

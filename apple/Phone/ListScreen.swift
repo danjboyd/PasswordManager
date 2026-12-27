@@ -10,8 +10,8 @@ struct ListScreen: View {
     @FocusState private var typing: Bool
     @State private var room = ListScreen.page
     /// Making thousands of rows takes too long for a letter of a search, so the
-    /// list has the first few hundred and gets more as someone scrolls.
-    private static let page = 200
+    /// list has the first few and gets twice as many whenever someone nears the end.
+    private static let page = 60
 
     private var vault: VKVault { model.vault }
 
@@ -62,7 +62,7 @@ struct ListScreen: View {
                         .plainRow(Look.canvas).listRowSeparator(.hidden)
                 }
                 ForEach(s.rows, id: \.key) { r in
-                    row(r).onAppear { if r.key == edge { room += Self.page } }
+                    row(r).onAppear { if r.key == edge { room *= 2 } }
                 }
             }
             if sections.isEmpty { nothing }

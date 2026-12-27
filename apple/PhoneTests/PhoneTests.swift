@@ -571,7 +571,10 @@ final class PhoneTests: XCTestCase {
     private func whileTyping() -> Int {
         Thread.sleep(forTimeInterval: 9)
         for _ in 0 ..< 20 {
-            if let n = Int(app.staticTexts["typed"].label) { return n }
+            let said = app.staticTexts["typed"].label
+            // The longest, then for each letter how long until the next picture
+            // and how much of that was the letter itself.
+            if let n = said.split(separator: " ").first.flatMap({ Int($0) }) { print("TIMES by letter: " + said); return n }
             Thread.sleep(forTimeInterval: 1)
         }
         XCTFail("it never typed")
