@@ -75,7 +75,7 @@ group(NSMenu *menu, NSString *title)
   /* Only where there's an OpenVault to copy to. */
   if ([_vault hasOpenVault])
     add(m, @"Copy to OpenVault…", @selector(copyToOpenVault:), @"", 0, _main);
-  add(m, @"Delete", @selector(deleteEntry:), @"", 0, _main);
+  add(m, @"Delete", @selector(deleteEntry:), [NSString stringWithFormat: @"%C", (unichar)NSDeleteFunctionKey], NSControlKeyMask, _main);
   add(m, @"Undo", @selector(undo:), @"z", NSControlKeyMask, _main);
   [m addItem: [NSMenuItem separatorItem]];
   add(m, @"Bring in a file…", @selector(bringIn:), @"", 0, _main);

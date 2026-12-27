@@ -37,6 +37,7 @@
   BOOL _forgot;           /* opens this vault with the recovery code */
   BOOL _waits;            /* for the code to be typed there */
   BOOL _stops;            /* because they pressed Stop */
+  BOOL _easy;             /* they know that their passphrase is easy to guess */
   BOOL _pin;              /* the lock screen asks for the PIN */
   NSString *_page;        /* where to sign in at work, while that's awaited */
 }
@@ -97,6 +98,9 @@
 
   if ([n object] == _passphraseField && [_strength window] != nil)
     [_strength setStringValue: [VKVault strengthText: [editor string] ?: @""]];
+  /* They're putting it right. */
+  if ([[_problem stringValue] length] > 0 && ![_vault isBusy])
+    [_problem setStringValue: @""];
 }
 
 - (NSArray *) fields
@@ -384,6 +388,13 @@
       [_againField setStringValue: @""];
       return;
     }
+  if ([VKVault strengthOf: p] < 2 && !_easy)
+    {
+      _easy = YES;
+      [self say: @"That’s easy to guess, and whoever guesses it has everything. Choose a longer one, or go on with this."
+             at: _passphraseField];
+      return;
+    }
   if (_joins)
     {
       [self busy: YES saying: @"Reaching the server…"];
@@ -616,7 +627,7 @@
   NSString *f = _file;
 
   _file = _savedCopy = nil;
-  _joins = _recovers = _forgot = NO;
+  _joins = _recovers = _forgot = _easy = NO;
   if (_whenOpen != nil)
     _whenOpen(f);
 }

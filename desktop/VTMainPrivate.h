@@ -42,6 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
   BOOL _fromSeen;             /* go back there after this one */
   NSString *_page;            /* the sign-in page that's open in the browser */
   NSArray *_risks;            /* what Health found, or nil while it looks */
+  BOOL _easy;                 /* they know that the new passphrase is easy to guess */
   VKRisk *_risk;              /* of the entry that was opened from there */
   NSUInteger _riskEarlier;    /* how many old passwords that one had */
 }
@@ -55,6 +56,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) TRDialog *filePassword, *exportPassword, *plainExport, *purge, *codeDialog;
 @property (nonatomic, strong) TRDialog *invitation, *reconnect, *fingerprint, *letIn, *letInAsk, *removeComputer, *passphrase, *putBack;
 @property (nonatomic, strong) NSTextField *invitationField, *addressField, *recoveryField, *letInField;
+@property (nonatomic, strong) TRDialog *askCode;
+@property (nonatomic, strong) NSButton *makeCodeButton;
 @property (nonatomic, strong) NSTextField *currentField, *changedField, *changedAgainField, *changedAdvice;
 @property (nonatomic, strong) NSTextField *filePasswordField, *exportPasswordField, *exportAgainField;
 @property (nonatomic, strong) NSTextField *codeText;

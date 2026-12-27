@@ -68,6 +68,13 @@ ask(NSString *title, NSArray<NSString *> *types, NSString *name)
   return [NSString stringWithCharacters: (const unichar *)path length: wcslen(path)];
 }
 
+void
+VTBelongs(NSWindow *dialog, NSWindow *window)
+{
+  if ([dialog windowRef] != NULL && [window windowRef] != NULL)
+    SetWindowLongPtrW((HWND)[dialog windowRef], GWLP_HWNDPARENT, (LONG_PTR)[window windowRef]);
+}
+
 NSString *
 VTChooseFile(NSString *title, NSArray<NSString *> *types)
 {

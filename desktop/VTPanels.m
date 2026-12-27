@@ -185,7 +185,7 @@ take(NSTextField *f)
 
       [VTFind(card, @"where") setStringValue: @"Not connected"];
       [lines addSubview: [self sentence: @"With a server, your passwords are on all your computers,"
-        @" and you can share some of them. It can’t read any."]];
+        @" and you can share some of them. The server can’t read them."]];
       [self addWaysTo: lines];
       l = [self person: @"I had this vault on a server before" under: @"With your recovery code"];
       [self on: l button: @"first" title: @"Connect again…" action: @selector(connectAgain:) tag: 0];
@@ -672,6 +672,9 @@ take(NSTextField *f)
     ? @"The code on paper stops working. Make a new one if you have no other."
     : @"It gets nothing new from now on. It may still hold what it had, so if it’s lost,"
       @" change the passwords that matter."];
+  if (!d.isRecoveryCode && [d.name isEqual: [_vault deviceName]])
+    [self.removeComputer setText: @"It has the same name as this one. If you ever used “Forgot your passphrase?” here,"
+      @" it’s this computer from before that, and you don’t need it any more."];
   if ([d.letIn count] > 0)
     [self.removeComputer setText: [[self.removeComputer text] stringByAppendingFormat:
       @" It let in “%@”. If you don’t know that one, remove it too.",
@@ -701,7 +704,7 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
       [times setSelectedSegment: i];
   [times setTarget: self];
   [lines addSubview: l];
-  [lines addSubview: [self fact: @"Passphrase" value: @"For this computer only" button: @"Change…"
+  [lines addSubview: [self fact: @"Passphrase" value: @"Opens the vault on this computer" button: @"Change…"
                          action: @selector(changePassphrase:) tag: 0]];
   if ([_vault hasPIN])
     [lines addSubview: [self fact: @"PIN" value: @"Checked by the security chip" button: @"Remove"
@@ -744,6 +747,7 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
 - (IBAction) changePassphrase: (id)sender
 {
   [self clearPanelFields];
+  _easy = NO;
   [self changePassphraseSaying: @"Only this computer uses it. Your other computers keep their own." to: nil];
 }
 
@@ -760,6 +764,13 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
     BOOL same = [new isEqual: [self.changedAgainField stringValue]];
 
     [self clearPanelFields];
+    if (same && [new length] > 0 && [VKVault strengthOf: new] < 2 && !self->_easy)
+      {
+        self->_easy = YES;
+        [self changePassphraseSaying: @"That’s easy to guess, and whoever guesses it has everything. Choose a longer"
+          @" one, or type your current one and go on with this." to: new];
+        return;
+      }
     if ([new length] == 0 || !same)
       {
         [self changePassphraseSaying: same ? @"Type a new passphrase too."

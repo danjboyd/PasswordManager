@@ -254,6 +254,14 @@ validFrom(NSView *v, BOOL back)
         [self copyMain: nil];
       return YES;
     }
+  /* The keyboard is in the search field nearly always, so Delete alone would
+     be a slip. */
+  if (c == NSDeleteFunctionKey && mods == NSControlKeyMask && !typing
+      && !(searching && [[r string] length] > 0))
+    {
+      [self deleteEntry: nil];
+      return YES;
+    }
   if (typing || mods != 0)
     return NO;
   switch (c)
@@ -262,11 +270,6 @@ validFrom(NSView *v, BOOL back)
       case NSDownArrowFunctionKey: [self move: 1]; return YES;
       case NSPageUpFunctionKey: [self move: -10]; return YES;
       case NSPageDownFunctionKey: [self move: 10]; return YES;
-      case NSDeleteFunctionKey:
-        if (searching && [[r string] length] > 0)
-          return NO;
-        [self deleteEntry: nil];
-        return YES;
     }
   /* Typing anywhere searches. */
   if (!searching && c > ' ' && c != 127 && c < 0xf700)
@@ -527,6 +530,8 @@ planeOfKind(VKKind kind)
       [name setStringValue: item];
       return;
     }
+  for (NSString *label in @[@"name", @"under"])
+    [[VTFind(view, label) cell] setLineBreakMode: NSLineBreakByTruncatingTail];
   [VTFind(view, @"name") setStringValue: r.title];
   under = r.needsChoice ? @"Changed in two places" : [_vault subtitleOf: r];
   [VTFind(view, @"under") setStringValue: under];
@@ -680,6 +685,7 @@ planeOfKind(VKKind kind)
   /* A label that grows isn't always measured again by itself. */
   [bar invalidateSubview: _messageLabel];
   [bar invalidateSubview: _reminderLabel];
+  [bar setHidden: ![[_reminderLabel stringValue] isEqual: @"No recovery code yet"] forSubview: _makeCodeButton];
   [bar setHidden: ![_vault messageHasUndo] forSubview: _undoButton];
   [bar setHidden: ![_vault isUnlocked] || [ill.problem length] == 0
        || notice != nil forSubview: _whyButton];
@@ -823,6 +829,7 @@ sameStop(NSView *a, NSView *b)
   NSView *card = [self make: @"card"];
 
   [VTFind(card, @"title") setStringValue: title];
+  [[VTFind(card, @"title") cell] setLineBreakMode: NSLineBreakByTruncatingTail];
   [(TRBoxView *)VTFind(card, @"plane") setStyleDeclarations: planeOfKind(kind)];
   [_cardHolder addSubview: card];
   return card;
@@ -919,7 +926,8 @@ sameStop(NSView *a, NSView *b)
       NSSegmentedControl *copy = VTFind(f, @"copyBar");
       BOOL more = [e.earlier count] > 0;
 
-      [b setTitle: e.changedText];
+      [b setTitle: [NSString stringWithFormat: @"%@, %lu earlier", e.changedText, (unsigned long)[e.earlier count]]];
+      [b setToolTip: @"Shows the earlier passwords"];
       [VTFind(f, @"unchanged") setStringValue: e.changedText];
       VTHide(f, @"changed", !more);
       VTHide(f, @"unchanged", more);
@@ -930,6 +938,20 @@ sameStop(NSView *a, NSView *b)
         [copy setLabel: e.kind == VKKindCard ? @"Copy number" : @"Copy note" forSegment: 0];
     }
   [foot addSubview: f];
+}
+
+/* As it's printed on the card. */
+static NSString *
+inFours(NSString *number)
+{
+  NSMutableString *s = [NSMutableString string];
+
+  if ([number length] < 12 || [number rangeOfCharacterFromSet:
+      [[NSCharacterSet decimalDigitCharacterSet] invertedSet]].location != NSNotFound)
+    return number;
+  for (NSUInteger i = 0; i < [number length]; i++)
+    [s appendFormat: @"%@%C", i > 0 && i % 4 == 0 ? @" " : @"", [number characterAtIndex: i]];
+  return s;
 }
 
 - (void) addLine: (VKField)field of: (VKEntry *)e to: (TRBoxView *)lines
@@ -944,7 +966,7 @@ sameStop(NSView *a, NSView *b)
   __weak VTMain *me = self;
 
   if (has && (!hidden || shown))
-    text = [e textForField: field];
+    text = field == VKFieldCardNumber ? inFours([e textForField: field]) : [e textForField: field];
   VTHide(l, @"dots", !(has && hidden && !shown) || field == VKFieldOneTimeCode);
   VTHide(l, @"value", has && hidden && !shown && field != VKFieldOneTimeCode);
   [VTFind(l, @"key") setStringValue: replacing ? @"Old password" : VKFieldLabel(field)];
@@ -1698,8 +1720,18 @@ textIn(id input)
   NSError *error = nil;
   NSInteger i = [self indexOfKey: _selected];
 
-  if (i != NSNotFound && ![self isSecondClick] && [self check: [_vault restoreKey: _selected error: &error] error: error])
-    [self afterRemovingAt: i];
+  NSString *key = _selected;
+
+  if (i == NSNotFound || [self isSecondClick] || ![self check: [_vault restoreKey: key error: &error] error: error])
+    return;
+  [self afterRemovingAt: i];
+  if ([[_vault rows] count] == 0)
+    {
+      /* That was the last one. */
+      [self showDeletedNow: NO];
+      if ([self indexOfKey: key] != NSNotFound)
+        [self selectKey: key];
+    }
 }
 
 - (IBAction) purgeEntry: (id)sender
@@ -1976,16 +2008,25 @@ textIn(id input)
 
 - (void) makeRecoveryCodeNow
 {
-  __weak VTMain *weak = self;
   VKServer *server = [_panel isEqual: @"server"] ? [_vault serverForKey: _panelServer ?: @""] : nil;
 
-  [server ?: [_vault mainServer] addRecoveryCode: ^(NSString *code, NSError *error) {
-    [weak showCode: code error: error];
+  server = server ?: [_vault mainServer];
+  [_askCode setText: [server hasRecoveryCode]
+    ? @"You’ll see it once, so have pen and paper ready. The code you have goes on working, until you remove it"
+      @" under Server."
+    : @"It opens your vault if you forget the passphrase. You’ll see it once, so have pen and paper ready."];
+  [self ask: _askCode then: ^{
+    __weak VTMain *weak = self;
+
+    [server addRecoveryCode: ^(NSString *code, NSError *error) {
+      [weak showCode: code error: error];
+    }];
   }];
 }
 
-- (void) showCodeDialog: (NSString *)code
+- (void) showCodeDialog: (NSString *)code saying: (NSString *)words
 {
+  [_codeDialog setText: words];
   [_codeText setStringValue: code];
   [_printButton setHidden: !VTCanPrint()];
   [_codeDialog beginForWindow: _window completion: ^(NSButton *b) {
@@ -1996,9 +2037,8 @@ textIn(id input)
     VTPrintCode(code, ^(BOOL ok) {
       if (![self->_vault isUnlocked] || [self->_window screenOwner] != self)
         return;
-      [self->_vault say: ok ? @"Sent to your printer. Check that you can read it."
-        : @"It couldn’t be printed. Write the code down instead."];
-      [self showCodeDialog: code];
+      [self showCodeDialog: code saying: ok ? @"It’s sent to your printer. Check that you can read it before you go on."
+        : @"It couldn’t be printed. Write it down instead: it’s only shown once."];
     });
   }];
   /* It's only shown once, so Escape does nothing here, and doesn't print. */
@@ -2009,7 +2049,8 @@ textIn(id input)
 {
   if (![_vault isUnlocked] || ![self check: code != nil error: error])
     return;
-  [self showCodeDialog: code];
+  [self showCodeDialog: code saying: @"Write it on paper and keep it somewhere safe. It opens your vault without"
+    @" the passphrase, and it’s only shown once."];
   [self rebuildLater];
 }
 

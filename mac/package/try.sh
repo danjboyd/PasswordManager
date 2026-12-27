@@ -1,9 +1,9 @@
 #!/bin/bash
 # Do with the disk image what a person does: open it, drag Vault out, close it,
 # start Vault. Then put a newer copy over it. Only for a Mac that's thrown away,
-# with no vault on it. Usage: try.sh IMAGE
+# with no vault on it. Usage: try.sh IMAGE VAULT-COMMAND
 set -eu
-image=$1; to=/Applications; home=$(mktemp -d)
+image=$1; vault=$2; to=/Applications; home=$(mktemp -d)
 trap 'hdiutil detach -quiet "$home/disk" 2>/dev/null || true; pkill -x Vault || true' EXIT
 [ ! -e "$to/Vault.app" ]
 shasum -a 256 "$image"
@@ -22,8 +22,9 @@ starts() {
   pkill -x Vault; sleep 2
 }
 put; starts
-# The command inside it makes a vault. After the app is replaced, all is there.
-vault=$to/Vault.app/Contents/Helpers/vault; export VAULT_FILE=$home/Vault.db
+# After the app is replaced, a vault still opens. The command inside the app only
+# runs when the app starts it, so this takes the one that was built beside it.
+export VAULT_FILE=$home/Vault.db
 printf 'invented passphrase\ninvented passphrase\n' | "$vault" start >/dev/null
 printf 'invented passphrase\n' | "$vault" add Mail --username ada >/dev/null
 before=$(printf 'invented passphrase\n' | "$vault" get Mail --show)

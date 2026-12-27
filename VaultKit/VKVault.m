@@ -1569,6 +1569,8 @@ makesCodes(NSString *text, NSError **error)
   __block BOOL ok = NO;
 
   (void)VKWithBytes(text, ^(VaultBytes b) { ok = vault_makes_codes(b); return VAULT_OK; });
+  /* Ten letters are 50 bits. No site shows fewer, and a word isn't a key. */
+  ok = ok && ([text hasPrefix: @"otpauth:"] || [text length] >= 10);
   if (!ok && error != NULL)
     *error = VKSaying(VAULT_BAD_ARGUMENT, @"That can’t make one-time codes. Use the setup key the site"
       @" shows beside its QR code, not a six-digit code.");

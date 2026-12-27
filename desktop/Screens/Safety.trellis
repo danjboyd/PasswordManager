@@ -19,7 +19,7 @@
       <row class="way">
         <column class="about">
           <label class="what">A saved copy</label>
-          <text class="why">It brings your passwords back if this computer breaks. It holds what’s in Vault now, so save one again after you add more.</text>
+          <text class="why">It brings your passwords back if this computer breaks, together with a recovery code. It holds what’s in Vault now, so save one again after you add more.</text>
         </column>
         <button id="saveButton" class="one" action="saveCopy:">Save a copy…</button>
       </row>

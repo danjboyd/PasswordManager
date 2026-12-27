@@ -14,8 +14,8 @@
           <row id="rowBox" class="entry">
             <box id="tile" class="tile"><label id="glyph" class="glyph" icon="vault-key"/></box>
             <column class="names">
-              <label id="name" class="name"/>
-              <label id="under" class="under"/>
+              <label id="name" class="name" wraps="no"/>
+              <label id="under" class="under" wraps="no"/>
             </column>
           </row>
         </template>
@@ -23,8 +23,8 @@
           <row id="rowBox" class="entry chosen">
             <box id="tile" class="tile tile-chosen"><label id="glyph" class="glyph" icon="vault-key"/></box>
             <column class="names">
-              <label id="name" class="name on"/>
-              <label id="under" class="under on"/>
+              <label id="name" class="name on" wraps="no"/>
+              <label id="under" class="under on" wraps="no"/>
             </column>
           </row>
         </template>
@@ -43,6 +43,7 @@
     <spacer/>
     <button id="whyButton" class="small" action="showServer:" hidden="yes">See why</button>
     <label id="reminderLabel" class="reminder" wraps="no"/>
+    <button id="makeCodeButton" class="small" action="makeRecoveryCode:" hidden="yes">Make one…</button>
   </row>
 
   <dialog id="filePassword" title="This file has a password" text="Type the password it opens with in KeePass.">
@@ -66,7 +67,11 @@
     <button kind="secondary">Cancel</button>
     <button kind="destructive" action="noop:">Delete forever</button>
   </dialog>
-  <dialog id="codeDialog" title="Your recovery code" text="Write it on paper and keep it somewhere safe. It opens your vault without the passphrase, and it’s only shown once.">
+  <dialog id="askCode" title="Make a recovery code?" text="">
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Make a code</button>
+  </dialog>
+  <dialog id="codeDialog" title="Your recovery code" text="">
     <row><label id="codeText" selectable="yes" wraps="yes" style="width: 500px; font-size: 19px; font-weight: 500; text-align: center"/></row>
     <button id="printButton" kind="secondary" action="noop:">Print it</button>
     <button kind="primary" action="noop:">I’ve written it down</button>
@@ -329,8 +334,8 @@
 <template id="risk">
   <row id="rowBox" class="line risk">
     <column class="names">
-      <label id="name" class="name"/>
-      <label id="under" class="under"/>
+      <label id="name" class="name" wraps="no"/>
+      <label id="under" class="under" wraps="no"/>
     </column>
     <box id="reused" class="mark saffron"><label class="mark-words on-saffron">Reused</label></box>
     <box id="weak" class="mark cinnabar"><label class="mark-words">Weak</label></box>
@@ -341,14 +346,14 @@
 </template>
 
 <template id="alone-foot">
-  <row class="foot-row"><label class="quiet grow" wraps="yes">Nothing leaves this computer until you choose one.</label></row>
+  <row class="foot-row"><label class="quiet grow" wraps="yes">Nothing leaves this computer until you choose a server.</label></row>
 </template>
 
 <!-- The cards for the vaults and the people in them. -->
 <template id="person">
   <row class="line person">
     <column class="names">
-      <label id="name" class="name"/>
+      <label id="name" class="name" wraps="no"/>
       <label id="under" class="under" wraps="yes"/>
     </column>
     <label id="done" class="quiet" hidden="yes">Changed just now</label>

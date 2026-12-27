@@ -1,4 +1,5 @@
 #import "VTWindow.h"
+#import "TRDialog.h"
 #import <objc/runtime.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -24,6 +25,22 @@ VTFreePart(NSScreen *screen)
 @implementation VTWindow
 {
   NSRect _before, _zoomed;
+  NSWindow __weak *_dialog;
+}
+
+- (id) initWithContentRect: (NSRect)r styleMask: (NSUInteger)style backing: (NSBackingStoreType)b defer: (BOOL)wait
+{
+  if ((self = [super initWithContentRect: r styleMask: style backing: b defer: wait]) != nil)
+    [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(dialogWillShow:)
+                                                 name: TRDialogWillShowNotification object: self];
+  return self;
+}
+
+- (void) dialogWillShow: (NSNotification *)n
+{
+  _dialog = [[n userInfo] objectForKey: TRDialogPanelKey];
+  if (_dialog != nil)
+    VTBelongs(_dialog, self);
 }
 
 /* GNUstep's own fills the whole screen, taskbar too, and doesn't come back. On
@@ -51,6 +68,14 @@ VTFreePart(NSScreen *screen)
   if (t == NSKeyDown || t == NSLeftMouseDown || t == NSRightMouseDown
       || t == NSOtherMouseDown || t == NSScrollWheel)
     [_vault userIsHere];
+  /* A dialog comes first, and a click here brings it back if it was covered.
+     A recovery code is only shown once. */
+  if ((t == NSLeftMouseDown || t == NSRightMouseDown) && [_dialog isVisible]
+      && [TRDialog shownDialogForWindow: self] != nil)
+    {
+      [_dialog makeKeyAndOrderFront: nil];
+      return;
+    }
   if (t == NSKeyDown && [_screenOwner screenKeyDown: e])
     return;
   before = [self fieldWithKeyboard];

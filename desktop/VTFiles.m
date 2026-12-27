@@ -198,6 +198,18 @@ VTFileWindow(NSArray<NSString *> *a)
     }
 }
 
+void
+VTBelongs(NSWindow *dialog, NSWindow *window)
+{
+  Display *d = XOpenDisplay(NULL);
+
+  if (d == NULL)
+    return;
+  if ([dialog windowRef] != NULL && [window windowRef] != NULL)
+    XSetTransientForHint(d, (Window)[dialog windowRef], (Window)[window windowRef]);
+  XCloseDisplay(d);
+}
+
 static int
 nothing(Display *d, XErrorEvent *e)
 {

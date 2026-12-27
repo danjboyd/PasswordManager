@@ -27,6 +27,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable TRMarkupDocument *) showScreen: (NSString *)name owner: (id<VTScreen>)owner;
 @end
 
+/* Tell the system that a dialog belongs to a window, so that it stays in front
+ * of it. */
+void VTBelongs(NSWindow *dialog, NSWindow *window);
+
 /* What the taskbar or panel leaves free. */
 NSRect VTFreePart(NSScreen *screen);
 

@@ -220,16 +220,21 @@ struct SendSheet: View {
     }
 }
 
-/// Letters that can be read from an arm's length, in groups of four.
+/// Letters that can be read from an arm's length: words by themselves, and
+/// anything else in groups of four.
 private struct Large: View {
     let text: String
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 36
 
     var body: some View {
         let all = Array(text)
-        let groups = stride(from: 0, to: all.count, by: 4).map { Array(all[$0..<min($0 + 4, all.count)]) }
+        let words = text.split(separator: "-", omittingEmptySubsequences: false)
+        let inWords = words.count > 2 && words.allSatisfy { (1...9).contains($0.count) }
+        let groups = inWords
+            ? words.indices.map { Array(words[$0]) + ($0 + 1 < words.count ? ["-"] : []) }
+            : stride(from: 0, to: all.count, by: 4).map { Array(all[$0..<min($0 + 4, all.count)]) }
 
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: size * 2.7), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 10) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: size * (inWords ? 5 : 2.7)), spacing: 12, alignment: .leading)], alignment: .leading, spacing: 10) {
             ForEach(groups.indices, id: \.self) { i in
                 groups[i].reduce(Text("")) { t, c in
                     Text("\(t)\(Text(c == " " ? "␣" : String(c)).foregroundStyle(c.isNumber ? Color(0xB8431F, 0xFF9B6B) : Look.ink))")

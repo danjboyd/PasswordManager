@@ -581,3 +581,20 @@ One agent attacked the core and one the apps, with proofs. They aren't an outsid
 - **Recovering on the same computer forgot which passwords to change,** which vaults someone had left, and which servers stay there. Those are now sealed under a key from the user key (`vault/kept/v1`).
 - **Smaller:** another program on the desktop's bus could answer for the file window; a file chosen while the vault locked was brought in; an administrator's piece stayed in its field after Cancel; notes about a new version could open any page of GitHub; pieces of secrets were left in freed memory in three places.
 - **Company recovery promised too much.** See "What sharing can't do".
+
+## What a first-time user stumbled over (Dec 27, 2026)
+
+An agent that hadn't seen the app tried 16 tasks on Linux and looked at the other apps' pictures. It finished all of them.
+
+- **A dialog could go behind the main window,** also the one that shows a recovery code once. Dialogs now tell the system which window they belong to, and a click on that window brings a covered one back.
+- **A new recovery code is only made after a question.** Each click made one that works.
+- **An easy passphrase needs a second press.** It isn't refused: it's their vault.
+- **Delete alone deletes nothing,** because the keyboard is nearly always in the search field. It's Ctrl+Delete.
+- **After "Forgot your passphrase?" this computer is listed twice,** once with keys that nobody has. The question for removing that one now says so. It isn't removed by itself: a server that still counts on it might be connected later.
+- **On the iPhone, a password shown in large letters keeps its words whole.**
+- **Not changed:** what's typed in GNUstep's own file window is ignored until a file is clicked, which only happens without a desktop's portal. Long names end without "…", which Trellis has to draw.
+
+## Installers for laptops and Macs (Dec 27, 2026)
+
+- **An AppImage and a small script** put Vault into one account on a Debian desktop, with an entry in the menu. Nothing needs administrator rights.
+- **A disk image for Macs,** made with gnustep-packager. It's signed for tests only, so macOS refuses it on other computers until there's an Apple developer account. The `vault` command in it only runs when the app starts it, because it shares the app's sandbox.
