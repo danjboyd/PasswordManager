@@ -155,6 +155,8 @@ pub struct Session {
     stopped: BTreeMap<VaultId, String>,
     /// Shared vaults this person is no longer in, by the server's word.
     left: BTreeSet<VaultId>,
+    /// When each vault was first seen here, counted in times that any came.
+    arrived: BTreeMap<VaultId, u64>,
     /// Whether a fault may only mean that something new is on its way.
     patient: bool,
     /// Proof of who we are, for 15 minutes.
@@ -489,6 +491,28 @@ impl Locked {
     }
 }
 
+const KEPT_LABEL: &str = "vault/kept/v1";
+/// Settings that outlive a forgotten passphrase.
+const KEPT: [&str; 4] = [shared::SEEN, shared::LEFT, shared::ARRIVED, together::ALONE];
+
+/// Where one of them is, and what it's sealed with.
+fn kept_place(name: &str) -> (String, Vec<u8>) {
+    (
+        format!("kept-{name}"),
+        [KEPT_LABEL, name].concat().into_bytes(),
+    )
+}
+
+fn kept_key(user: UserId, user_key: &KemSecret) -> Result<vault_crypto::LockedBuf> {
+    let seed = user_key.expose_seed();
+    Ok(vault_crypto::derive(seed, KEPT_LABEL, &[&user.0], 32)?)
+}
+
+/// Whether this recovery code has signed whom it's for.
+fn vouches(log: &UserLog, code: DeviceId) -> bool {
+    log.devices.get(&code).is_some_and(|d| d.vouched.is_some())
+}
+
 /// Use a recovery code to add a new device to a person.
 fn enlist(
     tx: &Tx<'_>,
@@ -500,6 +524,11 @@ fn enlist(
 ) -> Result<(Key32, DeviceKeys)> {
     let recovery = DeviceKeys::from_recovery_code(code)?;
     let user_key = keyring::open_user_key(log, &recovery)?;
+    // Its public half is in the file for all to see, so anyone could make a
+    // vault that it opens. Only the code itself can say whose it is.
+    if !vouches(log, keyring::device_id(&recovery)?) {
+        return Err(Error::Unvouched);
+    }
     let device = DeviceKeys::generate()?;
     let described = keyring::describe(&device, DeviceType::App, device_name, &user_key)?;
     let (signed, log) = keyring::add_device(log, &recovery, &user_key, described)?;
@@ -667,10 +696,12 @@ impl Session {
             closed: Vec::new(),
             stopped: BTreeMap::new(),
             left: BTreeSet::new(),
+            arrived: BTreeMap::new(),
             patient: false,
             token: None,
         };
         s.left = s.read_left();
+        s.arrived = s.read_arrived();
         match s.reload() {
             Ok(()) => Ok(s),
             Err(e) => Err((s.db, e)),
@@ -681,7 +712,7 @@ impl Session {
     fn reload(&mut self) -> Result<()> {
         let state = State::read(&self.db, self.user, &self.user_key)?;
         self.set_state(state);
-        Ok(())
+        self.note_arrivals()
     }
 
     fn set_state(&mut self, state: State) {
@@ -1139,6 +1170,38 @@ impl Session {
         tx.commit()
     }
 
+    /// A setting that outlives a forgotten passphrase: it's sealed under a key
+    /// made from the user key, like the list of servers.
+    pub(crate) fn kept(&self, name: &str) -> Result<Option<vault_crypto::LockedBuf>> {
+        let (at, aad) = kept_place(name);
+        match self.db.meta(&at)? {
+            Some(v) if v.is_empty() => Ok(None),
+            Some(v) => {
+                let key = kept_key(self.user, &self.user_key)?;
+                Ok(Some(vault_crypto::open(key.as_slice(), &aad, &v)?))
+            }
+            // Where it was before December 27, 2026.
+            None => self.setting(name),
+        }
+    }
+
+    pub(crate) fn set_kept(&mut self, name: &str, value: &[u8]) -> Result<()> {
+        if self.local.is_none() {
+            return Err(Error::ReadOnly);
+        }
+        let (at, aad) = kept_place(name);
+        let sealed = if value.is_empty() {
+            Vec::new()
+        } else {
+            let key = kept_key(self.user, &self.user_key)?;
+            vault_crypto::seal(key.as_slice(), &aad, value)?
+        };
+        let tx = self.db.begin()?;
+        tx.set_meta(&at, &sealed)?;
+        tx.set_setting(name, None)?;
+        tx.commit()
+    }
+
     fn person(&self) -> Result<&UserLog> {
         self.people.get(&self.user).ok_or(Error::NotFound)
     }
@@ -1186,11 +1249,12 @@ impl Session {
         self.device.as_ref().map(|(id, _)| *id)
     }
 
-    /// Whether there is a recovery code.
+    /// Whether there is a recovery code that can bring everything back. One
+    /// that was added again by [`Session::reconnect`] can't.
     #[must_use]
     pub fn has_recovery_code(&self) -> bool {
         self.person()
-            .is_ok_and(|p| p.devices.values().any(|d| d.kind == DeviceType::Recovery))
+            .is_ok_and(|p| p.devices.values().any(|d| d.vouched.is_some()))
     }
 
     /// Make a recovery code to print. It isn't stored anywhere.

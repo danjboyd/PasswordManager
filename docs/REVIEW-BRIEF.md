@@ -125,13 +125,13 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 - Random days on three computers, with failures and restores, through a simulated and
   a real server.
 - The vault file and the server's database, stopped dead at each write step.
-- Five security reviews of our own code, on December 24 and 25, 2026. DECISIONS.md lists
+- Seven security reviews of our own code, from December 24 to 27, 2026. DECISIONS.md lists
   what they found. Three of the findings were critical, which is why we want an outside one.
 - A search of the apps' memory after locking, on Linux, macOS and Windows.
 - Coverage-guided fuzzing of every format, import and server answer (`fuzz/`).
 - Test vectors, and the separate Python reader.
 - `cargo deny` for known faults in what we use. `cargo vet` is set up, but passes only
-  because we listed what nobody has audited: 297 crates.
+  because we listed what nobody has audited: 301 crates.
 
 ## What isn't there yet
 

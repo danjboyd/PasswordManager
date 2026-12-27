@@ -9,11 +9,16 @@ use vault_sync::{Https, Invitation};
 
 /// The person whose key is in pieces, whole for as long as this lives. They're
 /// in memory only.
-#[derive(Debug)]
 pub struct VaultCompany {
     session: Mutex<Session>,
     /// What each piece says, right after they were made.
     pieces: Vec<Zeroizing<String>>,
+}
+
+impl core::fmt::Debug for VaultCompany {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("VaultCompany")
+    }
 }
 
 #[unsafe(no_mangle)]

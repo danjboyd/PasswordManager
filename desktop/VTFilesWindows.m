@@ -1,5 +1,6 @@
 /* Windows' own file window. */
 #import "VTWindow.h"
+#import "VTWatch.h"
 #include <windows.h>
 #include <commdlg.h>
 
@@ -28,6 +29,7 @@ tick(HWND w, UINT message, UINT_PTR which, DWORD now)
     {
       id app = [NSApp delegate];
 
+      VTWatchCatchUp();
       if ([app respondsToSelector: @selector(tick:)])
         [app performSelector: @selector(tick:) withObject: nil];
     }
@@ -58,7 +60,7 @@ ask(NSString *title, NSArray<NSString *> *types, NSString *name)
      be removed. */
   o.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_PATHMUSTEXIST
     | (name == nil ? OFN_FILEMUSTEXIST : OFN_OVERWRITEPROMPT);
-  timer = SetTimer(NULL, 0, 1000, tick);
+  timer = SetTimer(NULL, 0, 250, tick);
   ok = name == nil ? GetOpenFileNameW(&o) : GetSaveFileNameW(&o);
   KillTimer(NULL, timer);
   if (!ok)

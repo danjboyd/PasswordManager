@@ -8,11 +8,14 @@ T=$(mktemp -d); P=$(cygpath -w "$(cd "$2" && pwd)")
 app=; finish() { [ -z "$app" ] || kill "$app" 2>/dev/null; rm -rf "$T"; }; trap finish EXIT
 words=(Planted-Alpha-7731 "Planted Title Charlie" planted-user-delta planted-echo.test
   "Planted note foxtrot" Planted-Passphrase-golf Planted-Typed-hotel)
+turn() {
 turned=
-for w in "${words[@]}"; do
+for w in "$@"; do
   turned+=,$(printf %s "$w" | od -An -v -tu1 | tr -s ' \n' '\n\n' | while read -r b; do [ -z "$b" ] || printf %02x $((b ^ 85)); done)
 done
 turned=${turned#,}
+}
+turn "${words[@]}"
 clang -O2 -Wall -o "$T/scan.exe" "$here/scan-windows.c" || exit 2
 printf 'title,username,password,url,notes\n%s,%s,%s,https://%s,%s\n' \
   "${words[1]}" "${words[2]}" "${words[0]}" "${words[3]}" "${words[4]}" >"$T/in.csv"
@@ -20,6 +23,7 @@ mkdir "$T/v"; VAULT_FILE=$(cygpath -w "$T/v/v.db"); export VAULT_FILE
 printf '%s\n%s\n' "${words[5]}" "${words[5]}" | "$vault" start >"$T/said" 2>&1 || { cat "$T/said"; exit 2; }
 printf '%s\n' "${words[5]}" | "$vault" import "$(cygpath -w "$T/in.csv")" >"$T/said" 2>&1 || { cat "$T/said"; exit 2; }
 rm "$T/in.csv"
+code=$(printf '%s\n' "${words[5]}" | "$vault" recovery-code 2>/dev/null | grep -oE '([0-9A-Z]{4}-){7}[0-9A-Z]{4}')
 cat >"$T/keys.ps1" <<'X'
 param($what, $value)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -64,6 +68,14 @@ for time in first second; do
   else echo "FAIL it couldn't look"; cat "$T/found"; bad=1; fi
   type "${words[5]}{ENTER}" 5
 done
+# A recovery code opens everything, so a typed one matters more than a password.
+type "^l" 4; type "{TAB}{TAB} " 2; type "$code{TAB}${words[5]}{TAB}${words[5]}" 1; ps shot "$P\\34-memory-code.png"
+turn "$code"; look
+grep -q '^word 0' "$T/found" || { echo "FAIL the recovery code isn't found while it's shown"; bad=1; }
+type "{ENTER}" 7; ps shot "$P\\35-memory-recovered.png"; type "^l" 4; look
+if grep -q '^word' "$T/found"; then echo "FAIL the recovery code is left after locking"; head -40 "$T/found"; bad=1
+elif grep -q '^looked at [1-9]' "$T/found"; then echo "ok   the recovery code is gone"
+else echo "FAIL it couldn't look"; cat "$T/found"; bad=1; fi
 kill "$app"; app=; sleep 2
 for w in "${words[@]}"; do
   if grep -rlaF -- "$w" "$T/v" "$LOCALAPPDATA/CrashDumps" 2>/dev/null; then echo "FAIL “$w” is in a file"; bad=1; fi

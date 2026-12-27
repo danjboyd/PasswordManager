@@ -12,4 +12,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<NSString *> *) notices;
 @end
 
+/* While Windows' own file window is up, our run loop stands still. Its timer
+   calls this, for what happened meanwhile. */
+void VTWatchCatchUp(void);
+
 NS_ASSUME_NONNULL_END

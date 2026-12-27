@@ -1084,6 +1084,24 @@ main(int argc, char **argv)
         [w lock];
       }
 
+      /* Korean syllables come apart into three letters each, so what's kept to
+         search in is longer than the name. */
+      {
+        VKVault *w = [[VKVault alloc] initWithPath: [dir stringByAppendingPathComponent: @"korean.db"] vaultTool: tool];
+        NSString *many = [@"" stringByPaddingToLength: 203 withString: @"각" startingAtIndex: 0];
+
+        CHECK(await(^(VKDone k) { [w createWithPassphrase: @"one" done: k]; }) == nil);
+        add(w, @{ @(VKFieldTitle): @"각각각" });
+        add(w, @{ @(VKFieldTitle): many, @(VKFieldUsername): [@"" stringByPaddingToLength: 60 withString: @"u" startingAtIndex: 0],
+                  @(VKFieldSite): @"last.example" });
+        CHECK([w.rows count] == 2);
+        [w setSearch: @"각각각"];
+        CHECK([w.rows count] == 2);
+        [w setSearch: @"uuuu last.example"];
+        CHECK([w.rows count] == 1);
+        [w lock];
+      }
+
       if (getenv("VAULT_TEST_ADDRESS") != NULL)
         {
           withServer(dir, tool);

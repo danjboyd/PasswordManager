@@ -147,7 +147,8 @@ inLines(NSString *piece)
   [self fill: self.companyVault titles:
     [[self vaultsWithoutCompany: [self server]] valueForKey: @"name"]];
   [self allowCompanySaying: @"Two administrators can then let someone in, who can read everything in"
-    @" it. Everyone in the vault sees that you allowed it."];
+    @" it. Everyone in the vault sees that. Whoever has two pieces and also the server’s data can read it"
+    @" without anyone seeing."];
 }
 
 - (void) allowCompanySaying: (NSString *)words
@@ -180,6 +181,7 @@ inLines(NSString *piece)
 
 - (IBAction) useCompany: (id)sender
 {
+  [self.companyInPiece setStringValue: @""];
   [self.companyInCode setStringValue: @""];
   [self askPiece: nil saying: @"Type your piece while nobody else looks, and the code that’s with it."];
 }
@@ -238,8 +240,19 @@ inLines(NSString *piece)
     NSArray *vaults = i >= 0 && i < (NSInteger)[all count] ? [c vaultsOf: all[(NSUInteger)i]] : @[];
     NSString *names = [[vaults valueForKey: @"name"] componentsJoinedByString: @", "];
 
-    [self.companySure setText: [NSString stringWithFormat: @"%@ will be an owner of: %@. They can read"
-      @" everything there, and everyone in those vaults will see it.", code, names]];
+    NSMutableOrderedSet *others = [NSMutableOrderedSet orderedSet];
+    NSMutableString *text;
+
+    text = [NSMutableString stringWithFormat: @"%@ will be an owner of: %@. They can read"
+      @" everything there, and everyone in those vaults will see it.", code, names];
+    /* The pieces can't tell whether the server shows the vaults as they were
+       before someone was removed. People can. */
+    for (VKVaultInfo *v in vaults)
+      [others addObjectsFromArray: [v.people valueForKey: @"code"]];
+    [others removeObject: c.code];
+    [text appendFormat: @"\n\nIn them now: %@. If one of these has left, stop and ask who runs the server.",
+      [[others array] componentsJoinedByString: @", "]];
+    [self.companySure setText: text];
     [self ask: self.companySure then: ^{
       [server company: c letPerson: code intoVaults: vaults done: ^(NSError *error) {
         if (![self isHere])

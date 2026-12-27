@@ -55,8 +55,8 @@ pub enum Error {
     /// Someone was removed from this person's list of devices here while the
     /// server's list also changed, so the two can't be joined.
     Diverged,
-    /// The server showed a list of devices that this recovery code never
-    /// signed, so it may not be this person's.
+    /// A server or a file showed a list of devices that this recovery code
+    /// never signed, so it may not be this person's.
     Unvouched,
     /// This device was removed from the person's list.
     Removed,
@@ -127,9 +127,9 @@ impl core::fmt::Display for Error {
                  and import the file there",
             ),
             Self::Unvouched => f.write_str(
-                "this recovery code can't show that what the server has is yours, so nothing was \
-                 fetched. It may have been added again after a change on two computers. If not, \
-                 something is wrong with the server. A saved copy still opens with the code",
+                "this recovery code can't show that this vault is yours, so it wasn't used. It may \
+                 have been added again after a change on two computers. If not, someone may have \
+                 put another vault in place of yours",
             ),
             Self::Removed => f.write_str("this device was removed from your list of devices"),
             Self::NewDevices => f.write_str(

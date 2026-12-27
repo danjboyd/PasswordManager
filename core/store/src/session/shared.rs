@@ -3,15 +3,19 @@
 use super::sync::{Wire, call, follow, hex};
 use super::*;
 use crate::keyring::Edit;
+use unicode_normalization::UnicodeNormalization;
+use unicode_security::confusable_detection::skeleton;
 use vault_model::cbor::Fields;
 use vault_model::entry::Dot;
 use vault_verify::{DeviceType, Role};
 
 /// What people read out to each other is this much of a user ID: 100 bits.
 const CODE_LETTERS: usize = 24;
-const LEFT: &str = "left";
+pub(super) const LEFT: &str = "left";
 const NAMES: &str = "names";
-const SEEN: &str = "seen";
+pub(super) const SEEN: &str = "seen";
+/// When each vault was first seen here.
+pub(super) const ARRIVED: &str = "arrived";
 
 /// Someone in a vault.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,7 +134,9 @@ const fn unseen(c: char) -> bool {
         || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}'..='\u{1160}'
             | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}'
             | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
-            | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}')
+            | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}'
+            | '\u{2800}' | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}')
 }
 
 /// A name that someone else may have chosen, fit to be shown. What joins
@@ -141,23 +147,39 @@ pub(crate) fn readable(name: &str) -> String {
     seen.take(80).collect::<String>().trim().to_owned()
 }
 
-/// Give a number to vaults that would look the same as another. A person's own
-/// come first, so those keep their names.
-fn tell_apart(all: &mut [VaultInfo]) {
-    let look = |n: &str| -> String {
-        let seen = n.chars().filter(|c| !unseen(*c) && !c.is_whitespace());
-        seen.flat_map(char::to_lowercase).collect()
-    };
-    let mine = |v: &VaultInfo| v.members.iter().any(|m| m.me && m.role == Role::Owner);
-    all.sort_by_key(|v| (!v.private, !mine(v), v.id));
+/// The same for names that a person would take for each other, in any alphabet
+/// and however they're written.
+fn look(name: &str) -> String {
+    let seen = name.nfkc().filter(|c| !unseen(*c) && !c.is_whitespace());
+    let small: String = seen.flat_map(char::to_lowercase).collect();
+    skeleton(&small).collect()
+}
+
+/// Give a number to vaults that would look the same as another. Those this
+/// person made keep their names, and after them the ones that were here first.
+/// `rank` says which that is. Of several that came together, as on a new
+/// computer, nobody can say which was first, so each gets a number.
+fn tell_apart(all: &mut [VaultInfo], rank: impl Fn(VaultId) -> u64) {
+    all.sort_by_key(|v| (!v.private, rank(v.id), v.id));
+    let mut like: BTreeMap<(u64, String), u32> = BTreeMap::new();
+    for v in all.iter().filter(|v| !v.private) {
+        let n = like.entry((rank(v.id), look(v.name.as_deref().unwrap_or_default())));
+        let n = n.or_default();
+        *n = n.saturating_add(1);
+    }
     // What the apps call one's own vault.
-    let mut used = BTreeSet::from(["private".to_owned()]);
+    let mut used = BTreeSet::from([look("private")]);
     for v in all.iter_mut().filter(|v| !v.private) {
         let Some(name) = v.name.clone().filter(|n| !look(n).is_empty()) else {
             v.name = None;
             continue;
         };
+        let rank = rank(v.id);
+        let alike = like.get(&(rank, look(&name))).copied().unwrap_or(0);
         let mut shown = name.clone();
+        if rank > 0 && alike > 1 {
+            shown.push_str(" (1)");
+        }
         for n in 2_u32.. {
             if used.insert(look(&shown)) {
                 break;
@@ -209,7 +231,15 @@ impl Session {
                 stopped: self.stopped.get(id).cloned(),
             })
             .collect();
-        tell_apart(&mut all);
+        // What this person made comes first, then what came first.
+        let rank = |id| {
+            let made = self.vaults.get(&id).and_then(|v| v.log.creator);
+            if made == Some(self.user) {
+                return 0;
+            }
+            self.arrived.get(&id).copied().unwrap_or(u64::MAX)
+        };
+        tell_apart(&mut all, rank);
         all.sort_by_key(|v| (!v.private, v.name.clone(), v.id));
         all
     }
@@ -388,12 +418,12 @@ impl Session {
             .collect();
         let empty = list.is_empty();
         let v = Value::Array(list).encode();
-        self.set_setting(SEEN, if empty { &[] } else { &v })
+        self.set_kept(SEEN, if empty { &[] } else { &v })
     }
 
     fn read_seen(&self) -> BTreeMap<EntryId, Saw> {
         let read = || {
-            let v = self.setting(SEEN).ok()??;
+            let v = self.kept(SEEN).ok()??;
             let v = Value::decode(&Blob::from(v.as_slice())).ok()?;
             let all = v.as_array()?.iter().filter_map(|v| {
                 let [id, f, number, device] = v.as_array()? else {
@@ -545,9 +575,48 @@ impl Session {
             .is_none_or(|v| is_alone(&v.log, self.user))
     }
 
+    /// When each vault was first seen here, counted in times that any came.
+    pub(super) fn read_arrived(&self) -> BTreeMap<VaultId, u64> {
+        let read = || {
+            let v = self.kept(ARRIVED).ok()??;
+            let v = Value::decode(&Blob::from(v.as_slice())).ok()?;
+            let all = v.as_array()?.iter().filter_map(|v| {
+                let [id, when] = v.as_array()? else {
+                    return None;
+                };
+                Some((VaultId::try_from(id.as_bytes()?).ok()?, when.as_uint()?))
+            });
+            Some(all.collect())
+        };
+        read().unwrap_or_default()
+    }
+
+    /// Remember the vaults that weren't here before.
+    pub(super) fn note_arrivals(&mut self) -> Result<()> {
+        let new: Vec<VaultId> = self.vaults.keys().copied().collect();
+        let new: Vec<VaultId> = new
+            .into_iter()
+            .filter(|v| !self.arrived.contains_key(v))
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        let last = self.arrived.values().copied().max().unwrap_or(0);
+        let now = last.saturating_add(1);
+        self.arrived.extend(new.into_iter().map(|v| (v, now)));
+        // A saved copy or a filling extension can't write it down.
+        if self.local.is_none() || self.db.only_reads()? {
+            return Ok(());
+        }
+        let all = self.arrived.iter();
+        let all = all.map(|(v, n)| Value::Array(vec![Value::bytes(&v.0), Value::Uint(*n)]));
+        let all = Value::Array(all.collect()).encode();
+        self.set_kept(ARRIVED, &all)
+    }
+
     pub(super) fn read_left(&self) -> BTreeSet<VaultId> {
         let read = || {
-            let v = self.setting(LEFT).ok()??;
+            let v = self.kept(LEFT).ok()??;
             let v = Value::decode(&Blob::from(v.as_slice())).ok()?;
             let ids = v.as_array()?.iter();
             Some(
@@ -563,7 +632,7 @@ impl Session {
             let ids = left.iter().map(|v| Value::bytes(&v.0)).collect();
             let empty = left.is_empty();
             let v = Value::Array(ids).encode();
-            self.set_setting(LEFT, if empty { &[] } else { &v })?;
+            self.set_kept(LEFT, if empty { &[] } else { &v })?;
             self.left = left;
         }
         Ok(())

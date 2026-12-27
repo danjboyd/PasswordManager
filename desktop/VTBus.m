@@ -15,7 +15,7 @@ load(void)
     F(message_append_args), F(message_get_args), F(message_is_signal), F(message_get_member),
     F(message_unref), F(message_iter_init), F(message_iter_next),
     F(message_iter_get_arg_type), F(message_iter_get_basic), F(message_iter_recurse),
-    F(bus_get_unique_name), F(message_get_path), F(connection_send), F(connection_close),
+    F(bus_get_unique_name), F(message_get_path), F(message_get_sender), F(connection_send), F(connection_close),
     F(connection_unref), F(message_iter_init_append), F(message_iter_append_basic),
     F(message_iter_open_container), F(message_iter_close_container)
 #undef F

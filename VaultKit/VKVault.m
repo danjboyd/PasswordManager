@@ -134,22 +134,29 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 /* -UTF8String would leave a copy that nobody can wipe. */
 - (void) fold: (NSArray<NSString *> *)parts
 {
+  NSMutableArray<NSString *> *all = [NSMutableArray array];
   char *at;
 
-  for (NSString *p in parts)
-    _size += [p maximumLengthOfBytesUsingEncoding: NSUTF8StringEncoding] * 2 + 2;
-  _folded = at = calloc(1, _size + 1);
+  /* Folding can make it longer, so it's measured afterwards. */
+  _size = 1;
   for (NSString *p in parts)
     {
-      if (at == NULL)
+      NSString *f = VKFolded(p);
+
+      [all addObject: f];
+      _size += [f lengthOfBytesUsingEncoding: NSUTF8StringEncoding] + 1;
+    }
+  _folded = at = calloc(1, _size);
+  for (NSString *f in all)
+    {
+      size_t left = _size - (size_t)(at - _folded);
+
+      if (at == NULL || left < 2)
         return;
-      if ([p length] > 0
-          && [VKFolded(p) getCString: at maxLength: _size - (size_t)(at - _folded) encoding: NSUTF8StringEncoding])
+      if ([f length] > 0 && [f getCString: at maxLength: left - 1 encoding: NSUTF8StringEncoding])
         at += strlen(at);
       *at++ = '\n';
     }
-  if (at != NULL)
-    *at = 0;
 }
 
 - (BOOL) has: (const char *)word
@@ -976,6 +983,12 @@ static const NSUInteger undoMost = 50;
   } at: nil done: ^(VaultStatus s) {
     NSError *error = nil;
 
+    if (s == VAULT_OK && (self->_session == NULL || self->_isBusy))
+      {
+        /* It locked meanwhile, and the one from before may be in use. */
+        vault_hello_free(hello);
+        s = VAULT_LOCKED;
+      }
     if (VKCheck(s, &error))
       {
         vault_hello_free(self->_hello);
@@ -992,7 +1005,7 @@ static const NSUInteger undoMost = 50;
 
   if (hello == NULL || _session != NULL || _isBusy)
     return;
-  /* It's freed only while the vault is open, or with us. */
+  /* It's freed only while the vault is open and idle, or with us. */
   [self openWith: ^(VaultSession **out) {
     return vault_unlock_hello(VKPath(path), hello, out);
   } done: ^(NSError *error) {

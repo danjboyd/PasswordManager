@@ -194,9 +194,9 @@ order of section 1. It's a device of type 2.
 
 When it's made, it signs whose it is, with its own signing key, the label
 `vault/recovery-code/v1` and the message `user ID || key 3 of the statement that adds it`.
-Someone who has only the code and a server MUST NOT accept a list in which the code hasn't
-signed. The server knows the code's public keys, so it could otherwise put them in a list of
-its own and be sent whatever is saved next. The first statement can't hold such a signature,
+Whoever uses a code MUST NOT accept a list in which it hasn't signed, from a server or from a
+file. The code's public keys are in both, so someone could otherwise put them in a list of
+their own and read whatever is saved next. The first statement can't hold such a signature,
 and a code that was added again after a list changed on both sides (`reconnect`) has none.
 
 ## 7. Vaults and their log

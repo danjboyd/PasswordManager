@@ -1033,10 +1033,12 @@ impl Session {
         tx.commit()?;
         self.set_state(state);
         self.stopped = stopped;
-        self.keep_left(left)?;
+        // What's kept below is sealed under it.
         if let Some(key) = new_key {
             self.user_key = key;
         }
+        self.note_arrivals()?;
+        self.keep_left(left)?;
         Ok(fetched)
     }
 

@@ -51,6 +51,13 @@ pictures: build/pictures-test
 	  trap "kill $$one $$two" EXIT; \
 	  ./build/pictures-test $(RUST)/vault $(ROOT)/apple/Fonts build/pictures
 
+# VaultKit's own tests, with Apple's Foundation, which differs from GNUstep's.
+# They stop at the first read or write outside what belongs to them.
+kit: rust
+	mkdir -p build
+	clang $(FLAGS) -Wno-unused-parameter -fsanitize=address,undefined -fno-sanitize-recover=undefined $(ROOT)/VaultKit/Tests/test.m $(KIT) $(LIBS) -o build/kit-test
+	./build/kit-test $(abspath $(RUST))/vault
+
 build/leftovers-test: rust Tests/leftovers.m $(APP) $(KIT)
 	mkdir -p build
 	clang $(FLAGS) -DVAULT_TESTS Tests/leftovers.m $(APP) $(KIT) $(LIBS) -o $@
@@ -72,4 +79,4 @@ many: build/many-test
 clean:
 	rm -rf build
 
-.PHONY: all rust pictures leftovers many clean
+.PHONY: all rust kit pictures leftovers many clean

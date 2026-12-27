@@ -51,7 +51,8 @@ pub fn code(kept: &str, now: u64) -> Option<Code> {
             let (name, value) = part.split_once('=')?;
             match name.to_ascii_lowercase().as_str() {
                 "secret" => {
-                    let plain = Zeroizing::new(value.replace("%3D", "").replace("%3d", ""));
+                    let plain = Zeroizing::new(value.replace("%3D", ""));
+                    let plain = Zeroizing::new(plain.replace("%3d", ""));
                     key = Some(secret(&plain)?);
                 }
                 "digits" => digits = value.parse().ok()?,

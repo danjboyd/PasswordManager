@@ -39,6 +39,7 @@ typedef struct {
   void (*message_iter_recurse)(DBusMessageIter *, DBusMessageIter *);
   const char *(*bus_get_unique_name)(DBusConnection *);
   const char *(*message_get_path)(DBusMessage *);
+  const char *(*message_get_sender)(DBusMessage *);
   uint32_t (*connection_send)(DBusConnection *, DBusMessage *, uint32_t *);
   void (*connection_close)(DBusConnection *);
   void (*connection_unref)(DBusConnection *);

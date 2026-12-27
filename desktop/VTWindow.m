@@ -74,6 +74,7 @@ VTFreePart(NSScreen *screen)
   NSError *error = nil;
   TRMarkupDocument *doc;
   TRBoxView *box = nil;
+  NSText *editor;
   static BOOL ready;
 
   /* Trellis learns the theme's colours when it first loads a page, which is
@@ -94,6 +95,11 @@ VTFreePart(NSScreen *screen)
   if (_screenOwner != owner)
     [_screenOwner screenWillGo];
   [self makeFirstResponder: nil];
+  /* All fields share it, and it keeps what was typed last. Emptying it leaves
+     the letters where they were, so others go over them first. */
+  editor = [self fieldEditor: NO forObject: nil];
+  [editor setString: [@"" stringByPaddingToLength: 1000 withString: @" " startingAtIndex: 0]];
+  [editor setString: @""];
   _screenOwner = owner;
   [self setDelegate: (id<NSWindowDelegate>)owner];
   [self setContentView: box];

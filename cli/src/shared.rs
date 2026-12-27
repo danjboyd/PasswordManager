@@ -366,6 +366,10 @@ fn rescue(a: &Args, at: &str) -> Outcome {
     if of.is_empty() {
         return Err("none of those are theirs".into());
     }
+    println!(
+        "If someone listed there has left, stop and ask who runs the server: it may show the \
+         vaults as they were before."
+    );
     let question = format!(
         "Let {} into {} as an owner? Everyone in them will see it.",
         *new,

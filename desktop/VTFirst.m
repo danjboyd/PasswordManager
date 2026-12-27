@@ -81,10 +81,13 @@
 
 - (void) screenWillGo
 {
-  for (NSTextField *f in [self fields])
-    [f setStringValue: @""];
-  [_codeLabel setStringValue: @""];
-  [_strength setStringValue: @""];
+  /* Whatever they were for: a recovery code opens the vault. The next screen
+     has its own. */
+  for (NSTextField *f in @[_codeField ?: (id)@"", _serverField ?: (id)@"", _passphraseField ?: (id)@"",
+                           _againField ?: (id)@"", _codeLabel ?: (id)@"", _strength ?: (id)@""])
+    if ([f isKindOfClass: [NSTextField class]])
+      [f setStringValue: @""];
+  _codeField = _serverField = _passphraseField = _againField = _codeLabel = _strength = nil;
 }
 
 /* While choosing a passphrase, how hard it is to guess. */
@@ -504,7 +507,9 @@
   if (f == nil)
     return;
   _file = f;
-  [self open];
+  /* It may have locked while they chose. Then it's brought in once they're back. */
+  if ([_vault isUnlocked])
+    [self open];
 }
 
 /* ---- Unlocking ---- */

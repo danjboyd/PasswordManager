@@ -34,9 +34,9 @@ VKWords(VaultStatus s)
       case VAULT_DIVERGED: return @"A computer was removed here while the list on the server also changed, so they can’t be joined. Export this vault, pair this " VK_HERE @" as a new one, and import the file there.";
       case VAULT_NEW_DEVICES: return @"Your list of computers has just grown, so nothing was"
         @" removed. Look at it again: a lost computer may have let others in.";
-      case VAULT_UNVOUCHED: return @"This recovery code can’t show that what the server has is"
-        @" yours, so nothing was fetched. If you have a saved copy, use that. If not, ask the"
-        @" server’s administrator: something may be wrong with it.";
+      case VAULT_UNVOUCHED: return @"This recovery code can’t show that this vault is yours, so it"
+        @" wasn’t used. Someone may have put another one in its place. Try a saved copy, or another"
+        @" of your computers.";
       case VAULT_SIGN_IN: return @"Sign in to your work account first.";
       case VAULT_LOCKED: return @"The vault was locked before that was done.";
       case VAULT_BUG: return @"Something went wrong inside Vault. Lock it and unlock it again.";

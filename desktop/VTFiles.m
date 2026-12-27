@@ -142,8 +142,8 @@ VTFileWindow(NSArray<NSString *> *a)
   DBusMessageIter i, options;
   NSString *name, *file = nil;
   NSArray *types;
-  const char *parent, *title, *handle = NULL;
-  char path[512];
+  const char *parent, *title, *sender, *handle = NULL;
+  char path[512], from[256];
 
   if ([a count] < 6 || (bus = VTLoadBus()) == NULL || (c = VTConnect(SessionBus)) == NULL)
     return NoWindow;
@@ -154,7 +154,7 @@ VTFileWindow(NSArray<NSString *> *a)
   title = [a[3] UTF8String];
   name = a[4];
   types = [a subarrayWithRange: NSMakeRange(5, [a count] - 5)];
-  bus->bus_add_match(c, "type='signal',interface='org.freedesktop.portal.Request',member='Response'", NULL);
+  bus->bus_add_match(c, "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Request',member='Response'", NULL);
   m = bus->message_new_method_call(portal, "/org/freedesktop/portal/desktop",
     "org.freedesktop.portal.FileChooser", [name length] == 0 ? "OpenFile" : "SaveFile");
   bus->message_iter_init_append(m, &i);
@@ -170,6 +170,11 @@ VTFileWindow(NSArray<NSString *> *a)
   if (r == NULL || !bus->message_get_args(r, NULL, 'o', &handle, 0) || handle == NULL
       || strlen(handle) >= sizeof path)
     return NoWindow;
+  /* Only from whoever took the question: others can send the same signal. */
+  sender = bus->message_get_sender(r);
+  if (sender == NULL || strlen(sender) >= sizeof from)
+    return NoWindow;
+  strcpy(from, sender);
   strcpy(path, handle);
   bus->message_unref(r);
   for (;;)
@@ -178,7 +183,8 @@ VTFileWindow(NSArray<NSString *> *a)
         {
           const char *p = bus->message_get_path(m);
 
-          if (bus->message_is_signal(m, request, "Response") && p != NULL && strcmp(p, path) == 0)
+          sender = bus->message_get_sender(m);
+          if (sender != NULL && strcmp(sender, from) == 0 && bus->message_is_signal(m, request, "Response") && p != NULL && strcmp(p, path) == 0)
             {
               file = chosen(m);
               if (file == nil)

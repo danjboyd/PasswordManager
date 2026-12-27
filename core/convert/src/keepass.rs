@@ -93,6 +93,10 @@ struct Cost {
     memory: u64,
     passes: u64,
     rounds: u64,
+    lanes: u64,
+    /// A number of another length than KeePass writes. The library would read
+    /// the start of it.
+    odd: bool,
 }
 
 impl Cost {
@@ -107,7 +111,7 @@ impl Cost {
         if start[4..8] == [0x65, 0xfb, 0x4b, 0xb5] {
             c.rounds = file
                 .get(120..124)
-                .map_or(0, |b| number(&[b, &[0; 4]].concat()));
+                .map_or(0, |b| c.number(&[b, &[0; 4]].concat()));
             return c;
         }
         let new = start[10] >= 4;
@@ -123,7 +127,7 @@ impl Cost {
             };
             if !new {
                 if id == 6 {
-                    c.rounds = c.rounds.max(number(field));
+                    c.rounds = c.rounds.max(c.number(field));
                 }
                 continue;
             }
@@ -133,21 +137,28 @@ impl Cost {
                 let (Some(name), Some(value)) = (piece::<4>(&mut d), piece::<4>(&mut d)) else {
                     break;
                 };
-                let most = match name {
-                    b"M" => &mut c.memory,
-                    b"I" => &mut c.passes,
-                    b"R" => &mut c.rounds,
-                    _ => continue,
-                };
-                *most = number(value).max(*most);
+                match name {
+                    b"M" => c.memory = c.memory.max(c.number(value)),
+                    b"I" => c.passes = c.passes.max(c.number(value)),
+                    b"R" => c.rounds = c.rounds.max(c.number(value)),
+                    b"P" => {
+                        let four = value.first_chunk().filter(|_| value.len() == 4);
+                        c.odd |= four.is_none();
+                        let lanes = four.map_or(0, |b| u32::from_le_bytes(*b));
+                        c.lanes = c.lanes.max(lanes.into());
+                    }
+                    _ => {}
+                }
             }
         }
         c
     }
-}
 
-fn number(b: &[u8]) -> u64 {
-    b.try_into().map_or(0, u64::from_le_bytes)
+    fn number(&mut self, b: &[u8]) -> u64 {
+        let eight = b.try_into().map(u64::from_le_bytes);
+        self.odd |= eight.is_err();
+        eight.unwrap_or(0)
+    }
 }
 
 /// Read a KeePass file. The same file always gives the same entry IDs.
@@ -156,6 +167,15 @@ fn number(b: &[u8]) -> u64 {
 /// [`Error::WrongKey`] or [`Error::Unreadable`].
 pub fn read(file: &[u8], password: &str, key_file: Option<&[u8]>, vault: VaultId) -> Result<Read> {
     let cost = Cost::of(file);
+    if cost.odd {
+        return Err(Error::Unreadable("it is damaged".into()));
+    }
+    // Each is a thread. KeePass's own programs offer 128 at most.
+    if cost.lanes > 128 {
+        return Err(Error::Unreadable(
+            "opening it would take too many threads at once. Lower that in KeePass first".into(),
+        ));
+    }
     if cost.memory.saturating_mul(cost.passes) > MOST_WORK || cost.rounds > MOST_ROUNDS {
         return Err(Error::Unreadable(
             "opening it would take far too long. Lower its key settings in KeePass first".into(),

@@ -84,7 +84,8 @@ const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// Write bytes in base 32, in groups of four letters.
 #[must_use]
 pub fn to_code(bytes: &[u8]) -> String {
-    let mut out = String::new();
+    // In one piece from the start: growing would leave parts of it behind.
+    let mut out = String::with_capacity(bytes.len().saturating_mul(2).saturating_add(1));
     let (mut acc, mut bits, mut letters) = (0u32, 0u32, 0usize);
     let mut push = |v: u32, out: &mut String| {
         if letters > 0 && letters.is_multiple_of(4) {
@@ -232,6 +233,8 @@ mod tests {
             assert!(from_code(&code, len + 1).is_err());
         }
         assert_eq!(to_code(&[0xff; 20]).len(), 32 + 7);
+        // It never grew, which would have left a part of it in freed memory.
+        assert_eq!(to_code(&[0xff; 20]).capacity(), 41);
         assert!(from_code("U000", 2).is_err());
     }
 }

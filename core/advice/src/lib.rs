@@ -18,8 +18,9 @@ pub const OLD: u64 = 3 * 365 * 86400;
 #[must_use]
 pub fn strength(password: &str, known: &[&str]) -> u8 {
     // It takes longer with length, and past this it can only be a 4.
-    let start: String = password.chars().take(64).collect();
-    let e = zxcvbn::zxcvbn(&start, known);
+    let end = password.char_indices().nth(64);
+    let start = end.and_then(|(at, _)| password.get(..at));
+    let e = zxcvbn::zxcvbn(start.unwrap_or(password), known);
     let score: u8 = e.score().into();
     // Its best score starts at 10^10 guesses: two words and a number. That's a
     // day's work for whoever has stolen a site's list.

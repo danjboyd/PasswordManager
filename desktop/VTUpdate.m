@@ -53,6 +53,13 @@ isVersion(NSString *s)
   return [s length] > 0 && [s length] <= 32 && [s rangeOfCharacterFromSet: other].location == NSNotFound;
 }
 
+/* From the internet only encrypted. Tests have a feed of their own. */
+static BOOL
+mayFetch(NSURL *u)
+{
+  return [[u scheme] isEqual: @"https"] || getenv("GP_UPDATER_FEED_URL") != NULL;
+}
+
 /* Only this user may write here: what's in it is run. */
 static NSString *
 folder(void)
@@ -157,7 +164,9 @@ readState(void)
   /* Not from a feed whose offer was refused. */
   NSURL *u = _state == VTUpdateFound || _state == VTUpdateReady ? [releaseOf(_offer) releaseNotesURL] : nil;
 
-  return [[u scheme] isEqual: @"https"] && [[u host] isEqual: @"github.com"] ? u : nil;
+  /* The feed isn't signed, so it may only point to our own. */
+  return [[u absoluteString] hasPrefix: @"https://github.com/danjboyd/PasswordManager/releases/"]
+    && [[u absoluteString] rangeOfString: @".."].location == NSNotFound ? u : nil;
 }
 
 - (BOOL) looksDaily { return [_updater automaticallyChecksForUpdates]; }
@@ -199,7 +208,7 @@ readState(void)
         [self become: VTUpdateNewest problem: nil];
       return;
     }
-  if (!isVersion([r latestVersion]))
+  if (!isVersion([r latestVersion]) || !mayFetch([[r asset] URL]))
     {
       [self updater: u didFailUpdateCheckWithError: [NSError errorWithDomain: @"Vault" code: 0 userInfo: nil]];
       return;

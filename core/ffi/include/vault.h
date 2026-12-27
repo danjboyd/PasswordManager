@@ -61,8 +61,7 @@ typedef enum VaultStatus {
   VAULT_NO_HELLO = 29,     /* Windows Hello isn't set up, or lost its key */
   VAULT_SAID_NO = 30,      /* the person closed its question */
   VAULT_SIGN_IN = 25,      /* a work account must sign in first */
-  VAULT_UNVOUCHED = 24     /* the recovery code never signed what the server
-                              says is this person's */
+  VAULT_UNVOUCHED = 24     /* the recovery code never signed whose this is */
 } VaultStatus;
 
 typedef struct VaultBytes {
@@ -593,7 +592,10 @@ VaultStatus vault_company_piece(const VaultCompany *company, size_t index,
 /* The vaults that allow it. */
 VaultStatus vault_company_vaults(const VaultCompany *company,
                                  VaultVaults **out);
-/* Let someone into one, as an owner. VAULT_EXISTS if they're in it. Refusals
+/* Let someone into one, as an owner. Everyone in it sees that. Two pieces and
+ * a copy of the server's data are enough to read it without this call, which
+ * nobody sees. And a server can show a vault as it was before someone was
+ * removed: show who is in it, and ask. VAULT_EXISTS if they're in it. Refusals
  * are as for vault_server_share. */
 VaultStatus vault_company_let_in(const VaultServer *server,
                                  const VaultCompany *company,

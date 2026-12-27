@@ -328,7 +328,8 @@ asks for those to be designed first.
   administrators can let one new owner into a vault that allows it. Everyone in the vault
   sees that it was done and whom it let in. The server doesn't give recovery the contents
   of entries. **It isn't proof against two administrators acting together**: they can let
-  themselves in, and then read everything. They can't do it unseen.
+  themselves in, and then read everything. Everyone in the vault sees
+  that, unless they can also read the server's data: see below.
 
 - **Company recovery in the app (Dec 27),** on Linux and Windows, from the server's card.
   One screen has its three steps: administrators set it up and write down their pieces, a
@@ -344,6 +345,13 @@ What sharing can't do:
 - A server can hide from others that someone removed a device a moment ago. New changes
   then go on being readable by that device until the news arrives.
 - After removing a device, a person can no longer open vaults they had left before.
+- Two administrators who can also read the server's database, or a backup of it, can read a
+  vault that allows company recovery without leaving a trace: they put the key together
+  themselves. The spec says "each use is a signed statement the employee sees", which is
+  only so for those who use the app. The apps say this before a vault allows it.
+- Company recovery knows nothing but its pieces, so a server can show it a vault from before
+  someone was removed. They would get the new key too. The app lists who is in the vaults
+  and says to stop if one of them has left.
 
 ## Several servers (Dec 24, 2026)
 
@@ -506,7 +514,7 @@ The core wipes its own secrets. A toolkit's text fields and lists don't, so we l
 
 ## Names that others choose (Dec 25, 2026)
 
-Whoever shares a vault names it, so a name could copy one of yours and draw a password to the wrong people. Vaults that would look the same get a number, and the person's own keep their names (`tell_apart` in `core/store/src/session/shared.rs`). "Private" is taken from the start. Names lose what can't be seen, such as characters that turn text round, and end after 80. Letters of other alphabets that look like ours still pass, so the apps say how many people are in a shared vault wherever an entry can be moved.
+Whoever shares a vault names it, so a name could copy one of yours and draw a password to the wrong people. Vaults that would look the same get a number, and those a person made keep their names (`tell_apart` in `core/store/src/session/shared.rs`). Of the others, the first to come keeps its name; when several come together, as on a new computer, each gets a number. "Private" is taken from the start. Names lose what can't be seen, such as characters that turn text round, and end after 80. They're compared by their looks, with Unicode's list of letters that can be taken for each other (`unicode-security`). That list isn't complete, so the apps also say how many people are in a shared vault wherever an entry can be moved.
 
 ## What a review of today's code found (Dec 25, 2026)
 
@@ -560,3 +568,17 @@ The owner asked for gnustep-packager's updater. It's built into the AppImage and
 - **A search shows the first 100** and says how many more there are. Nobody reads further, and making the rows is what takes time.
 - **What it finds lies over the whole list,** which stays as it is underneath. Taking that list apart and making it again cost more than the search.
 - **The filling extension looks up the page's site first** and gets the rest only when someone searches.
+
+## What two reviews found (Dec 27, 2026)
+
+One agent attacked the core and one the apps, with proofs. They aren't an outside review either. All of this is fixed, with tests where a test can show it (`core/store/tests/reviews.rs`, `core/convert/tests/limits.rs`, `VaultKit/Tests/test.m`, `desktop/Tests/memory`).
+
+- **The worst: an entry named in Korean wrote past its memory on Macs and iPhones,** because what a search looks through is longer than the name, and was measured before. It was never in a release. The Mac's run now also has VaultKit's own tests, stopping at the first byte out of place.
+- **Someone who shares a vault could take the name of one of yours,** by making you its owner, and with letters that look the same.
+- **A swapped vault file would open with the owner's recovery code.** The attacker could then read what was saved next. A code now only opens a vault that it has signed for, from a file as from a server. A code that was added again after a change on two computers can't do that, so the apps ask for a new one.
+- **On Linux and Windows, a typed recovery code and a password made for a change stayed in the app's memory after locking.** The new memory test found one more: the field that all others share keeps its letters after it's emptied, so others are written over them.
+- **On Windows the vault didn't lock with the screen while a file window was open.**
+- **A KeePass file could ask for hours of work,** with numbers of an odd length.
+- **Recovering on the same computer forgot which passwords to change,** which vaults someone had left, and which servers stay there. Those are now sealed under a key from the user key (`vault/kept/v1`).
+- **Smaller:** another program on the desktop's bus could answer for the file window; a file chosen while the vault locked was brought in; an administrator's piece stayed in its field after Cancel; notes about a new version could open any page of GitHub; pieces of secrets were left in freed memory in three places.
+- **Company recovery promised too much.** See "What sharing can't do".

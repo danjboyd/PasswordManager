@@ -1,6 +1,7 @@
 /* Preloaded into a program: when FILE.go appears, look for planted words in all
  * of this program's memory and write what was found to FILE.out. The words come
- * turned (each byte xor 0x55, in hex), so that looking doesn’t plant them. With
+ * turned (each byte xor 0x55, in hex), so that looking doesn’t plant them.
+ * Words that are only known later are read from FILE.words, in place of them. With
  * SCAN_WHO=1 it also says which objects hold what was found. */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -94,10 +95,18 @@ static void look(FILE *out)
   nhits = 0;
   fprintf(out, "looked at %lu MB:\n", total >> 20); fclose(m);
 }
+static void words(const char *e)
+{
+  for (n = 0; *e > ' ' && n < MOST; n++) {
+    for (len[n] = 0; *e > ' ' && *e != ',' && len[n] < sizeof w[n]; e += 2) sscanf(e, "%2hhx", &w[n][len[n]++]);
+    if (*e == ',') e++;
+  }
+}
 static void *run(void *x)
 {
   char go[420], o[420], t[420]; snprintf(go, sizeof go, "%s.go", base); snprintf(o, sizeof o, "%s.out", base); snprintf(t, sizeof t, "%s.tmp", base);
-  for (;;) { usleep(200000); if (access(go, F_OK) == 0) { unlink(go); FILE *f = fopen(t, "w"); look(f); fprintf(f, "end\n"); fclose(f); rename(t, o);} }
+  for (;;) { usleep(200000); if (access(go, F_OK) == 0) { unlink(go); snprintf(go, sizeof go, "%s.words", base); FILE *l = fopen(go, "r"); static char line[8192];
+    if (l) { if (fgets(line, sizeof line, l)) words(line); fclose(l); } snprintf(go, sizeof go, "%s.go", base); FILE *f = fopen(t, "w"); look(f); fprintf(f, "end\n"); fclose(f); rename(t, o);} }
 }
 __attribute__((constructor)) static void start(void)
 {
@@ -106,7 +115,7 @@ __attribute__((constructor)) static void start(void)
   readlink("/proc/self/exe", exe, sizeof exe - 1);
   if (!strstr(exe, getenv("SCAN_EXE") ?: "Vault")) return;
   snprintf(base, sizeof base, "%s", f);
-  while (*e && n < MOST) { while (*e && *e != ',') { sscanf(e, "%2hhx", &w[n][len[n]++]); e += 2; } n++; if (*e) e++; }
+  words(e);
   buf = aligned_alloc(4096, PIECE);
   pthread_create(&th, NULL, run, NULL);
 }

@@ -180,6 +180,8 @@ group(NSMenu *menu, NSString *title)
 
 - (void) openedWith: (NSString *)file
 {
+  if (![_vault isUnlocked])
+    return;
   [_main show];
   if (file != nil)
     [_main performSelector: @selector(bringInFile:) withObject: file afterDelay: 0.1];

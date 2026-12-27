@@ -1,6 +1,7 @@
 /* The same as VTWatch.m, asking Windows. */
 #import "VTWatch.h"
 #import <GNUstepBase/NSThread+GNUstepBase.h>
+#include <stdatomic.h>
 #include <windows.h>
 #include <powrprof.h>
 #include <wtsapi32.h>
@@ -27,6 +28,7 @@ typedef struct {
   if ((self = [super init]) != nil)
     {
       _away = [away copy];
+      theOne = self;
       /* It must lock while a menu or a panel is open, too. */
       _modes = @[NSDefaultRunLoopMode, @"NSModalPanelRunLoopMode", @"NSEventTrackingRunLoopMode"];
       [NSThread detachNewThreadSelector: @selector(watch) toTarget: self withObject: nil];
@@ -48,10 +50,25 @@ typedef struct {
   return a;
 }
 
-- (void) callAway { _away(); }
+static atomic_bool waits;
+static __weak VTWatch *theOne;
+
+/* Once for each time, whoever gets to it first. */
+- (void) callAway
+{
+  if (atomic_exchange(&waits, false))
+    _away();
+}
+
+void
+VTWatchCatchUp(void)
+{
+  [theOne callAway];
+}
 
 - (void) goneAway
 {
+  atomic_store(&waits, true);
   [self performSelectorOnMainThread: @selector(callAway) withObject: nil waitUntilDone: YES
                               modes: _modes];
 }

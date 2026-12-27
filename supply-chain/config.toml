@@ -932,6 +932,10 @@ criteria = "safe-to-deploy"
 version = "0.2.32"
 criteria = "safe-to-deploy"
 
+[[exemptions.tinyvec]]
+version = "1.13.3"
+criteria = "safe-to-deploy"
+
 [[exemptions.tree_magic_mini]]
 version = "3.2.2"
 criteria = "safe-to-deploy"
@@ -954,6 +958,18 @@ criteria = "safe-to-deploy"
 
 [[exemptions.unicode-ident]]
 version = "1.0.27"
+criteria = "safe-to-deploy"
+
+[[exemptions.unicode-normalization]]
+version = "0.1.26"
+criteria = "safe-to-deploy"
+
+[[exemptions.unicode-script]]
+version = "0.5.9"
+criteria = "safe-to-deploy"
+
+[[exemptions.unicode-security]]
+version = "0.1.4"
 criteria = "safe-to-deploy"
 
 [[exemptions.universal-hash]]

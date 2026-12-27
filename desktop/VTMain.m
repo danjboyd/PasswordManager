@@ -72,7 +72,7 @@ static NSString *const draftKey = @"draft";
   _editing = 0;
   _input = nil;
   _codeLabel = nil;
-  _generated = nil;
+  _generated = _offered = nil;
   _selected = nil;
   _reportLines = nil;
   _panel = _panelVault = _panelServer = _seenBy = _page = _newName = _newAddress = nil;
@@ -118,6 +118,22 @@ static NSString *const draftKey = @"draft";
     }
   free(all);
   _doc = nil;
+}
+
+- (NSArray *) secretFields
+{
+  NSMutableArray *a = [NSMutableArray array];
+
+  for (NSString *name in @[@"companyInPiece", @"helloPassField", @"pinPassField", @"pinField", @"pinAgainField",
+                           @"recoveryField", @"currentField", @"changedField", @"changedAgainField",
+                           @"filePasswordField", @"exportPasswordField", @"exportAgainField"])
+    {
+      id f = [self valueForKey: name];
+
+      if (f != nil)
+        [a addObject: f];
+    }
+  return a;
 }
 
 - (void) clearPanelFields
@@ -589,7 +605,7 @@ planeOfKind(VKKind kind)
 {
   if (_editing != 0)
     [self commitEdit];
-  _generated = nil;
+  _generated = _offered = nil;
   _fromSeen = NO;
   _risk = nil;
   _selected = [key copy];
@@ -1191,7 +1207,7 @@ textIn(id input)
 - (IBAction) cancelEdit: (id)sender
 {
   _editing = 0;
-  _generated = nil;
+  _generated = _offered = nil;
   _input = nil;
   if ([self backToSeen: NO])
     return;
@@ -1217,7 +1233,7 @@ textIn(id input)
     return;
   if ([self backToSeen: YES])
     {
-      _generated = nil;
+      _generated = _offered = nil;
       _input = nil;
       return;
     }
@@ -1742,7 +1758,7 @@ textIn(id input)
     [self commitEdit];
   if ([_vault showsDeleted])
     [self showDeletedNow: NO];
-  _generated = nil;
+  _generated = _offered = nil;
   _selected = nil;
   _reportLines = nil;
   _panel = name;
@@ -1814,6 +1830,10 @@ textIn(id input)
     /* The vault may have locked itself meanwhile. */
     if (pressed != nil && pressed != [self cancelOf: d])
       [self soon: act];
+    else
+      /* Nobody needs these any more, and a page may still have other fields. */
+      for (NSTextField *f in [self secretFields])
+        [f setStringValue: @""];
   }];
 }
 

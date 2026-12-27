@@ -9,7 +9,8 @@ T=$(mktemp -d); mkdir -m 700 "$T/run"
 pids=(); finish() { kill "${pids[@]}" 2>/dev/null; rm -rf "$T"; }; trap finish EXIT
 words=(Planted-Alpha-7731 "Planted Title Charlie" planted-user-delta planted-echo.test
   "Planted note foxtrot" Planted-Passphrase-golf Planted-Typed-hotel)
-turned=$(python3 -c "import sys; print(','.join(''.join('%02x' % (b ^ 0x55) for b in s.encode()) for s in sys.argv[1:]))" "${words[@]}")
+turn() { python3 -c "import sys; print(','.join(''.join('%02x' % (b ^ 0x55) for b in s.encode()) for s in sys.argv[1:]))" "$@"; }
+turned=$(turn "${words[@]}")
 gcc -shared -fPIC -O2 -o "$T/scan.so" "$here/scan.c" -ldl
 printf 'title,username,password,url,notes\n%s,%s,%s,https://%s,%s\n' \
   "${words[1]}" "${words[2]}" "${words[0]}" "${words[3]}" "${words[4]}" >"$T/in.csv"
@@ -17,6 +18,7 @@ export VAULT_FILE=$T/v.db
 printf '%s\n%s\n' "${words[5]}" "${words[5]}" | "$vault" start >/dev/null 2>&1
 printf '%s\n' "${words[5]}" | "$vault" import "$T/in.csv" >/dev/null 2>&1
 rm "$T/in.csv"
+code=$(printf '%s\n' "${words[5]}" | "$vault" recovery-code 2>/dev/null | grep -oE '([0-9A-Z]{4}-){7}[0-9A-Z]{4}')
 Xvfb -displayfd 5 -screen 0 1100x800x24 5>"$T/display" >/dev/null 2>&1 & pids+=($!)
 sleep 1; DISPLAY=:$(cat "$T/display"); export DISPLAY
 if [ -n "${WM:-}" ]; then "$WM" >/dev/null 2>&1 & pids+=($!); fi
@@ -45,6 +47,23 @@ for time in first second; do
   if look; then echo "FAIL something is left after the $time locking"; bad=1; else echo "ok   nothing is left after the $time locking"; fi
   type "${words[5]}"; xdotool key Return; sleep 3
 done
+# A recovery code opens everything, so a typed one matters more than a password.
+xdotool key ctrl+l; sleep 1; c 440 517
+type "$code"; xdotool key Tab; type "${words[5]}"; xdotool key Tab; type "${words[5]}"; sleep 0.5
+turn "$code" >"$T/scan.words"
+look | grep -q '^word 0 ' || { echo "FAIL the recovery code isn't found while it's shown"; bad=1; }
+xdotool key Return; sleep 5; xdotool key ctrl+l; sleep 2
+if look; then echo "FAIL the recovery code is left after locking"; bad=1; else echo "ok   the recovery code is gone"; fi
+# A password that Vault made to replace one with. Only the vault knows it.
+type "${words[5]}"; xdotool key Return; sleep 3
+c 625 245; c 890 341; sleep 0.5; xdotool key ctrl+l; sleep 2
+made() { rm -f "$T/out.csv"; printf '%s\n' "${words[5]}" | "$vault" export "$T/out.csv" --yes >/dev/null 2>&1
+  python3 -c "import csv,sys; r=list(csv.DictReader(open(sys.argv[1]))); print(*[v for d in r for k,v in d.items() if k.lower()=='password' and v not in sys.argv[2:]])" \
+    "$T/out.csv" "${words[0]}" "${words[6]}"; rm -f "$T/out.csv"; }
+new=$(made)
+[ -n "$new" ] || { echo "FAIL no new password was saved"; bad=1; }
+turn "$new" >"$T/scan.words"
+if look; then echo "FAIL the password that was made is left after locking"; bad=1; else echo "ok   a password that was made is gone"; fi
 kill "${pids[-1]}"; sleep 1
 for w in "${words[@]}"; do
   if grep -rlaF -- "$w" "$T"; then echo "FAIL “$w” is in a file"; bad=1; fi

@@ -26,7 +26,7 @@ const SERVERS_LABEL: &str = "vault/servers/v1";
 /// extension has no memory for stretching theirs.
 const LOCALS: &str = "locals";
 /// Set when this person doesn't want a server list in their vault.
-const ALONE: &str = "servers-stay-here";
+pub(super) const ALONE: &str = "servers-stay-here";
 /// More servers than anyone has, and few enough to open at once.
 pub const MOST_SERVERS: usize = 16;
 
@@ -178,6 +178,17 @@ pub(super) fn follow_user_key(
     reseal_copy(tx, local, user, new)?;
     if tx.meta(SERVERS)?.is_some() {
         write_list(tx, user, new, read_list(tx, user, old)?.iter())?;
+    }
+    let (from, to) = (super::kept_key(user, old)?, super::kept_key(user, new)?);
+    for name in super::KEPT {
+        let (at, aad) = super::kept_place(name);
+        if let Some(v) = tx.meta(&at)?.filter(|v| !v.is_empty()) {
+            let plain = vault_crypto::open(from.as_slice(), &aad, &v)?;
+            tx.set_meta(
+                &at,
+                &vault_crypto::seal(to.as_slice(), &aad, plain.as_slice())?,
+            )?;
+        }
     }
     Ok(())
 }
@@ -798,7 +809,7 @@ impl Together {
     /// Whether this person's other computers hear about servers.
     #[must_use]
     pub fn brings_servers(&self) -> bool {
-        !matches!(self.main.setting(ALONE), Ok(Some(_)))
+        !matches!(self.main.kept(ALONE), Ok(Some(_)))
     }
 
     /// Keep the list of servers in the vault, so that a new computer knows
@@ -807,8 +818,7 @@ impl Together {
     /// # Errors
     /// As [`Session::edit`].
     pub fn bring_servers(&mut self, bring: bool) -> Result<()> {
-        self.main
-            .set_setting(ALONE, if bring { &[] } else { b"1" })?;
+        self.main.set_kept(ALONE, if bring { &[] } else { b"1" })?;
         if !bring {
             let all: Vec<EntryId> = self.main.server_list().iter().map(|e| e.id).collect();
             return all.into_iter().try_for_each(|id| self.main.purge(id));
