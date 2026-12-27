@@ -174,6 +174,20 @@ group(NSMenu *bar, NSString *title)
     for (uint64_t level = 1; low != NULL && level <= 4; level *= 2)
       low(level);
   }
+  /* The older text system has one typesetter for all, and that keeps the last
+   * lines it laid out. */
+  @autoreleasepool
+    {
+      NSTextStorage *text = [[NSTextStorage alloc] initWithString:
+        [@"" stringByPaddingToLength: 6400 withString: @"0123456789 0123456789 0123456789 0123456789 0123456789 01234567\n"
+                     startingAtIndex: 0]];
+      NSLayoutManager *layout = [NSLayoutManager new];
+      NSTextContainer *room = [[NSTextContainer alloc] initWithSize: NSMakeSize(300, 1e6)];
+
+      [layout addTextContainer: room];
+      [text addLayoutManager: layout];
+      [layout ensureLayoutForTextContainer: room];
+    }
   for (int i = 0; i < 40; i++)
     @autoreleasepool
       {
