@@ -76,28 +76,42 @@ VKText(VaultBytes b)
                                 encoding: NSUTF8StringEncoding] ?: @"";
 }
 
+static void
+VKClear(void *bytes, size_t length)
+{
+  volatile uint8_t *p = bytes;
+
+  while (length-- > 0)
+    *p++ = 0;
+}
+
+/* Foundation turns text into bytes by way of the stack and leaves it there, on a
+ * thread that may do nothing else for hours. This covers the same part of it. */
+static __attribute__((noinline)) void
+VKClearStack(void)
+{
+  uint8_t room[32 * 1024];
+
+  VKClear(room, sizeof room);
+}
+
 /* Lend a string's bytes, and wipe them afterwards. */
 VaultStatus
 VKWithBytes(NSString *s, VaultStatus (^use)(VaultBytes))
 {
   NSUInteger most = [s maximumLengthOfBytesUsingEncoding: NSUTF8StringEncoding];
   NSMutableData *d = [NSMutableData dataWithLength: most + 1];
-  NSUInteger used = 0;
-  VaultStatus r;
+  BOOL ok = [s length] == 0
+    || [s getCString: [d mutableBytes] maxLength: most + 1 encoding: NSUTF8StringEncoding];
+  NSUInteger all = [s lengthOfBytesUsingEncoding: NSUTF8StringEncoding];
+  VaultStatus r = VAULT_BAD_ARGUMENT;
 
-  if ([s length] > 0
-      && ![s getCString: [d mutableBytes] maxLength: most + 1 encoding: NSUTF8StringEncoding])
-    return VAULT_BAD_ARGUMENT;
-  used = strlen([d bytes]);
-  if (used != [s lengthOfBytesUsingEncoding: NSUTF8StringEncoding])
-    return VAULT_BAD_ARGUMENT;           /* a zero inside it */
-  r = use((VaultBytes){ [d bytes], used });
-  {
-    volatile uint8_t *p = [d mutableBytes];
-
-    for (NSUInteger i = 0; i < used; i++)
-      p[i] = 0;
-  }
+  /* After the last thing that reads the text. */
+  VKClearStack();
+  /* Shorter means that there's a zero inside it. */
+  if (ok && strlen([d bytes]) == all)
+    r = use((VaultBytes){ [d bytes], all });
+  VKClear([d mutableBytes], most + 1);
   return r;
 }
 

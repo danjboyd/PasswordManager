@@ -130,11 +130,7 @@ group(NSMenu *bar, NSString *title)
     queue: nil usingBlock: ^(NSNotification *c) {
       (void)c;
       [me forgetSettings];
-      /* After the main window has changed too. */
-      dispatch_async(dispatch_get_main_queue(), ^{ [me forgetMeasuredText]; });
-      /* And once more for what was still being drawn. */
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(),
-        ^{ [me forgetMeasuredText]; });
+      [me forgetTyped];
     }];
   for (NSString *name in @[NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
                            NSWorkspaceSessionDidResignActiveNotification])
@@ -143,6 +139,17 @@ group(NSMenu *bar, NSString *title)
   [[NSDistributedNotificationCenter defaultCenter] addObserver: self selector: @selector(away:)
     name: @"com.apple.screenIsLocked" object: nil
     suspensionBehavior: NSNotificationSuspensionBehaviorDeliverImmediately];
+}
+
+- (void) forgetTyped
+{
+  __weak VMApp *me = self;
+
+  /* After the main window has changed too. */
+  dispatch_async(dispatch_get_main_queue(), ^{ [me forgetMeasuredText]; });
+  /* And once more for what was still being drawn. */
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(),
+    ^{ [me forgetMeasuredText]; });
 }
 
 - (void) forgetSettings

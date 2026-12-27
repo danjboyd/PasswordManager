@@ -371,6 +371,20 @@ run(VMApp *app)
       if (i == 0)
         @autoreleasepool { again(app); }
     }
+  @autoreleasepool
+    {
+      NSWindow *w = [app.main window];
+
+      [w makeKeyAndOrderFront: nil];
+      rest(0.5);
+      type(w, 9);
+      check(look("typed", 9) > 0, "a wrong passphrase is found while it's there");
+      key(w, @"\r", 36, 0);
+      rest(1);
+      check(until(^{ return (BOOL)![app.vault isBusy]; }) && ![app.vault isUnlocked], "it's refused");
+    }
+  @autoreleasepool { rest(2); }
+  check(look("refused", -1) == 0, "a wrong passphrase is gone");
   printf("%d failure(s)\n", failures);
   exit(failures > 0);
 }

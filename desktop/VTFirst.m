@@ -607,6 +607,22 @@ trade(NSTextField *__strong *shown, NSTextField *__strong *hidden)
   [self askForPassphrase];
 }
 
+/* What they typed is often the right passphrase with a slip in it, or another
+ * one of theirs. The old screen goes, with all that kept a copy of it. */
+- (void) refuse: (NSError *)error
+{
+  BOOL pin = _pin, shown = ![_passphraseField isKindOfClass: [NSSecureTextField class]];
+
+  [self show];
+  if (pin != _pin)
+    [self askPIN: pin];
+  if (shown)
+    [self peek: _peekButton];
+  if (_whenRefused != nil)
+    _whenRefused();
+  [self say: [error localizedDescription] at: _passphraseField];
+}
+
 - (IBAction) unlock: (id)sender
 {
   NSString *p;
@@ -628,15 +644,13 @@ trade(NSTextField *__strong *shown, NSTextField *__strong *hidden)
   if (_pin)
     {
       [_vault unlockWithPIN: p done: ^(NSError *error) {
-        [self->_passphraseField setStringValue: @""];
         if (error == nil)
           {
             [self open];
             return;
           }
-        if ([error code] != VAULT_WRONG_KEY)
-          [self askPIN: NO];
-        [self say: [error localizedDescription] at: self->_passphraseField];
+        self->_pin = [error code] == VAULT_WRONG_KEY;
+        [self refuse: error];
       }];
       return;
     }
@@ -644,8 +658,7 @@ trade(NSTextField *__strong *shown, NSTextField *__strong *hidden)
   [_vault unlockWithPassphrase: p done: ^(NSError *error) {
     if (error != nil)
       {
-        [self->_passphraseField setStringValue: @""];
-        [self say: [error localizedDescription] at: self->_passphraseField];
+        [self refuse: error];
         return;
       }
     [self open];

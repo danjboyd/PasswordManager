@@ -1,4 +1,5 @@
 #import "VMMain.h"
+#import "VMApp.h"
 #import "VMLook.h"
 #import "VMKeeper.h"
 #import "VTSquares.h"
@@ -311,8 +312,12 @@ static void showNewCode(NSWindow *window, VKServer *server, void (^done)(NSStrin
         [self open];
         return;
       }
-    [self->_pass setStringValue: @""];
+    /* What they typed is often the right one with a slip in it, or another one
+     * of theirs. The old field goes, with what AppKit remembers of it. */
+    [self busy: NO saying: @""];
+    [self show];
     [self say: [error localizedDescription] at: self->_pass];
+    [(VMApp *)[NSApp delegate] forgetTyped];
   }];
 }
 

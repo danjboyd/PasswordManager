@@ -9,6 +9,7 @@ T=$(mktemp -d); mkdir -m 700 "$T/run"
 pids=(); finish() { kill "${pids[@]}" 2>/dev/null; rm -rf "$T"; }; trap finish EXIT
 words=(Planted-Alpha-7731 "Planted Title Charlie" planted-user-delta planted-echo.test
   "Planted note foxtrot" Planted-Passphrase-golf Planted-Typed-hotel)
+slip=Planted-Mistyped-india
 turn() { python3 -c "import sys; print(','.join(''.join('%02x' % (b ^ 0x55) for b in s.encode()) for s in sys.argv[1:]))" "$@"; }
 turned=$(turn "${words[@]}")
 gcc -shared -fPIC -O2 -o "$T/scan.so" "$here/scan.c" -ldl
@@ -48,8 +49,18 @@ for time in first second; do
   # With the eye, the passphrase is in a plain field.
   type "${words[5]}"; xdotool key Tab space; sleep 0.5; xdotool key Return; sleep 3
 done
-# A recovery code opens everything, so a typed one matters more than a password.
-xdotool key ctrl+l; sleep 1; c 440 517
+# A wrong passphrase is often the right one with a slip in it, or that of something else.
+xdotool key ctrl+l; sleep 2; turn "$slip" >"$T/scan.words"
+for eye in shown "shown and hidden" hidden; do
+  type "$slip"
+  case $eye in shown) xdotool key Tab space;; *and*) xdotool key Tab space; sleep 0.5; xdotool key Tab space;; esac; sleep 0.5
+  look | grep -q '^word 0 ' || { echo "FAIL a wrong passphrase isn't found while it's there ($eye)"; bad=1; }
+  xdotool key Return; sleep 5
+  if look; then echo "FAIL a wrong passphrase is left ($eye)"; bad=1; else echo "ok   a wrong passphrase is gone ($eye)"; fi
+  # Hidden again for the next one.
+  if [ "$eye" = shown ]; then xdotool key Tab space; sleep 0.5; fi
+done
+c 440 517
 type "$code"; xdotool key Tab; type "${words[5]}"; xdotool key Tab; type "${words[5]}"; sleep 0.5
 turn "$code" >"$T/scan.words"
 look | grep -q '^word 0 ' || { echo "FAIL the recovery code isn't found while it's shown"; bad=1; }

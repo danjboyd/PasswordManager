@@ -69,8 +69,19 @@ for time in first second; do
   # With the eye, the passphrase is in a plain field.
   type "${words[5]}{TAB} " 1; type "{ENTER}" 5
 done
+# A wrong passphrase is often the right one with a slip in it.
+type "^l" 4; slip=Planted-Mistyped-india; turn "$slip"
+for eye in shown hidden; do
+  type "$slip" 1; [ $eye = shown ] && type "{TAB} " 1
+  look; grep -q '^word 0' "$T/found" || { echo "FAIL a wrong passphrase isn't found while it's there ($eye)"; bad=1; }
+  type "{ENTER}" 6; ps shot "$P\\36-memory-refused-$eye.png"; look
+  if grep -q '^word' "$T/found"; then echo "FAIL a wrong passphrase is left ($eye)"; head -40 "$T/found"; bad=1
+  elif grep -q '^looked at [1-9]' "$T/found"; then echo "ok   a wrong passphrase is gone ($eye)"
+  else echo "FAIL it couldn't look"; cat "$T/found"; bad=1; fi
+  [ $eye = shown ] && type "{TAB} " 1
+done
 # A recovery code opens everything, so a typed one matters more than a password.
-type "^l" 4; type "{TAB}{TAB}{TAB} " 2; type "$code{TAB}${words[5]}{TAB}${words[5]}" 1; ps shot "$P\\34-memory-code.png"
+type "{TAB}{TAB}{TAB} " 2; type "$code{TAB}${words[5]}{TAB}${words[5]}" 1; ps shot "$P\\34-memory-code.png"
 turn "$code"; look
 grep -q '^word 0' "$T/found" || { echo "FAIL the recovery code isn't found while it's shown"; bad=1; }
 type "{ENTER}" 7; ps shot "$P\\35-memory-recovered.png"; type "^l" 4; look

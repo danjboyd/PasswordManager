@@ -126,6 +126,7 @@ group(NSMenu *menu, NSString *title)
     [_main setUpdate: [[VTUpdate alloc] init]];
   }
   [_first setWhenOpen: ^(NSString *file) { [me openedWith: file]; }];
+  [_first setWhenRefused: ^{ [me forgetTyped]; }];
   [self makeMenu];
   [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(vaultLocked:)
                                                name: VKVaultDidLockNotification object: _vault];
@@ -250,6 +251,11 @@ forgetDrawnText(void)
 {
   VTWipeEverywhere();
   [_first show];
+  [self forgetTyped];
+}
+
+- (void) forgetTyped
+{
   forgetDrawnText();
   /* What the toolkit put aside to release goes with the next event, and nobody
      may touch a locked computer for hours. */
