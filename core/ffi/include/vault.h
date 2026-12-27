@@ -58,6 +58,8 @@ typedef enum VaultStatus {
   VAULT_PIN_OVER = 26,     /* only the passphrase will do this time */
   VAULT_TOO_SHORT = 27,    /* a PIN has at least 6 characters */
   VAULT_NO_CHIP = 28,      /* no security chip that this program may use */
+  VAULT_NO_HELLO = 29,     /* Windows Hello isn't set up, or lost its key */
+  VAULT_SAID_NO = 30,      /* the person closed its question */
   VAULT_SIGN_IN = 25,      /* a work account must sign in first */
   VAULT_UNVOUCHED = 24     /* the recovery code never signed what the server
                               says is this person's */
@@ -138,6 +140,20 @@ VaultStatus vault_open_to_fill(const char *path, VaultBytes key, VaultSession **
 /* vault_server_hold makes one. */
 bool vault_is_held(const VaultSession *session);
 VaultStatus vault_let_go(VaultSession *session);
+/* ---- Windows Hello ----
+ * It holds no key: it signs. So the held key stays in this program's memory,
+ * encrypted under Windows Hello's signature, until the program ends. These ask
+ * the person and wait for the answer, so none is for the main thread. */
+typedef struct VaultHello VaultHello;
+bool vault_has_hello(void);
+/* Asks, and keeps the key. */
+VaultStatus vault_hello_keep(VaultBytes key, VaultHello **out);
+/* Asks, and unlocks. VAULT_SAID_NO: they may try again. VAULT_NO_HELLO or
+ * VAULT_WRONG_KEY: only the passphrase helps. */
+VaultStatus vault_unlock_hello(const char *path, const VaultHello *hello, VaultSession **out);
+void vault_hello_free(VaultHello *hello);
+/* Have Windows forget its key too. */
+void vault_hello_forget(void);
 /* Make a vault from a saved copy and its recovery code. */
 VaultStatus vault_restore_copy(const char *path, const char *copy,
                                VaultBytes recovery_code, VaultBytes passphrase,

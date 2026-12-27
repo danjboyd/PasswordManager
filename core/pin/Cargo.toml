@@ -14,10 +14,14 @@ workspace = true
 [features]
 # Needs the libtss2 libraries, so whoever builds the app asks for it.
 tpm = ["dep:tss-esapi"]
+# For trying the screens only. See vault-hello.
+hello-stand-in = ["vault-hello/stand-in"]
 
 [dependencies]
 vault-crypto.workspace = true
+vault-hello.workspace = true
 vault-store.workspace = true
+zeroize.workspace = true
 
 # The library OpenVault uses for its own TPM keys.
 [target.'cfg(target_os = "linux")'.dependencies]

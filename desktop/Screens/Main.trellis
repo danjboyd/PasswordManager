@@ -126,6 +126,12 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Set it</button>
   </dialog>
+  <dialog id="helloDialog" title="Use Windows Hello" text="Your face, finger or Windows PIN then unlocks Vault. Each time you start Vault, it asks for your passphrase once, and then for Windows Hello.">
+    <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Passphrase</label>
+    <field id="helloPassField" secure="yes" a11y-label="Passphrase" style="width: 432px; height: 36px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Turn it on</button>
+  </dialog>
   <dialog id="makeVaultDialog" title="New shared vault" text="Choose a name that everyone in it will understand. You add people one by one.">
     <column><field id="vaultNameField" a11y-label="Name" placeholder="Family" style="width: 432px; height: 36px"/>
     <column id="vaultServerRow" hidden="yes"><label class="form">On</label>

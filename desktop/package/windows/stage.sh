@@ -12,6 +12,10 @@ bin=$stage/runtime/bin system=$stage/runtime/System licenses=$stage/metadata/lic
 mkdir -p "$stage/app" "$bin" "$system/Tools" "$system/Library/Bundles" "$system/Library/Libraries" \
   "$stage/runtime/lib/GNUstep" "$stage/metadata/icons" "$licenses" "$stage/logs"
 
+# The stand-in for Windows Hello says yes to anyone. It's for trying the screens.
+if grep -rqaF "STAND-IN FOR WINDOWS HELLO" "$here/../../Vault.app"; then
+  echo "stage.sh: this app was built with the stand-in for Windows Hello" >&2; exit 1
+fi
 cp -r "$here/../../Vault.app" "$stage/app/"
 gs=$clang/lib/GNUstep
 for d in libgnustep-back-032.bundle GSPrinting; do cp -r "$gs/Bundles/$d" "$system/Library/Bundles/"; done

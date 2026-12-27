@@ -307,6 +307,14 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) holdKeyWithPassphrase: (NSString *)passphrase
                           done: (void (^)(NSMutableData *_Nullable key, NSError *_Nullable error))done;
 - (BOOL) letGoOfKey: (NSError **)error;
+/* Windows Hello. It keeps no key for us, so it works once the passphrase was
+ * typed since the app started, and `keep…` is called after each such time. Each
+ * of these asks the person. */
+@property (readonly) BOOL canUseHello;       /* looked up in the background: NO until it's known */
+@property (readonly) BOOL takesHello;        /* it can unlock now */
+- (void) keepForHelloWithPassphrase: (NSString *)passphrase done: (VKDone)done;
+- (void) unlockWithHello: (VKDone)done;
+- (BOOL) stopUsingHello: (NSError **)error;
 /* These wipe the key when they're done with it. */
 - (void) unlockWithHeldKey: (NSMutableData *)key done: (VKDone)done;
 /* Only to read, though the app may have the vault open: for filling passwords in.

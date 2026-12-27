@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 exclude = ["fuzz"]
-members = ["core/crypto-use", "core/model", "core/verify", "core/store", "core/convert", "core/clip", "core/sync", "core/advice", "core/send", "core/pin", "core/ffi", "cli", "server/check"]
+members = ["core/crypto-use", "core/model", "core/verify", "core/store", "core/convert", "core/clip", "core/sync", "core/advice", "core/send", "core/hello", "core/pin", "core/ffi", "cli", "server/check"]
 
 [workspace.package]
 version = "0.0.1"
@@ -16,6 +16,7 @@ publish = false
 crypto = { package = "openvault-crypto", git = "https://github.com/danjboyd/OpenVault", rev = "83af9b74204693ece874d1d817b804d12accaf88" }
 memlock = { package = "openvault-memlock", git = "https://github.com/danjboyd/OpenVault", rev = "83af9b74204693ece874d1d817b804d12accaf88" }
 vault-crypto = { path = "core/crypto-use" }
+vault-hello = { path = "core/hello" }
 vault-model = { path = "core/model" }
 vault-verify = { path = "core/verify" }
 vault-store = { path = "core/store" }

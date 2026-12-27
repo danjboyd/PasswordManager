@@ -1,0 +1,85 @@
+run Get-CimInstance Win32_OperatingSystem | Select-Object -ExpandProperty Caption
+run [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.ToString(); (Get-ItemProperty 'HKCU:\Control Panel\Desktop\WindowMetrics' -ErrorAction SilentlyContinue).AppliedDPI
+run (Get-FileHash Vault-0.0.1-win64-portable.zip).Hash; if (!(Test-Path app)) { Expand-Archive Vault-0.0.1-win64-portable.zip app }; Get-ChildItem app -Recurse -Depth 2 -Filter Vault.exe | ForEach-Object FullName
+run (New-Object -ComObject Shell.Application).MinimizeAll()
+run if (Test-Path "$env:LOCALAPPDATA\Vault\Vault.db") { "there is a vault already" }; $e = Get-ChildItem app -Recurse -Filter Vault.exe | Sort-Object { $_.FullName.Length } | Select-Object -First 1; Start-Process $e.FullName -WorkingDirectory $e.DirectoryName
+wait 9000
+rect
+shot 01-start
+keys {ENTER}
+keys invented passphrase{TAB}invented passphrase{ENTER}
+wait 7000
+shot 02-made
+keys {TAB}{ENTER}
+wait 2500
+front
+shot 03-save-window
+keys {ESC}
+wait 800
+shot 04-after-cancel
+keys {TAB}{ENTER}
+wait 1500
+shot 05-empty
+keys ^n
+keys Electric company{TAB}anna@example.com
+shot 06-adding
+keys {ENTER}
+wait 1500
+keys ^n
+keys Library{TAB}rosa{ENTER}
+wait 1500
+shot 07-two
+keys ^c
+clip
+shot 08-copied
+windrag 300,18,-90,60
+rect
+shot 09-moved
+corner 180,120
+rect
+shot 10-larger
+corner -500,-420
+rect
+shot 11-smallest
+windbl 300,18
+rect
+shot 12-double-click-title
+windbl 300,18
+rect
+shot 13-back
+keys {F10}
+shot 14-menu
+keys {DOWN}{RIGHT}
+shot 15-menu-passwords
+keys {ESC}
+keys {ESC}
+win 60,22
+shot 16-menu-by-mouse
+keys {ESC}
+keys %{TAB}
+wait 700
+front
+shot 17-alt-tab
+keys %{TAB}
+wait 700
+front
+keys ^f
+keys lib
+shot 18-search
+keys {ESC}
+keys {TAB}{TAB}{TAB}
+shot 19-tabbing
+keys ^l
+wait 1200
+shot 20-locked
+keys wrong one{ENTER}
+wait 3500
+shot 21-wrong
+keys invented passphrase{ENTER}
+wait 4500
+shot 22-open
+run Get-Process Vault, gdnc, gpbs -ErrorAction SilentlyContinue | Format-Table Name, Path, WorkingSet64 -AutoSize | Out-String -Width 200
+keys ^q
+wait 2000
+run "still running: " + @(Get-Process Vault -ErrorAction SilentlyContinue).Count
+shot 23-quit

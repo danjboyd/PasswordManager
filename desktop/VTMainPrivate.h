@@ -62,8 +62,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) TRBoxView *vaultServerRow;
 @property (nonatomic, strong) NSButton *noticeButton;
 @property (nonatomic, strong) TRDialog *makeVaultDialog, *myCode, *addSomeone, *renameDialog, *namePersonDialog;
-@property (nonatomic, strong) TRDialog *removeDialog, *moveDialog, *openVaultDialog, *workAddress, *browserDialog, *serverName, *pairCode, *removeServerDialog, *pinDialog;
-@property (nonatomic, strong) NSTextField *pinPassField, *pinField, *pinAgainField;
+@property (nonatomic, strong) TRDialog *removeDialog, *moveDialog, *openVaultDialog, *workAddress, *browserDialog, *serverName, *pairCode, *removeServerDialog, *pinDialog, *helloDialog;
+@property (nonatomic, strong) NSTextField *helloPassField, *pinPassField, *pinField, *pinAgainField;
 @property (nonatomic, strong) NSTextField *vaultNameField, *myCodeText, *theirCodeField, *theirNameField;
 @property (nonatomic, strong) NSTextField *renameField, *personNameField, *workAddressField, *openVaultField, *serverNameField, *pairCodeText;
 @property (nonatomic, strong) NSSegmentedControl *theirRole;

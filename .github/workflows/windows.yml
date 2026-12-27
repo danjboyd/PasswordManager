@@ -146,6 +146,19 @@ jobs:
         run: |
           mkdir -Force pictures | Out-Null
           powershell -STA -NoProfile -ExecutionPolicy Bypass -File desktop\package\windows\try.ps1 (Get-ChildItem desktop\package\windows\dist\packages\*.msi).FullName pictures
+      # The everyday tasks with keys and mouse, from the portable zip.
+      - name: A walk through it
+        if: "!cancelled()"
+        shell: pwsh
+        run: |
+          mkdir -Force C:\walk, pictures\walk | Out-Null
+          Copy-Item .github\windows-walk\*, desktop\package\windows\dist\packages\*portable.zip C:\walk
+          # The vault of the last test. This machine is only for tests.
+          Remove-Item -Recurse -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\Vault"
+          foreach ($v in 'GNUSTEP_MAKEFILES', 'MSYSTEM', 'VAULT_FILE') { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
+          powershell -STA -NoProfile -ExecutionPolicy Bypass -File C:\walk\walk.ps1 C:\walk\steps.txt
+          Copy-Item C:\walk\out\*.jpg, C:\walk\out\log.txt pictures\walk
+          Get-Content C:\walk\out\log.txt
       - if: always()
         uses: actions/upload-artifact@v4
         with:

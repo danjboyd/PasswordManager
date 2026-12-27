@@ -470,7 +470,15 @@ and the app build and run there, and a locked Windows session locks the vault.
 - **What stays in memory after locking hasn't been looked at on Windows.**
 - **The menu is in the window, and the left Ctrl is Ctrl.** GNUstep's defaults
   on Windows are a menu beside the window and a Mac's Command key.
-- **Windows Hello isn't done.** The passphrase opens the vault.
+- **Windows Hello** came later: see below.
+
+## Windows Hello (Dec 27, 2026)
+
+- **It works once the passphrase was typed since the app started,** as the spec says. Windows Hello signs and can't encrypt, so the key that opens the vault has to wait somewhere. It waits in the app's memory, encrypted under a key made from Windows Hello's signature of a random number. Nothing goes into Windows' own store of passwords or into a file.
+- **So it asks once more at each start,** right after the passphrase, to make that signature. The alternative is to keep the key unencrypted in memory until the first lock, and we don't.
+- **It's off until someone turns it on,** and that asks for the passphrase, as with a PIN.
+- **It hasn't met real hardware.** The part that talks to Windows compiles and is otherwise untried. Everything around it was tested with a stand-in that always says yes, which the packaging refuses to ship. It relies on Windows Hello signing the same bytes the same way each time (RSA, PKCS #1 v1.5). If that were ever wrong, the passphrase goes on working.
+- **It adds Microsoft's `windows` crate** and four small ones it needs, exempted in `cargo vet` like the others.
 
 ## Syncing in the background on an iPhone (Dec 25, 2026)
 

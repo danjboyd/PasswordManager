@@ -10,6 +10,8 @@ VKWords(VaultStatus s)
       case VAULT_PIN_OVER: return @"Type your passphrase this time. After that, the PIN works again.";
       case VAULT_TOO_SHORT: return @"A PIN has at least 6 numbers or letters.";
       case VAULT_NO_CHIP: return @"This " VK_HERE @" has no security chip that Vault can use.";
+      case VAULT_NO_HELLO: return @"Windows Hello can’t unlock Vault now. Type your passphrase this time.";
+      case VAULT_SAID_NO: return @"Windows Hello didn’t say yes. Try again, or type your passphrase.";
       case VAULT_WRONG_KEY: return @"That isn’t the right passphrase.";
       case VAULT_NOT_FOUND: return @"It isn’t there any more.";
       case VAULT_EXISTS: return @"There is already a file with that name.";

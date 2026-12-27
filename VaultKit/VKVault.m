@@ -563,6 +563,8 @@ static const NSUInteger undoMost = 50;
 {
   BOOL _onlyReads;               /* for filling in */
   VaultSession *_session;
+  VaultHello *_hello;         /* the held key, until the app ends */
+  BOOL _hasHello;
   NSString *_tool;
   BOOL _undoes;               /* _message is about the newest undo */
   NSArray *_all;              /* VKRow, sorted, for _showsDeleted */
@@ -599,6 +601,7 @@ static const NSUInteger undoMost = 50;
   for (VKServer *v in _servers)
     [v stop];
   vault_session_free(_session);
+  vault_hello_free(_hello);
 }
 
 - (void) forget
@@ -663,6 +666,8 @@ static const NSUInteger undoMost = 50;
     return;
   _isBusy = YES;
   _onlyReads = NO;
+  if (!_hasHello)
+    [NSThread detachNewThreadSelector: @selector(lookForHello) toTarget: self withObject: nil];
   [self changed];
   [NSThread detachNewThreadSelector: @selector(openInBackground:) toTarget: self
                          withObject: @[[open copy], [done copy]]];
@@ -791,6 +796,79 @@ static const NSUInteger undoMost = 50;
 }
 
 - (BOOL) letGoOfKey: (NSError **)error { return VKCheck(vault_let_go(_session), error); }
+
+/* ---- Windows Hello ---- */
+
+- (BOOL) canUseHello { return _hasHello; }
+- (BOOL) takesHello { return _hasHello && _hello != NULL && [self takesHeldKey]; }
+
+- (void) lookForHello
+{
+  @autoreleasepool
+    {
+      if (vault_has_hello())
+        [self performSelectorOnMainThread: @selector(foundHello) withObject: nil waitUntilDone: NO];
+    }
+}
+
+- (void) foundHello
+{
+  _hasHello = YES;
+  [self changed];
+}
+
+- (void) keepForHelloWithPassphrase: (NSString *)passphrase done: (VKDone)done
+{
+  NSString *now = [passphrase copy];
+  __block VaultHello *hello = NULL;
+
+  [self aside: ^(VaultServer *server) {
+    __block VaultText *t = NULL;
+    VaultStatus s = VKWithBytes(now, ^(VaultBytes b) { return vault_server_hold(server, b, &t); });
+
+    if (s == VAULT_OK)
+      s = vault_hello_keep(vault_text_bytes(t), &hello);
+    vault_text_free(t);
+    return s;
+  } at: nil done: ^(VaultStatus s) {
+    NSError *error = nil;
+
+    if (VKCheck(s, &error))
+      {
+        vault_hello_free(self->_hello);
+        self->_hello = hello;
+      }
+    done(error);
+  }];
+}
+
+- (void) unlockWithHello: (VKDone)done
+{
+  NSString *path = _path;
+  VaultHello *hello = _hello;
+
+  if (hello == NULL || _session != NULL || _isBusy)
+    return;
+  /* It's freed only while the vault is open, or with us. */
+  [self openWith: ^(VaultSession **out) {
+    return vault_unlock_hello(VKPath(path), hello, out);
+  } done: ^(NSError *error) {
+    done([error code] == VAULT_WRONG_KEY
+      ? VKSaying(VAULT_WRONG_KEY, @"Type your passphrase this time.") : error);
+  }];
+}
+
+- (BOOL) stopUsingHello: (NSError **)error
+{
+  if (![self letGoOfKey: error])
+    return NO;
+  vault_hello_free(_hello);
+  _hello = NULL;
+  [NSThread detachNewThreadSelector: @selector(forgetHello) toTarget: self withObject: nil];
+  return YES;
+}
+
+- (void) forgetHello { vault_hello_forget(); }
 
 - (void) openWithHeldKey: (NSMutableData *)key by: (VaultStatus (*)(const char *, VaultBytes, VaultSession **))way
                     done: (VKDone)done

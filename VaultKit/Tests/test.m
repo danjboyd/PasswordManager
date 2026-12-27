@@ -582,6 +582,49 @@ withPIN(NSString *dir, NSString *tool)
 #undef WAIT
 }
 
+/* With the stand-in for Windows Hello: a core built with
+ * `--features vault-ffi/hello-stand-in`. */
+static void
+withHello(NSString *dir, NSString *tool)
+{
+  NSString *file = [dir stringByAppendingPathComponent: @"hello.db"];
+  VKVault *v = [[VKVault alloc] initWithPath: file vaultTool: tool], *other;
+  __block NSInteger code = -1;
+  VKDone told = ^(NSError *e) { code = [e code]; };
+
+#define WAIT() CHECK(until(^{ return (BOOL)(code != -1); }))
+  [v createWithPassphrase: @"invented passphrase" done: told]; WAIT();
+  CHECK(until(^{ return [v canUseHello]; }) && ![v isHeld]);
+  code = -1; [v keepForHelloWithPassphrase: @"not it" done: told]; WAIT();
+  CHECK(code == VAULT_WRONG_KEY && ![v isHeld]);
+  code = -1; [v keepForHelloWithPassphrase: @"invented passphrase" done: told]; WAIT();
+  CHECK(code == 0 && [v isHeld] && ![v takesHello]);
+  [v lock];
+  CHECK([v takesHello]);
+  setenv("VAULT_HELLO_SAYS_NO", "1", 1);
+  code = -1; [v unlockWithHello: told]; WAIT();
+  CHECK(code == VAULT_SAID_NO && ![v isUnlocked] && [v takesHello]);
+  unsetenv("VAULT_HELLO_SAYS_NO");
+  code = -1; [v unlockWithHello: told]; WAIT();
+  CHECK(code == 0 && [v isUnlocked]);
+  [v lock];
+  /* The app was started again: the setting is still on, but nothing opens it. */
+  other = [[VKVault alloc] initWithPath: file vaultTool: tool];
+  CHECK(![other takesHello]);
+  code = -1; [other unlockWithPassphrase: @"invented passphrase" done: told]; WAIT();
+  CHECK(code == 0 && [other isHeld]);
+  code = -1; [other keepForHelloWithPassphrase: @"invented passphrase" done: told]; WAIT();
+  [other lock];
+  /* And what the first one kept is of no use any more. */
+  code = -1; [v unlockWithHello: told]; WAIT();
+  CHECK(code == VAULT_WRONG_KEY && ![v isUnlocked]);
+  code = -1; [other unlockWithHello: told]; WAIT();
+  CHECK(code == 0 && [other stopUsingHello: NULL] && ![other isHeld]);
+  [other lock];
+  CHECK(![other takesHello]);
+#undef WAIT
+}
+
 /* What a small server (core/sync/examples/small-server.rs) says to this. */
 static NSString *
 lab(NSString *address, NSString *what)
@@ -977,6 +1020,8 @@ main(int argc, char **argv)
         withPages(dir, tool);
       if (getenv("VAULT_TPM") != NULL)
         withPIN(dir, tool);
+      if (getenv("VAULT_HELLO_TEST") != NULL)
+        withHello(dir, tool);
       [[NSFileManager defaultManager] removeItemAtPath: dir error: NULL];
       fprintf(stderr, failures ? "VaultKit: %d checks failed\n" : "VaultKit: all checks passed\n",
               failures);

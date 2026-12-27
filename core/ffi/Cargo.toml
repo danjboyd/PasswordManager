@@ -29,6 +29,8 @@ missing_safety_doc = "allow"   # one contract for all of them, in vault.h
 [features]
 # Unlocking with a PIN on Linux. Needs the libtss2 libraries.
 tpm = ["vault-pin/tpm"]
+# For trying the screens only. See vault-hello.
+hello-stand-in = ["vault-pin/hello-stand-in"]
 
 [dependencies]
 vault-advice.workspace = true

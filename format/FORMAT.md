@@ -350,6 +350,8 @@ A phone or a Mac may unlock with a face or a fingerprint. None of this leaves th
 
 `meta["held"]` is empty, or the local key, sealed with XChaCha20-Poly1305 under a random 32-byte key, with `"vault/held-key/v1"` and the user ID as associated data. The random key is in no file. The system's secure hardware has it, and gives it only to the person it knows.
 
+Windows Hello can't keep it: it only signs. So on Windows the app makes a new random key each time that someone types the passphrase, and has it in memory only, until the app ends. While the vault is locked, that copy is sealed with XChaCha20-Poly1305, with `"vault/hello/v1"` as associated data. The key for that is HKDF-SHA-512 of Windows Hello's signature of `"vault/hello/v1"` and 32 random bytes, with the same words and those bytes as the info.
+
 While there is one, the setting `locals`, sealed under the local key like every setting, is an array of `[place, local key]`, one for each other server's file. A filling extension opens those files with it, because stretching their passphrases would take more memory than it may use.
 
 An extension opens the files read-only. On an iPhone, the app keeps them unlocked between transactions, so that both can have them open. On a Mac it does too, and holds a lock (`flock`) on an empty file with `-owner` after the name, so that no other program opens them to write.

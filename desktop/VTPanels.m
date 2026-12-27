@@ -703,6 +703,10 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
   else if ([_vault canHavePIN])
     [lines addSubview: [self fact: @"PIN" value: @"None" button: @"Set a PIN…"
                            action: @selector(setPIN:) tag: 0]];
+  if ([_vault canUseHello])
+    [lines addSubview: [self fact: @"Windows Hello" value: [_vault isHeld] ? @"Unlocks Vault" : @"Off"
+                           button: [_vault isHeld] ? @"Turn off" : @"Turn on…"
+                           action: [_vault isHeld] ? @selector(stopHello:) : @selector(setHello:) tag: 0]];
   [lines addSubview: [self fact: @"Recovery code" value: [_vault hasRecoveryCode] ? @"You have one"
                          : @"None yet" button: @"New code…" action: @selector(makeRecoveryCode:) tag: 0]];
   [lines addSubview: [self fact: @"Saved copy" value: [_vault savedCopyText]
@@ -798,6 +802,34 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
 
   if ([self check: [_vault removePIN: &error] error: error])
     [_vault say: @"The PIN is gone. Only the passphrase opens the vault now."];
+  [self rebuildLater];
+}
+
+- (IBAction) setHello: (id)sender
+{
+  [self clearPanelFields];
+  [self ask: self.helloDialog first: self.helloPassField then: ^{
+    NSString *pass = [self.helloPassField stringValue];
+
+    [self clearPanelFields];
+    [self->_vault say: @"Windows Hello is asking you…"];
+    [self->_vault keepForHelloWithPassphrase: pass done: ^(NSError *error) {
+      /* It didn't become the way in, so it isn't on. */
+      if (error != nil && [error code] != VAULT_WRONG_KEY && [self->_vault isUnlocked])
+        (void)[self->_vault stopUsingHello: NULL];
+      if ([self check: error == nil error: error])
+        [self->_vault say: @"Windows Hello unlocks Vault now."];
+      [self rebuildLater];
+    }];
+  }];
+}
+
+- (IBAction) stopHello: (id)sender
+{
+  NSError *error = nil;
+
+  if ([self check: [_vault stopUsingHello: &error] error: error])
+    [_vault say: @"Windows Hello is off. Only the passphrase opens the vault now."];
   [self rebuildLater];
 }
 

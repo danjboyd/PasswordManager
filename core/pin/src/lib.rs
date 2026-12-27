@@ -1,7 +1,9 @@
 //! The computer's security chip, for `vault_store::session::pin`.
 //!
 //! A TPM 2.0 on Linux, when built with the `tpm` feature. Everywhere else
-//! there is none, and the apps offer no PIN.
+//! there is none, and the apps offer no PIN. On Windows there's [`hello`].
+
+pub mod hello;
 
 #[cfg(all(target_os = "linux", feature = "tpm"))]
 mod tpm;

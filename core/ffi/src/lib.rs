@@ -56,6 +56,17 @@ pub enum VaultStatus {
     PinOver = 26,
     TooShort = 27,
     NoChip = 28,
+    NoHello = 29,
+    SaidNo = 30,
+}
+
+impl From<vault_pin::hello::Trouble> for VaultStatus {
+    fn from(t: vault_pin::hello::Trouble) -> Self {
+        match t {
+            vault_pin::hello::Trouble::No => Self::SaidNo,
+            vault_pin::hello::Trouble::Gone => Self::NoHello,
+        }
+    }
 }
 
 type Outcome<T = ()> = Result<T, VaultStatus>;
@@ -621,6 +632,73 @@ pub unsafe extern "C" fn vault_let_go(session: *mut VaultSession) -> VaultStatus
         // SAFETY: vault.h's contract.
         Ok(unsafe { object(session)? }.0.open()?.let_go()?)
     })
+}
+
+/// The held key, encrypted until Windows Hello signs.
+#[derive(Debug)]
+pub struct VaultHello(vault_pin::hello::Waiting);
+
+fn hello() -> Outcome<vault_pin::hello::Hello> {
+    vault_pin::hello::Hello::find().ok_or(VaultStatus::NoHello)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn vault_has_hello() -> bool {
+    let mut has = false;
+    let _ = call(|| {
+        has = hello().is_ok();
+        Ok(())
+    });
+    has
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_hello_keep(
+    key: VaultBytes,
+    out: *mut *mut VaultHello,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let w = vault_pin::hello::Waiting::new(key.get()?, &hello()?)?;
+            Ok(VaultHello(w))
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_unlock_hello(
+    path: *const c_char,
+    waiting: *const VaultHello,
+    out: *mut *mut VaultSession,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let path = Path::new(string(path)?);
+            let key = object(waiting)?.0.key(&hello()?)?;
+            let s = Locked::open(path)?
+                .unlock_with_held(key.as_slice())
+                .map_err(|(_, e)| e)?;
+            together(path, s)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_hello_free(waiting: *mut VaultHello) {
+    // SAFETY: vault.h's contract.
+    unsafe { free(waiting) }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn vault_hello_forget() {
+    let _ = call(|| {
+        if let Ok(h) = hello() {
+            h.forget();
+        }
+        Ok(())
+    });
 }
 
 #[unsafe(no_mangle)]

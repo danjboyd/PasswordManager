@@ -7,7 +7,7 @@
 @property (nonatomic, strong) NSTextField *codeField, *serverField, *passphraseField, *againField;
 @property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading, *unlockLabel;
 @property (nonatomic, strong) TRDialog *fingerprint, *browserDialog;
-@property (nonatomic, strong) TRBoxView *codeBox, *serverBox, *paper, *otherWay;
+@property (nonatomic, strong) TRBoxView *codeBox, *serverBox, *paper, *otherWay, *helloWay;
 - (IBAction) start: (id)sender;
 - (IBAction) bringIn: (id)sender;
 - (IBAction) useCopy: (id)sender;
@@ -22,6 +22,7 @@
 - (IBAction) finishWithFile: (id)sender;
 - (IBAction) unlock: (id)sender;
 - (IBAction) usePassphrase: (id)sender;
+- (IBAction) useHello: (id)sender;
 - (IBAction) forgot: (id)sender;
 @end
 
@@ -57,6 +58,8 @@
   _pin = _forgot = NO;
   if ([_vault takesPIN])
     [self askPIN: YES];
+  if ([_vault takesHello])
+    [(TRBoxView *)[_helloWay superview] setHidden: NO forSubview: _helloWay];
 }
 
 /* ---- VTScreen ---- */
@@ -131,6 +134,11 @@
   if ([_passphraseField window] == nil)
     return NO;
   [_window makeFirstResponder: nil];     /* the field takes what was typed */
+  if ([[_passphraseField stringValue] length] == 0 && [_vault takesHello])
+    {
+      [self useHello: nil];
+      return YES;
+    }
   for (NSTextField *f in [self fields])
     if ([[f stringValue] length] == 0)
       {
@@ -519,6 +527,24 @@
   [self say: @"" at: _passphraseField];
 }
 
+- (IBAction) useHello: (id)sender
+{
+  if ([_vault isBusy] || ![_vault takesHello])
+    return;
+  [_passphraseField setStringValue: @""];
+  [self busy: YES saying: @"Windows Hello is asking you…"];
+  [_vault unlockWithHello: ^(NSError *error) {
+    if (error == nil)
+      {
+        [self open];
+        return;
+      }
+    if ([error code] != VAULT_SAID_NO)
+      [(TRBoxView *)[self->_helloWay superview] setHidden: YES forSubview: self->_helloWay];
+    [self say: [error localizedDescription] at: self->_passphraseField];
+  }];
+}
+
 - (IBAction) forgot: (id)sender
 {
   if ([_vault isBusy])
@@ -532,9 +558,15 @@
 - (IBAction) unlock: (id)sender
 {
   NSString *p;
+  BOOL had;
 
   [_window makeFirstResponder: nil];
   p = [_passphraseField stringValue];
+  if ([p length] == 0 && [_vault takesHello])
+    {
+      [self useHello: sender];
+      return;
+    }
   if ([p length] == 0)
     {
       [self say: _pin ? @"Type your PIN." : @"Type your passphrase." at: _passphraseField];
@@ -556,14 +588,21 @@
       }];
       return;
     }
+  had = [_vault takesHello];
   [_vault unlockWithPassphrase: p done: ^(NSError *error) {
     if (error != nil)
       {
         [self->_passphraseField setStringValue: @""];
         [self say: [error localizedDescription] at: self->_passphraseField];
+        return;
       }
-    else
-      [self open];
+    [self open];
+    /* The first time since the app started: Windows Hello has nothing yet. */
+    if (!had && [self->_vault isHeld] && [self->_vault canUseHello])
+      [self->_vault keepForHelloWithPassphrase: p done: ^(NSError *e) {
+        if (e != nil && [self->_vault isUnlocked])
+          [self->_vault say: @"Windows Hello isn’t ready, so your passphrase unlocks Vault until you start it again."];
+      }];
   }];
 }
 
