@@ -60,16 +60,27 @@ private struct FillTrial: View {
 #if DEBUG
 /// For the tests: the longest time without a new picture in the last 6 seconds,
 /// in milliseconds, and the memory that the system counts, in megabytes.
+/// With VAULT_TYPES it also types that into the first empty field that gets the
+/// keyboard, a letter every 150 ms, and then shows the longest time without a
+/// picture in the meantime. The test has to keep quiet while that goes on: its
+/// questions are answered on this thread, and each one walks the whole list.
 private struct Stalls: View {
     @StateObject private var watch = Watch()
 
     var body: some View {
-        Text(verbatim: watch.words).font(.system(size: 6)).allowsHitTesting(false).accessibilityIdentifier("stalls")
+        HStack(spacing: 4) {
+            Text(verbatim: watch.words).accessibilityIdentifier("stalls")
+            Text(verbatim: watch.typed).accessibilityIdentifier("typed")
+        }
+        .font(.system(size: 6)).allowsHitTesting(false)
     }
 
     @MainActor
     final class Watch: NSObject, ObservableObject {
         @Published var words = "0 0 0"
+        @Published var typed = "-"
+        private var typing: Double?
+        private var begun = false
         private var link: CADisplayLink?
         private var last = CACurrentMediaTime()
         private var worst = [Double](repeating: 0, count: 7)
@@ -79,11 +90,33 @@ private struct Stalls: View {
             super.init()
             link = CADisplayLink(target: self, selector: #selector(frame))
             link?.add(to: .main, forMode: .common)
+            guard let letters = ProcessInfo.processInfo.environment["VAULT_TYPES"] else { return }
+            NotificationCenter.default.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { [weak self] n in
+                let field = n.object as? UITextField
+                MainActor.assumeIsolated {
+                    guard let self, let field, !field.isSecureTextEntry, field.text?.isEmpty != false, !self.begun else { return }
+                    self.begun = true
+                    Task { await self.type(letters, into: field) }
+                }
+            }
+        }
+
+        private func type(_ letters: String, into field: UITextField) async {
+            try? await Task.sleep(for: .seconds(4))
+            typing = 0
+            for c in letters {
+                field.insertText(String(c))
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            try? await Task.sleep(for: .seconds(1))
+            typed = "\(Int((typing ?? 0) * 1000))"
+            typing = nil
         }
 
         @objc private func frame() {
             let now = CACurrentMediaTime()
             worst[0] = max(worst[0], now - last)
+            if let t = typing { typing = max(t, now - last) }
             last = now
             guard Int(now) != second else { return }
             second = Int(now)

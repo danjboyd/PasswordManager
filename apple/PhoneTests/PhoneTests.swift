@@ -293,8 +293,8 @@ final class PhoneTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
     }
 
-    private func sees(_ words: String, _ why: String = "", file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(saying(words).waitForExistence(timeout: 20), "no “\(words)” \(why)", file: file, line: line)
+    private func sees(_ words: String, _ why: String = "", within: TimeInterval = 20, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(saying(words).waitForExistence(timeout: within), "no “\(words)” \(why)", file: file, line: line)
     }
 
     private func form(_ texts: [String]) {
@@ -442,7 +442,8 @@ final class PhoneTests: XCTestCase {
         picture("64-sign-in-again")
         app.buttons["Sign in…"].firstMatch.tap()
         goOnSigningIn()
-        sees("Signed in.")
+        // The simulator starts a browser for this, which can take it a while.
+        sees("Signed in.", within: 60)
         // It's a question's answer or a line at the bottom, as it was started.
         if app.buttons["OK"].exists { app.buttons["OK"].tap() }
         XCTAssertTrue(app.staticTexts["notice"].waitForNonExistence(timeout: 20))
@@ -557,6 +558,18 @@ final class PhoneTests: XCTestCase {
         app.staticTexts["stalls"].label.split(separator: " ").compactMap { Int($0) }
     }
 
+    /// The longest time without a new picture (ms) while the app typed into the
+    /// field by itself. Nothing here may ask the app anything until that's over.
+    private func whileTyping() -> Int {
+        Thread.sleep(forTimeInterval: 9)
+        for _ in 0 ..< 20 {
+            if let n = Int(app.staticTexts["typed"].label) { return n }
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTFail("it never typed")
+        return .max
+    }
+
     /// The workflow makes a vault with 5,000 entries on the Mac, and the
     /// simulator can read it there.
     func testManyEntries() throws {
@@ -566,7 +579,7 @@ final class PhoneTests: XCTestCase {
             app.launchEnvironment = ["VAULT_FILE": made, "VAULT_TIME": "1"].merging(more) { $1 }
             app.launch()
         }
-        open()
+        open(["VAULT_TYPES": "place 1234"])
         type("invented passphrase\n", into: app.secureTextFields["secret-0"])
         XCTAssertTrue(app.buttons["row-Place 0000"].waitForExistence(timeout: 60))
         tabs.settings.tap()
@@ -589,31 +602,27 @@ final class PhoneTests: XCTestCase {
         app.buttons["row-Place 0002"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
         app.textFields["search"].tap()
-        Thread.sleep(forTimeInterval: 8)
-        let still = stalls()
-        app.textFields["search"].typeText("place 1234")
+        let typing = whileTyping()
         XCTAssertTrue(app.buttons["row-Place 1234"].waitForExistence(timeout: 10))
-        Thread.sleep(forTimeInterval: 1.2)
-        let typing = stalls()
         picture("80-many")
         app.terminate()
 
-        open(["VAULT_FILL": "https://place1234.example/in"])
+        open(["VAULT_FILL": "https://place1234.example/in", "VAULT_TYPES": "place 4321"])
         XCTAssertTrue(app.buttons["fill-Place 1234"].waitForExistence(timeout: 30))
         Thread.sleep(forTimeInterval: 8)
         app.textFields["fill-search"].tap()
-        app.textFields["fill-search"].typeText("place 4321")
+        let fillTyping = whileTyping()
         XCTAssertTrue(app.buttons["fill-Place 4321"].waitForExistence(timeout: 10))
-        Thread.sleep(forTimeInterval: 1.2)
         let filling = stalls()
         picture("81-many-fill")
-        let words = "opening \(opening), still \(still), searching \(typing), filling \(filling)"
+        let words = "opening \(opening), searching \(typing), filling \(filling), searching there \(fillTyping)"
         let a = XCTAttachment(string: words)
         a.name = "82-times"
         a.lifetime = .keepAlways
         add(a)
         print("TIMES " + words)
-        XCTAssertLessThan(typing[0], 150, words)
+        XCTAssertLessThan(typing, 150, words)
+        XCTAssertLessThan(fillTyping, 150, words)
         XCTAssertLessThan(filling[2], 120, words)
     }
 
