@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="referrer" content="no-referrer">
+<title>Vault, a password manager</title>
+<!-- A draft, published nowhere. No scripts, no pictures from elsewhere, and nothing to fill in.
+     It must not claim more than the threat table in docs/SPEC.md. -->
+<style>
+:root { color-scheme: light dark; --page: #f8f7f2; --card: #fffefb; --ink: #172c30; --quiet: #52666a; --rule: #ddd6c7;
+  --petrol: #195d6c; --saffron: #fbebcb; }
+@media (prefers-color-scheme: dark) { :root { --page: #14201f; --card: #1c2b2c; --ink: #f0ece2; --quiet: #a9b8b8; --rule: #37494b;
+  --petrol: #7cc3cf; --saffron: #4a3a14; } }
+body { margin: 0; background: var(--page); color: var(--ink); font: 18px/1.55 system-ui, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 40px 20px 72px; }
+h1 { font-size: 40px; font-weight: 600; line-height: 1.15; margin: 0 0 8px; }
+h2 { font-size: 25px; font-weight: 600; margin: 48px 0 8px; }
+p { margin: 0 0 14px; } .lead { font-size: 21px; } .quiet { color: var(--quiet); }
+.box { padding: 20px 24px 10px; border-radius: 32px 6px 32px 6px; margin: 28px 0; }
+.now { background: #195d6c; color: #fffdf6; } .now h2 { margin: 0 0 6px; font-size: 22px; } .now p { color: inherit; }
+.care { background: var(--saffron); }
+ul, ol { padding-left: 24px; margin: 0 0 14px; } li { margin: 7px 0; }
+dl { border-top: 1px solid var(--rule); margin: 16px 0; }
+dt { font-weight: 600; padding-top: 14px; } dd { margin: 2px 0 0; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+a { color: var(--petrol); } :focus-visible { outline: 2px solid var(--petrol); outline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Vault</h1>
+<p class="lead">A password manager for Linux, Windows, Mac and iPhone that keeps your passwords on your own devices.</p>
+
+<section class="box now" aria-labelledby="scanned">
+<h2 id="scanned">Did you scan a code to get here?</h2>
+<p>The code on that computer is for the Vault app. It lets you send one password to that computer from your iPhone. You’re seeing this page because Vault isn’t on this phone.</p>
+<p><strong>This page never asks for a password.</strong> If one that looks like it does, close it.</p>
+<p>If someone sent you the code, or you can’t see the computer yourself, don’t use it. They could be after your password.</p>
+</section>
+
+<section class="box care">
+<p><strong>Don’t keep real passwords in Vault yet.</strong> It’s early, and nobody outside the project has checked it.</p>
+</section>
+
+<h2>What it does</h2>
+<ul>
+<li>It keeps logins, cards, Wi-Fi networks and notes, and makes new passwords and one-time codes.</li>
+<li>It works without an account or a server. You choose a passphrase, and that’s all.</li>
+<li>To have the same passwords on several devices, run a small server at home or at work. It stores them and can’t read them.</li>
+<li>You can share a vault with your family or your team, and take someone out of it again.</li>
+<li>It brings in what you have in other password managers, and takes everything out again whenever you like.</li>
+</ul>
+
+<h2>What it protects you from</h2>
+<dl>
+<dt>Someone steals the server, or runs it and is curious</dt>
+<dd>Your passwords, and also their titles, sites and sign-in names, are encrypted before they leave your device. The server does see who syncs and when, how many entries there are, and roughly how big they are.</dd>
+<dt>The server changes something or makes it up</dt>
+<dd>Every change is signed by the device that made it, and your devices check that. A server can hold changes back. Your devices notice once a later change gets through, but a device that’s cut off completely can’t tell.</dd>
+<dt>Someone gets into your work account</dt>
+<dd>Signing in opens nothing. One of your own devices, or your recovery code, has to let a new one in.</dd>
+<dt>You lose a computer that’s locked</dt>
+<dd>The vault on it is encrypted. If someone can copy it, it’s only as strong as your passphrase, so choose a long one.</dd>
+<dt>Someone records it all today, to break it years from now</dt>
+<dd>Keys are exchanged in two ways at once. One of them is made to withstand quantum computers.</dd>
+</dl>
+
+<h2>What it can’t protect you from</h2>
+<ul>
+<li><strong>A bad program on your computer while Vault is open.</strong> It can read what you can read. Vault locks itself and empties the clipboard, which helps only a little.</li>
+<li><strong>Someone who has already seen a password.</strong> When you take a person out of a shared vault, change what they knew. Vault lists it for you.</li>
+<li><strong>A company that recovers its vaults.</strong> If a vault’s owner allows it, two administrators together can let someone in, and everyone in the vault sees that. If they can also read the server’s data, they can open the vault without anyone seeing.</li>
+<li><strong>A computer you borrow.</strong> If you send it a password, it knows that password. Only the one you chose goes there. Change it afterwards.</li>
+<li><strong>Whoever runs the server, when you send a password to a computer.</strong> They could change the page that receives it. So use your own server for that, or one you trust.</li>
+<li><strong>Us.</strong> A bad update could do anything. We plan to sign updates, and we’re making it possible for others to check that an app was built from the code we publish.</li>
+<li><strong>Losing everything.</strong> If you lose all your devices and your recovery code, nobody can bring your passwords back. We can’t either.</li>
+</ul>
+
+<h2>How to check this</h2>
+<p>All of the code is public, with what we decided and why, what we’ve tested, and what we know is missing. <a href="https://github.com/danjboyd/PasswordManager">Read it on GitHub.</a></p>
+<p class="quiet">This page uses no scripts, cookies or trackers. What follows the # in a code’s link stays on your phone.</p>
+</main>
+</body>
+</html>
