@@ -12,6 +12,7 @@
 mod support;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::time::Instant;
 use support::Proxy;
 use support::provider::{CLIENT, Provider, Says};
 use support::real::{COST, PASS, Server, browser};
@@ -270,6 +271,70 @@ fn a_removed_computer_and_strangers_are_shut_out() {
     };
     assert_ne!(format!("{v}"), token.trim());
     assert_eq!(write(token.trim()), write(&"0".repeat(32)));
+    // Not even with a body made for that vault, whoever signed it.
+    let forged = |id: &str| {
+        let from = hex(&v.0);
+        let text = hex(&body.encode()).replace(&from, id);
+        let bytes: Vec<u8> = (0..text.len() / 2)
+            .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
+            .collect();
+        Value::decode(&vault_model::Blob::from(bytes)).unwrap()
+    };
+    // The answers are the same, but for the number that each request gets.
+    let reply = |r: vault_store::session::sync::Reply| {
+        let Value::Map(mut m) = Value::decode(&vault_model::Blob::from(r.body)).unwrap() else {
+            panic!("not a map");
+        };
+        assert!(m.remove(&2).is_some());
+        (r.status, m)
+    };
+    let mut write = |id: &str| {
+        let path = format!("/v1/vaults/{id}/log");
+        reply(w.send("POST", &path, Some(&t), Some(&forged(id))).unwrap())
+    };
+    let (theirs, nobodys) = (write(token.trim()), write(&"0".repeat(32)));
+    assert_eq!(theirs, nobodys);
+    assert_eq!(theirs.0, 404);
+    // Nor does the time tell. Each is asked in turn, since the computer has
+    // other things to do too, and the middle one of many counts.
+    let device = server.sql("SELECT encode(id, 'hex') FROM devices WHERE NOT removed LIMIT 1");
+    let none = "0".repeat(32);
+    let bad = [7u8; 5000];
+    let mut times = vec![Vec::new(); 6];
+    for _ in 0..150 {
+        for (i, id) in [token.trim(), &none].into_iter().enumerate() {
+            let path = format!("/v1/vaults/{id}/log");
+            let body = forged(id);
+            for (j, (method, body)) in [("GET", None), ("POST", Some(&body))].iter().enumerate() {
+                let start = Instant::now();
+                w.send(method, &path, Some(&t), *body).unwrap();
+                times[2 * j + i].push(start.elapsed());
+            }
+        }
+        for (i, id) in [device.trim(), &none].into_iter().enumerate() {
+            let id: Vec<u8> = (0..16)
+                .map(|i| u8::from_str_radix(&id[2 * i..2 * i + 2], 16).unwrap())
+                .collect();
+            let id = (1, Value::bytes(&id));
+            let got = ask(&mut w, "POST", "/v1/session/challenge", &[id.clone()]).unwrap();
+            let body = [id, (2, got[&1].clone()), (3, Value::bytes(&bad))];
+            let start = Instant::now();
+            assert!(ask(&mut w, "POST", "/v1/session", &body).is_err());
+            times[4 + i].push(start.elapsed());
+        }
+    }
+    let middle: Vec<_> = times
+        .iter_mut()
+        .map(|t| {
+            t.sort();
+            t[t.len() / 2]
+        })
+        .collect();
+    println!("read, write, sign in; there and not: {middle:?}");
+    for two in middle.chunks(2) {
+        let (a, b) = (two[0].as_secs_f64(), two[1].as_secs_f64());
+        assert!((a / b - 1.0).abs() < 0.15, "{middle:?}");
+    }
     // Nor is anyone's list of devices shown to someone they share nothing with.
     let who = server.sql("SELECT encode(user_id, 'hex') FROM user_statements GROUP BY user_id ORDER BY count(*) DESC LIMIT 1");
     let mut list = |id: &str| {
@@ -549,6 +614,10 @@ fn one_person_cant_fill_the_server() {
 }
 
 /// Remembers what was sent.
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 struct Spy(Https, Vec<(String, Value)>);
 
 impl Wire for Spy {

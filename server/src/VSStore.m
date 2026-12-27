@@ -502,11 +502,17 @@ storePerson(ALNPgConnection *c, NSDictionary *person, NSArray *all, NSUInteger h
         @" JOIN users u ON u.id = d.user_id"
         @" WHERE d.id = $1 AND NOT d.removed AND NOT u.disabled", @[ device ]) firstObject];
 
-    if (d == nil
-        || run(c, @"DELETE FROM challenges WHERE hash = $1 AND device = $2 AND expires > now()",
-               @[ VSHash(challenge), device ]) != 1
-        || VSCheck(VS_SESSION, @{ @1: serverID(c), @2: challenge, @3: device, @4: signature,
-                                  @5: d[@"signing"] }, NULL) == nil)
+    /* For a device that isn't known or was removed, the same work is done with
+     * somebody's key, so that the time doesn't tell which are known. */
+    NSData *signing = d[@"signing"]
+      ?: [rows(c, @"SELECT signing FROM devices LIMIT 1", @[]) firstObject][@"signing"];
+    BOOL asked = run(c, @"DELETE FROM challenges WHERE hash = $1 AND device = $2 AND expires > now()",
+                     @[ VSHash(challenge), device ]) == 1;
+    BOOL signs = asked && signing != nil
+      && VSCheck(VS_SESSION, @{ @1: serverID(c), @2: challenge, @3: device, @4: signature,
+                                @5: signing }, NULL) != nil;
+
+    if (d == nil || !signs)
       refuse(@"auth", 401);
     if (m[@4] != nil)
       {
@@ -661,12 +667,18 @@ column(NSArray *found, NSString *name)
 - (NSDictionary *) add: (NSArray *)items to: (NSData *)vault caller: (VSCaller *)caller
                     on: (ALNPgConnection *)c
 {
-  NSArray *look = checked(VS_INSPECT, @{ @1: items })[@1];
+  NSDictionary *inspected = checked(VS_INSPECT, @{ @1: items });
+  NSArray *look = inspected[@1];
   NSData *zero = [NSMutableData dataWithLength: 32];
 
   for (NSArray *i in look)
     if (![i[0] isEqual: vault])
       refuse(@"malformed", 400);
+  /* Someone who isn't in the vault is told so after the same work whether there
+   * is one or not, so that the time doesn't tell either. */
+  if ([rows(c, @"SELECT 1 FROM memberships WHERE vault = $1 AND user_id = $2",
+            @[ vault, caller.user ]) count] == 0 && inspected[@2] == nil)
+    refuse(@"not-found", 404);
   BOOL new = run(c, @"INSERT INTO vaults (id, hash) VALUES ($1, $2) ON CONFLICT DO NOTHING",
                  @[ vault, zero ]) == 1;
   NSDictionary *v = [rows(c, @"SELECT number, hash FROM vaults WHERE id = $1 FOR UPDATE",

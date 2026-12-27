@@ -79,8 +79,14 @@ fn items(v: Vec<Value>) -> Result<Vec<Item>> {
     v.into_iter().map(Item::from_value).collect()
 }
 
+fn founds(s: &vault_verify::VaultStatement) -> bool {
+    s.nonce
+        .is_some_and(|n| vault_verify::vault::vault_id(&n, s.author, &s.key_check) == s.vault)
+}
+
 /// In: `1` items. Out: `1` one row for each: `[vault, hash, revision, entry,
-/// author, count, number seen, parents]`, or `[vault, hash]` for a statement.
+/// author, count, number seen, parents]`, or `[vault, hash]` for a statement; `2` is
+/// there if the first item founds its vault, which its ID shows.
 fn inspect(mut m: Fields) -> Result<Value> {
     let items = items(list(&mut m, 1)?)?;
     m.done()?;
@@ -117,7 +123,13 @@ fn inspect(mut m: Fields) -> Result<Value> {
     // Contents may be missing only where a later change here replaced them.
     // Otherwise other devices would be left without a current version.
     if bare.is_empty() {
-        Ok(map([(1, Value::Array(rows))]))
+        let founds = matches!(items.first(), Some(Item::Statement { statement, .. })
+            if founds(&vault_verify::VaultStatement::decode(statement)?));
+        let mut m = map([(1, Value::Array(rows))]);
+        if let (true, Value::Map(m)) = (founds, &mut m) {
+            m.insert(2, Value::Uint(1));
+        }
+        Ok(m)
     } else {
         Err(BAD)
     }

@@ -578,6 +578,10 @@ We tried it: two computers, a server that's gone, and last night's backup on a n
 - **A server's name for itself proves nothing,** since it's no secret. The person's comparison is what counts. Someone who gets it wrong gives that machine nothing it can read, but it can hold changes back.
 - **The backup doesn't hold the server's certificate and key.** With them, whoever finds a backup could pose as the server. `server/README.md` says how to keep them apart.
 
+## What a stranger learns from the server's answers (Dec 27, 2026)
+
+Someone signed in to a server who isn't in a vault gets the same answer as for one that doesn't exist. The time it took told them apart, though: writing to a vault that nobody has took 2.4 ms, and to someone else's 1.8 ms. Signing in with a device ID that the server knows took longer than with an unknown one. An attacker needs the ID first, which is random and 128 bits long, so this mostly told former members something. Now the same work is done either way, and a test compares the middle one of 150 tries for reading, writing and signing in. They were within 2% of each other. That's on one computer: over a network there's more noise, not less.
+
 ## What two reviews found (Dec 27, 2026)
 
 One agent attacked the core and one the apps, with proofs. They aren't an outside review either. All of this is fixed, with tests where a test can show it (`core/store/tests/reviews.rs`, `core/convert/tests/limits.rs`, `VaultKit/Tests/test.m`, `desktop/Tests/memory`).
