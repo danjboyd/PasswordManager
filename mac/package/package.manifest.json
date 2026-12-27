@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "package": {
+    "id": "io.github.danjboyd.Vault",
+    "name": "Vault",
+    "displayName": "Vault",
+    "version": "0.0.1",
+    "manufacturer": "The PasswordManager authors",
+    "summary": "Passwords, on your computer",
+    "license": "ISC",
+    "homepage": "https://github.com/danjboyd/PasswordManager"
+  },
+  "pipeline": {
+    "workingDirectory": ".",
+    "shell": { "kind": "sh", "bootstrapCommands": [], "environment": {} },
+    "build": { "command": "make -C .." },
+    "stage": { "command": "./stage.sh dist/stage", "outputRoot": "dist/stage" }
+  },
+  "payload": { "layoutVersion": 1, "stageRoot": "dist/stage", "appRoot": "app", "runtimeRoot": "runtime" },
+  "launch": { "entryRelativePath": "app/Vault.app/Contents/MacOS/Vault", "workingDirectory": "app" },
+  "outputs": {
+    "root": "dist",
+    "packageRoot": "dist/packages",
+    "logRoot": "dist/logs",
+    "tempRoot": "dist/tmp",
+    "validationRoot": "dist/validation"
+  },
+  "validation": {
+    "smoke": {
+      "enabled": true,
+      "kind": "staged-layout",
+      "requiredPaths": [
+        "app/Vault.app/Contents/Info.plist",
+        "app/Vault.app/Contents/Helpers/vault",
+        "app/Vault.app/Contents/PlugIns/VaultFill.appex/Contents/MacOS/VaultFill"
+      ],
+      "timeoutSeconds": 30
+    },
+    "logs": { "retainOnSuccess": true },
+    "installedResult": {
+      "requiredContent": [{ "kind": "notice-report" }],
+      "requiredPaths": ["Vault.app/Contents/MacOS/Vault"]
+    }
+  },
+  "compliance": {
+    "runtimeNotices": [
+      { "name": "Vault", "license": "ISC", "stageRelativePath": "metadata/licenses/Vault.txt" },
+      { "name": "Cromatica Sans", "license": "OFL-1.1", "stageRelativePath": "metadata/licenses/CromaticaSans-OFL.txt" }
+    ]
+  },
+  "backends": {
+    "dmg": {
+      "enabled": true,
+      "finderLayout": "off",
+      "noticeReport": { "enabled": true },
+      "signing": { "identity": "-" },
+      "validation": { "requireBundledDependencies": true }
+    }
+  }
+}

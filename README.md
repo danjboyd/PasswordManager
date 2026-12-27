@@ -84,6 +84,9 @@ make -C mac many         # times it with 5,000 entries
 xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination 'name=iPhone 17'
 ```
 
+`mac/package/` makes a disk image with gnustep-packager; `try.sh` installs it the way a person
+does. It isn't signed by a registered developer, so another Mac refuses to open it at first.
+
 ## Build the server
 
 See [server/README.md](server/README.md). It installs with one command on Debian, or in

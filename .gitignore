@@ -7,3 +7,4 @@ __pycache__/
 *.vault
 /desktop/package/dist
 /desktop/package/windows/dist
+/mac/package/dist
