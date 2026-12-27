@@ -176,14 +176,14 @@ jobs:
         env:
           GP_GNUSTEP_CLI_ROOT: C:\gs
         run: |
-          $env:PATH = "$env:PATH;C:\gs\clang64\bin"
-          desktop\package\windows\update-test.ps1 (Resolve-Path ..\packager).Path (Resolve-Path pictures).Path
+                    desktop\package\windows\update-test.ps1 (Resolve-Path ..\packager).Path (Resolve-Path pictures).Path
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: msi-logs
           path: |
             desktop/package/windows/dist/logs
+            desktop/package/windows/dist/update-test/logs
             desktop/package/windows/dist/packages/*.txt
             desktop/package/windows/dist/packages/*.json
             desktop/package/windows/dist/packages/*.zip
