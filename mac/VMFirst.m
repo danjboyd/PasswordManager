@@ -6,6 +6,8 @@
 
 typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover, VMForgot };
 
+static void showNewCode(NSWindow *window, VKServer *server, void (^done)(NSString *problem));
+
 @implementation VMFirst
 {
   VKVault *_vault;
@@ -17,6 +19,7 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover, VMForgot
   NSString *_copy;
   NSURL *_page;
   BOOL _waits, _stops;
+  BOOL _easy;      /* they know that their passphrase is easy to guess */
 }
 
 - (instancetype) initWithVault: (VKVault *)vault opened: (void (^)(void))opened
@@ -337,6 +340,13 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover, VMForgot
       [self say: @"The two don’t match. Type it again." at: _again];
       return;
     }
+  if ([VKVault strengthOf: p] < 2 && !_easy)
+    {
+      _easy = YES;
+      [self say: @"That’s easy to guess, and whoever guesses it has everything. Choose a longer one, or go on with this."
+             at: _pass];
+      return;
+    }
   if (_way == VMStart)
     {
       [self busy: YES saying: @"Making your vault…"];
@@ -481,7 +491,7 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover, VMForgot
 - (void) makeCode: (NSButton *)b
 {
   [b setEnabled: NO];
-  VMShowNewCode([[self view] window], [_vault mainServer], ^(NSString *problem) {
+  showNewCode([[self view] window], [_vault mainServer], ^(NSString *problem) {
     [b setEnabled: [problem length] > 0];
     [self->_problem setStringValue: problem];
   });
@@ -501,6 +511,25 @@ typedef NS_ENUM(NSInteger, VMWay) { VMStart, VMJoin, VMCopy, VMRecover, VMForgot
 
 void
 VMShowNewCode(NSWindow *window, VKServer *server, void (^done)(NSString *problem))
+{
+  NSAlert *ask = [NSAlert new];
+
+  [ask setMessageText: @"Make a recovery code?"];
+  [ask setInformativeText: [server hasRecoveryCode]
+    ? @"You’ll see it once, so have pen and paper ready. The code you have goes on working, until you remove it."
+    : @"It opens your vault if you forget the passphrase. You’ll see it once, so have pen and paper ready."];
+  [ask addButtonWithTitle: @"Make a code"];
+  [ask addButtonWithTitle: @"Cancel"];
+  [ask beginSheetModalForWindow: window completionHandler: ^(NSModalResponse r) {
+    if (r == NSAlertFirstButtonReturn)
+      dispatch_async(dispatch_get_main_queue(), ^{ showNewCode(window, server, done); });
+    else
+      done(@"");
+  }];
+}
+
+static void
+showNewCode(NSWindow *window, VKServer *server, void (^done)(NSString *problem))
 {
   [server addRecoveryCode: ^(NSString *code, NSError *error) {
     NSAlert *a = [NSAlert new];

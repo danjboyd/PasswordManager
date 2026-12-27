@@ -9,6 +9,8 @@ struct FirstScreen: View {
     @State private var way = Way.welcome
     @State private var pass = ""
     @State private var again = ""
+    /// They know that their passphrase is easy to guess.
+    @State private var easy = false
     @State private var server = ""
     @State private var code = ""
     @State private var problem = ""
@@ -144,7 +146,7 @@ struct FirstScreen: View {
         }
     }
 
-    private func go(_ w: Way) { way = w; pass = ""; again = ""; code = ""; problem = "" }
+    private func go(_ w: Way) { way = w; pass = ""; again = ""; code = ""; problem = ""; easy = false }
 
     private func finish(_ p: String) {
         busy = false
@@ -172,6 +174,11 @@ struct FirstScreen: View {
         guard !busy else { return }
         guard !pass.isEmpty else { problem = "Type a passphrase first."; return }
         guard pass == again else { again = ""; problem = "The two don’t match. Type it again."; return }
+        guard easy || PHStrength(pass) > 1 else {
+            easy = true
+            problem = "That’s easy to guess, and whoever guesses it has everything. Choose a longer one, or go on with this."
+            return
+        }
         focus = nil
         problem = ""
         switch way {
