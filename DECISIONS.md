@@ -331,6 +331,7 @@ asks for those to be designed first.
   themselves in, and then read everything. Everyone in the vault sees
   that, unless they can also read the server's data: see below.
 
+- **On a Mac and an iPhone, an owner can allow company recovery and stop it,** on the vault's page, and sees when it was used. Making the pieces and using them stays on Linux and Windows: it's done once, by administrators, side by side.
 - **Company recovery in the app (Dec 27),** on Linux and Windows, from the server's card.
   One screen has its three steps: administrators set it up and write down their pieces, a
   vault's owner allows it, and two administrators let someone in. Each piece is typed on a

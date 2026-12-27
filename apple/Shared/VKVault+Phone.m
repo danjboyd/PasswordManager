@@ -249,6 +249,11 @@ telling(Told done)
   [self letPerson: code named: name as: owner ? VKRoleOwner : VKRoleMember intoVault: vault done: telling(done)];
 }
 
+- (void) phAllow: (NSString *)code vault: (NSString *)vault done: (Told)done
+{
+  [self letPerson: code named: @"Company" as: VKRoleRecovery intoVault: vault done: telling(done)];
+}
+
 - (void) phShutOut: (NSString *)code vault: (NSString *)vault done: (void (^)(NSArray<NSString *> *, NSString *))done
 {
   [self removePerson: code fromVault: vault done: ^(NSArray *rows, NSError *e) {
@@ -357,6 +362,7 @@ telling(Told done)
   }];
 }
 
+- (void) phTrust: (NSString *)print done: (Told)done { [self trust: print done: telling(done)]; }
 - (void) phLetIn: (VKAsking *)who done: (Told)done { [self letIn: who done: telling(done)]; }
 - (void) phRemove: (NSString *)device done: (Told)done { [self removeDevice: device done: telling(done)]; }
 

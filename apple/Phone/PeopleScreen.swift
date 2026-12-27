@@ -116,6 +116,11 @@ struct PeopleScreen: View {
                 if v.isOwner { Button("Stop…") { stop(company, v) }.buttonStyle(CroButton()).disabled(!works) }
             }
         }
+        if v.isOwner, !v.isPrivate, v.recovery == nil {
+            FactRow(title: "Company recovery", under: "For when everyone here has left or lost their devices") {
+                Button("Allow…") { allow(v, Self.about, "") }.buttonStyle(CroButton()).disabled(!works)
+            }
+        }
         if v.isOwner {
             if !works { Sentence("To change who’s in it, this iPhone must reach the server.") }
             HStack(spacing: 10) {
@@ -134,6 +139,19 @@ struct PeopleScreen: View {
                 model.look()
                 // What was typed stays, with what's wrong with it.
                 if why.isEmpty { vault.tell("\(t[1]) can now use \(v.name).") } else if vault.isUnlocked { add(v, why, t) }
+            }
+        }
+    }
+
+    private static let about = "Two administrators can then let someone in, who can read everything in it. Everyone in the vault sees that. Whoever has two pieces and also the server’s data can read it without anyone seeing."
+
+    /// Its pieces are made and used in Vault for Linux or Windows.
+    private func allow(_ v: VKVaultInfo, _ text: String, _ typed: String) {
+        form = Typing(title: "Let your company recover \(v.name)", text: text,
+                    fields: [.init(label: "The code on the pieces", text: typed, scans: true)], go: "Allow it") { t, _ in
+            vault.allowCompany(code: t[0], vault: v.key) { why in
+                model.look()
+                if why.isEmpty { vault.tell("Your company can recover \(v.name) now.") } else if vault.isUnlocked { allow(v, why, t[0]) }
             }
         }
     }

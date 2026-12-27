@@ -174,6 +174,12 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
       [self line: @"Your company can recover this vault" under: @"It takes two people, and everyone here sees it"
          buttons: v.isOwner ? @[b] : @[]];
     }
+  else if (v.isOwner && !v.isPrivate)
+    {
+      b = [self button: @"Allow…" about: @"company recovery" act: ^{ [self allowCompany: v words: nil typed: nil]; }];
+      [b setEnabled: works];
+      [self line: @"Company recovery" under: @"For when everyone here has left or lost their computers" buttons: @[b]];
+    }
   if (!v.isOwner)
     return;
   if (!works)
@@ -204,6 +210,25 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
         [self add: v words: [e localizedDescription] typed: t];
       else
         [self told: nil else: [NSString stringWithFormat: @"%@ can now use %@.", t[1], v.name]];
+    }];
+  }];
+}
+
+/* Its pieces are made and used in Vault for Linux or Windows. */
+- (void) allowCompany: (VKVaultInfo *)v words: (NSString *)words typed: (NSArray *)typed
+{
+  [self ask: [NSString stringWithFormat: @"Let your company recover %@", v.name]
+       text: words ?: @"Two administrators can then let someone in, who can read everything in it. Everyone in the vault"
+         @" sees that. Whoever has two pieces and also the server’s data can read it without anyone seeing."
+     labels: @[@"The code on the pieces"] values: typed either: nil go: @"Allow it" then: ^(NSArray *t, NSInteger i) {
+    (void)i;
+    [self.vault letPerson: t[0] named: @"Company" as: VKRoleRecovery intoVault: v.key done: ^(NSError *e) {
+      if (![self.vault isUnlocked])
+        return;
+      if (e != nil)
+        [self allowCompany: v words: [e localizedDescription] typed: t];
+      else
+        [self told: nil else: [NSString stringWithFormat: @"Your company can recover %@ now.", v.name]];
     }];
   }];
 }

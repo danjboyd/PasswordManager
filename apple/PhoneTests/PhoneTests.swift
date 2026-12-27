@@ -384,6 +384,14 @@ final class PhoneTests: XCTestCase {
         app.buttons["form-go"].tap()
         sees("2 people")
         picture("56-shared")
+        // The company may recover it, until she thinks better of that.
+        app.buttons["Allow…"].tap()
+        picture("56b-company")
+        form([lab("company")])
+        sees("Your company can recover this vault")
+        app.buttons["Stop…"].tap()
+        app.buttons["Stop it"].tap()
+        sees("For when everyone here has left")
 
         // A password moves there, and Bo has it.
         tabs.vault.tap()

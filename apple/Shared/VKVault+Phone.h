@@ -65,6 +65,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL) phKnowWhy: (NSString *)vault NS_SWIFT_NAME(knowWhy(in:));
 - (void) phLet: (NSString *)code name: (NSString *)name owner: (BOOL)owner vault: (NSString *)vault
           done: (void (^)(NSString *problem))done NS_SWIFT_NAME(letIn(person:name:owner:vault:done:));
+- (void) phAllow: (NSString *)code vault: (NSString *)vault
+            done: (void (^)(NSString *problem))done NS_SWIFT_NAME(allowCompany(code:vault:done:));
 /* The keys of what they could read, which should be changed. */
 - (void) phShutOut: (NSString *)code vault: (NSString *)vault
               done: (void (^)(NSArray<NSString *> *_Nullable keys, NSString *problem))done
@@ -118,6 +120,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) phJoin: (NSString *)invitation done: (void (^)(NSString *problem))done NS_SWIFT_NAME(join(invitation:done:));
 - (void) phFind: (NSString *)code done: (void (^)(VKAsking *_Nullable who, NSString *problem))done
   NS_SWIFT_NAME(find(code:done:));
+- (void) phTrust: (NSString *)print done: (void (^)(NSString *problem))done NS_SWIFT_NAME(trust(_:done:));
 - (void) phLetIn: (VKAsking *)who done: (void (^)(NSString *problem))done NS_SWIFT_NAME(letIn(_:done:));
 - (void) phRemove: (NSString *)device done: (void (^)(NSString *problem))done NS_SWIFT_NAME(remove(device:done:));
 - (void) phReconnect: (NSString *)address print: (NSString *)print code: (NSString *)code

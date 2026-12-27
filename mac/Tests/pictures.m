@@ -288,6 +288,16 @@ people(VMApp *app, NSString *entry)
   answer(s, @[lab(17771, @"person"), @"Bo"], @"Add");
   check(until(^{ return says(s, @"Bo"); }), @"the right one lets him in");
   picture(s, @"26-people");
+  press(s, @"Allow… company recovery");
+  answer(s, @[@"AAAA-AAAA-AAAA-AAAA-AAAA"], @"Allow it");
+  check(until(^{ return (BOOL)([s attachedSheet] != nil && button([s attachedSheet], @"Allow it") != nil); }),
+        @"a wrong company code comes back too");
+  picture([s attachedSheet] ?: s, @"26b-company");
+  answer(s, @[lab(17771, @"company")], @"Allow it");
+  check(until(^{ return says(s, @"Your company can recover this vault"); }), @"an owner can allow company recovery");
+  press(s, @"Stop… company recovery");
+  press([s attachedSheet], @"Stop it");
+  check(until(^{ return (BOOL)(button(s, @"Allow… company recovery") != nil); }), @"and stop it again");
 
   [m showWindow: nil];
   [m selectKey: entry];

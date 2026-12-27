@@ -140,6 +140,12 @@ impl Small {
                 company.rescue(&mut line, v, &cy).unwrap();
                 words("Cy is in")
             }
+            // The code of a company that nobody has let into a vault yet.
+            "company" => {
+                let code = self.lab.server.borrow_mut().invite();
+                let (company, _) = company::start(&mut line, &self.at, &[], &code, 3).unwrap();
+                words(company.person_code())
+            }
             "sees" => {
                 let bo = self.person("Bo");
                 bo.sync(&mut line).unwrap();
