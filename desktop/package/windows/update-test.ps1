@@ -34,8 +34,10 @@ try {
   Get-ChildItem "$env:LOCALAPPDATA\VaultUpdate" -ErrorAction SilentlyContinue | Copy-Item -Destination "$Out\update" -Exclude downloads
   Get-Content C:\walkup\out\log.txt
   if ($walked) { throw "the walk failed" }
-  $is = Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -EQ Vault
-  "installed: $($is.DisplayVersion)"
-  if (@($is).Count -ne 1 -or $is.DisplayVersion -notlike "0.0.2*") { throw "0.0.2 isn't what's installed" }
+  # From Windows Installer itself: where it lists programs differs by machine.
+  $wi = New-Object -ComObject WindowsInstaller.Installer
+  $is = @($wi.RelatedProducts("{E5050508-629B-43CE-908F-EEC85B1EAD8E}") | ForEach-Object { $wi.ProductInfo($_, "VersionString") })
+  "installed: $is"
+  if ($is.Count -ne 1 -or $is[0] -notlike "0.0.2*") { throw "0.0.2 isn't what's installed" }
   if (!(Get-Process Vault -ErrorAction SilentlyContinue)) { throw "it didn't open again" }
 } finally { Stop-Process -Id $web.Id; Get-Process Vault -ErrorAction SilentlyContinue | Stop-Process }
