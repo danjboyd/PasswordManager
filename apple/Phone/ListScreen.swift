@@ -8,35 +8,33 @@ struct ListScreen: View {
     @State private var search = ""
     @State private var adds = false
     @FocusState private var typing: Bool
+    @State private var kept = Kept()
 
     private var vault: VKVault { model.vault }
 
     var body: some View {
-        let (sections, left) = shown()
+        let whole = kept.whole(search.isEmpty && vault.search.isEmpty ? grouped() : nil)
         ScrollViewReader { reader in
-            List {
-                ForEach(sections, id: \.name) { s in
-                    if !s.name.isEmpty {
-                        SectionLabel(words: s.name, count: s.count, kind: s.kind)
-                            .plainRow(Look.canvas).listRowSeparator(.hidden)
-                    }
-                    ForEach(s.rows, id: \.key) { row($0) }
+            // What a search finds lies over the whole list, which stays as it is:
+            // taking thousands of rows out of it and putting them back is slow.
+            ZStack {
+                Whole(version: kept.version) { list(whole) }
+                    .equatable()
+                    .opacity(search.isEmpty ? 1 : 0)
+                    .allowsHitTesting(search.isEmpty).accessibilityHidden(!search.isEmpty)
+                if !search.isEmpty {
+                    let (some, left) = found()
+                    list(some, left: left)
                 }
-                if sections.isEmpty { nothing }
-                if left > 0 { More(count: left) }
             }
-            .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, 10)
-            .scrollContentBackground(.hidden)
             .background(Look.canvas)
-            .scrollDismissesKeyboard(.interactively)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
                 // Pulling down past the top brings the field, scrolling on puts it away.
                 if y < -36, !searches { withAnimation(.snappy(duration: 0.2)) { searches = true } }
                 if y > 60, searches, search.isEmpty, !typing { searches = false }
             }
             .onChange(of: top) {
-                if let first = sections.first?.rows.first { withAnimation { reader.scrollTo(first.key, anchor: .bottom) } }
+                if let first = (search.isEmpty ? whole : found().0).first?.rows.first { withAnimation { reader.scrollTo(first.key, anchor: .bottom) } }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
@@ -62,6 +60,24 @@ struct ListScreen: View {
             .environmentObject(model)
         }
         .onAppear { search = vault.search }
+    }
+
+    private func list(_ sections: [Bunch], left: Int = 0) -> some View {
+        List {
+            ForEach(sections, id: \.name) { s in
+                if !s.name.isEmpty {
+                    SectionLabel(words: s.name, count: s.count, kind: s.kind)
+                        .plainRow(Look.canvas).listRowSeparator(.hidden)
+                }
+                ForEach(s.rows, id: \.key) { row($0) }
+            }
+            if sections.isEmpty { nothing }
+            if left > 0 { More(count: left) }
+        }
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 10)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
     }
 
     /// Which vault the list shows, for someone with several.
@@ -105,7 +121,7 @@ struct ListScreen: View {
         .overlay { Rectangle().stroke(typing ? Look.focus : Look.rule, lineWidth: typing ? 2 : 1) }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(Look.band)
-        .onChange(of: search) { _, now in vault.search = now; vault.userIsHere(); model.look() }
+        .onChange(of: search) { _, now in vault.search = now; vault.userIsHere() }
     }
 
     private var nothing: some View {
@@ -122,10 +138,27 @@ struct ListScreen: View {
         }
     }
 
-    /// All of them, or the first of what was found and how many are left.
-    private func shown() -> ([Bunch], Int) {
+    /// The whole list, made anew only while nobody searches.
+    private final class Kept {
+        private(set) var version = 0
+        private var all: [Bunch] = []
+        func whole(_ now: [Bunch]?) -> [Bunch] {
+            if let now { all = now; version += 1 }
+            return all
+        }
+    }
+
+    /// Isn't drawn again while its version is the same.
+    private struct Whole<Rows: View>: View, Equatable {
+        let version: Int
+        @ViewBuilder let rows: () -> Rows
+        var body: some View { rows() }
+        nonisolated static func == (a: Self, b: Self) -> Bool { a.version == b.version }
+    }
+
+    /// The first of what was found, and how many are left.
+    private func found() -> ([Bunch], Int) {
         let all = grouped()
-        guard !search.isEmpty else { return (all, 0) }
         var room = More.most, out: [Bunch] = []
         for b in all where room > 0 {
             out.append(Bunch(name: b.name, kind: b.kind, rows: Array(b.rows.prefix(room)), count: b.count))
@@ -138,13 +171,12 @@ struct ListScreen: View {
     private func grouped() -> [Bunch] {
         let rows = vault.rows.filter { !$0.isDraft }
         if vault.hasCategories {
-            var out: [Bunch] = []
-            for r in rows {
-                if let last = out.last, last.rows[0].category == r.category {
-                    out[out.count - 1] = Bunch(name: last.name, kind: nil, rows: last.rows + [r])
-                } else {
-                    out.append(Bunch(name: r.category.isEmpty ? "Others" : r.category, kind: nil, rows: [r]))
-                }
+            // Ends where the category changes. Rows are never copied one by one.
+            var out: [Bunch] = [], from = 0
+            for i in rows.indices where i + 1 == rows.count || rows[i + 1].category != rows[i].category {
+                let c = rows[i].category
+                out.append(Bunch(name: c.isEmpty ? "Others" : c, kind: nil, rows: Array(rows[from...i])))
+                from = i + 1
             }
             return out
         }

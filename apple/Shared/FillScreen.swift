@@ -31,6 +31,8 @@ struct FillScreen: View {
     /// What the search found. The list is drawn before the vault hears of a new
     /// letter, so it can't ask the vault itself: it would be one letter behind.
     @State private var found: [VKRow] = []
+    /// The logins for this site. Looked up once: it goes through all of them.
+    @State private var best: [VKRow] = []
     @FocusState private var typing: Bool
     private let seconds = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -45,6 +47,7 @@ struct FillScreen: View {
             vault.tick()
             if isOpen, !vault.isUnlocked {
                 isOpen = false
+                (best, found, search) = ([], [], "")
                 problem = "Vault locked itself."
             }
         }
@@ -62,9 +65,7 @@ struct FillScreen: View {
     }
 
     private var list: some View {
-        let offered = pages.flatMap { vault.rows(forPage: $0) }.filter(has)
-        let best = offered.enumerated().filter { i, r in offered.firstIndex { $0.key == r.key } == i }.map(\.element)
-        return List {
+        List {
             if !problem.isEmpty {
                 Text(problem).font(Look.text(16)).padding(16).plainRow(Look.canvas).listRowSeparator(.hidden)
             }
@@ -90,6 +91,11 @@ struct FillScreen: View {
             vault.userIsHere()
             found = now.isEmpty ? [] : vault.rows.filter { $0.kind == .login }
         }
+    }
+
+    private func forThisSite() -> [VKRow] {
+        var seen: Set<String> = []
+        return pages.flatMap { vault.rows(forPage: $0) }.filter { seen.insert($0.key).inserted && has($0) }
     }
 
     private func host(_ page: String) -> String { URL(string: page)?.host() ?? page }
@@ -133,7 +139,12 @@ struct FillScreen: View {
             guard p.isEmpty else { problem = p + " Open Vault once, then come back."; return }
             // Apple's list may be older than the vault: a login that was deleted,
             // or belongs elsewhere now, isn't filled in from it.
-            if let wanted, pages.contains(where: { vault.rows(forPage: $0).contains { $0.key == wanted } }) { give(wanted) } else { isOpen = true }
+            if let wanted, pages.contains(where: { vault.rows(forPage: $0).contains { $0.key == wanted } }) {
+                give(wanted)
+            } else {
+                best = forThisSite()
+                isOpen = true
+            }
         }
     }
 }
