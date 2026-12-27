@@ -151,6 +151,12 @@ jobs:
           mkdir -Force pictures | Out-Null
           powershell -STA -NoProfile -ExecutionPolicy Bypass -File desktop\package\windows\try.ps1 (Get-ChildItem desktop\package\windows\dist\packages\*.msi).FullName pictures
       # The everyday tasks with keys and mouse, from the portable zip.
+      - name: VaultKit's tests again, with a stand-in for Windows Hello
+        if: "!cancelled()"
+        run: |
+          . "$HOME/env.sh"; export CARGO_TARGET_DIR=target/hello
+          cargo build --locked -p vault-ffi -p vault --features vault-ffi/hello-stand-in
+          VAULT_HELLO_TEST=1 make -C VaultKit TARGET=../target/hello/x86_64-pc-windows-gnullvm/debug check
       - name: A walk through it
         if: "!cancelled()"
         shell: pwsh
