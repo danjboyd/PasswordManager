@@ -17,11 +17,11 @@ jobs:
   command:
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - run: rustup show
-      - uses: ilammy/setup-nasm@v1
+      - uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1
       # Nothing to install beside it: the C library goes inside.
       - run: cargo build --locked --release -p vault
         env:
@@ -47,7 +47,7 @@ jobs:
           "clipboard: " + ((Get-Clipboard) -eq "invented-secret")
           & "C:\Program Files\LLVM\bin\llvm-readobj.exe" --coff-imports $v | Select-String "Name: .*dll"
           (Get-Item vault-windows-x64.zip).Length
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: vault-windows-x64
           path: vault-windows-x64.zip
@@ -61,7 +61,7 @@ jobs:
       MSYSTEM: CLANG64
       CHERE_INVOKING: 1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: GNUstep
@@ -74,7 +74,7 @@ jobs:
           if ((Get-FileHash $f).Hash -ne "017FACAD5500CD7490FC58AC97A7961D0E240CD4A49F811977923D671C06D43A") { throw "not what was expected" }
           7z x -y -oC:\gs $f | Out-Null
           del $f
-      - uses: ilammy/setup-nasm@v1
+      - uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1
       - name: What there is
         run: |
           echo "$PATH"; which clang make gnustep-config cargo cmake ninja git || true
@@ -178,7 +178,7 @@ jobs:
         run: |
                     desktop\package\windows\update-test.ps1 (Resolve-Path ..\packager).Path (Resolve-Path pictures).Path
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: msi-logs
           path: |
@@ -193,7 +193,7 @@ jobs:
         shell: pwsh
         run: mkdir -Force pictures | Out-Null
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-pictures
           path: pictures

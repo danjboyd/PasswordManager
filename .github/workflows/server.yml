@@ -28,7 +28,7 @@ jobs:
             arch: arm64
             sha256: c0cd450496eb69283b0415988c4fde8d0a9630589c680cf25e3cc709f02effa4
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - run: rustup show

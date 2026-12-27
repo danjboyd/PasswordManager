@@ -30,6 +30,9 @@ Vault_C_FILES = VTWipe.c
 Vault_INCLUDE_DIRS = -I../VaultKit -I../core/ffi/include \
   -I$(TRELLIS)/Source/View -I$(TRELLIS)/Source/Engine
 Vault_OBJCFLAGS = -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Werror -g
+# The same files from any folder: debug information and the build ID name none.
+Vault_OBJCFLAGS += -ffile-prefix-map=$(abspath $(CURDIR)/..)=/vault
+Vault_CFLAGS += -ffile-prefix-map=$(abspath $(CURDIR)/..)=/vault
 # The TPM's libraries, for a core that was built with --features vault-ffi/tpm.
 TSS := $(shell nm -C $(TARGET)/libvault_ffi.a 2>/dev/null | grep -qm1 'U Esys_Unseal' && \
   pkg-config --libs tss2-esys tss2-tctildr tss2-mu)

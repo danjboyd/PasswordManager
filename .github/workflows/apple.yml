@@ -16,7 +16,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - run: rustup show
@@ -46,13 +46,13 @@ jobs:
             -Backend dmg -SkipBuild -SkipStage -RunSmoke | tail -60
           mac/package/try.sh mac/package/dist/packages/*.dmg target/release/vault
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mac-disk-image
           path: mac/package/dist/packages
           if-no-files-found: ignore
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: mac-pictures
           path: mac/build/pictures
@@ -62,7 +62,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - run: rustup show && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
@@ -116,7 +116,7 @@ jobs:
           import json
           for f in json.load(open('pictures/summary.json')).get('testFailures', []): print('WHY', f.get('testName'), f.get('failureText'))" || true
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: phone-pictures
           path: pictures
