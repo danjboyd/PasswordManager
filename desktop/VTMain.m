@@ -177,8 +177,8 @@ validFrom(NSView *v, BOOL back)
   if ([r isKindOfClass: [NSText class]] && [r isFieldEditor])
     at = (NSView *)[r delegate];
   if (![at isKindOfClass: [NSView class]])
-    return NO;
-  if (at == _searchField)
+    next = _searchField;                 /* nothing has it */
+  else if (at == _searchField)
     next = back && first != nil ? [first previousValidKeyView] : _addButton;
   else if (at == _addButton)
     next = back || first == nil ? _searchField : first;
@@ -249,7 +249,10 @@ validFrom(NSView *v, BOOL back)
       else if (_generated != nil)
         [self replacePassword: nil];
       else if (typing)
-        [self commitEdit];
+        {
+          _backTo = _editing;
+          [self commitEdit];
+        }
       else
         [self copyMain: nil];
       return YES;
@@ -280,7 +283,10 @@ validFrom(NSView *v, BOOL back)
 - (void) escape
 {
   if (_editing != 0 || _generated != nil)
-    [self cancelEdit: nil];
+    {
+      _backTo = _editing != 0 ? _editing : VKFieldPassword;
+      [self cancelEdit: nil];
+    }
   else if ([_selected isEqual: draftKey] && ![[_vault draft] isTouched])
     [self discardDraft: nil];
   else if ([[_searchField stringValue] length] > 0)
@@ -977,6 +983,8 @@ inFours(NSString *number)
     }
   [value setStringValue: text];
   VTAim(l, self, field);
+  if (field == _backTo)
+    _backBox = VTFind(l, @"valueBox");
   VTHide(l, @"show", !(has && hidden) || field == VKFieldOneTimeCode);
   VTHide(l, @"copy", !has || (hidden && field != VKFieldOneTimeCode && field != VKFieldCardCode && !replacing)
        || field == VKFieldSite || field == VKFieldCategory);
@@ -1220,7 +1228,13 @@ textIn(id input)
     return;
   if (_editing != 0 || _generated != nil)
     return;
+  _backBox = nil;
   [self buildCard];
+  /* After Return or Escape in a field, the keyboard is on what it changed. */
+  if (_backBox != nil && [_backBox canBecomeKeyView] && !isTyping([_window firstResponder]))
+    [_window makeFirstResponder: _backBox];
+  _backTo = 0;
+  _backBox = nil;
   /* What had the keyboard may have gone with the old card. */
   if (![[_window firstResponder] isKindOfClass: [NSView class]])
     [_window makeFirstResponder: _searchField];
@@ -1536,8 +1550,12 @@ textIn(id input)
     {
       if ([[[_vault draft] textForField: VKFieldTitle] length] == 0)
         [_window makeFirstResponder: [self draftInput: VKFieldTitle]];
+      else if ([_vault draft].kind == VKKindCard)
+        [_window makeFirstResponder: [self draftInput: VKFieldCardExpiry]];
       else if ([[[_vault draft] textForField: VKFieldOneTimeCode] length] > 0)
         [_window makeFirstResponder: [self draftInput: VKFieldOneTimeCode]];
+      else
+        [_window makeFirstResponder: [self draftInput: VKFieldTitle]];
       return;
     }
   [_asked removeAllObjects];
@@ -2029,6 +2047,8 @@ textIn(id input)
   [_codeDialog setText: words];
   [_codeText setStringValue: code];
   [_printButton setHidden: !VTCanPrint()];
+  if (!VTCanPrint())
+    [_codeDialog setText: [words stringByAppendingString: @" There’s no printer set up here, so write it down."]];
   [_codeDialog beginForWindow: _window completion: ^(NSButton *b) {
     [self->_codeText setStringValue: @""];
     if (b == nil || b != self->_printButton || ![self->_vault isUnlocked])

@@ -45,7 +45,8 @@ xdotool key ctrl+f; type planted-user; sleep 1
 for time in first second; do
   xdotool key ctrl+l; sleep 2
   if look; then echo "FAIL something is left after the $time locking"; bad=1; else echo "ok   nothing is left after the $time locking"; fi
-  type "${words[5]}"; xdotool key Return; sleep 3
+  # With the eye, the passphrase is in a plain field.
+  type "${words[5]}"; xdotool key Tab space; sleep 0.5; xdotool key Return; sleep 3
 done
 # A recovery code opens everything, so a typed one matters more than a password.
 xdotool key ctrl+l; sleep 1; c 440 517

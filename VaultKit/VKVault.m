@@ -1577,6 +1577,29 @@ makesCodes(NSString *text, NSError **error)
   return ok;
 }
 
+/* Digits, a mark between them, and digits is a date, and then it has to be one.
+ * Anything else is the user's own way of writing it. A card can be out of date. */
+static BOOL
+isExpiry(NSString *text, NSError **error)
+{
+  NSScanner *s = [NSScanner scannerWithString: text];
+  NSCharacterSet *digits = [NSCharacterSet characterSetWithCharactersInString: @"0123456789"];
+  NSString *a = nil, *b = nil;
+
+  if (![s scanCharactersFromSet: digits intoString: &a]
+      || ![s scanCharactersFromSet: [NSCharacterSet characterSetWithCharactersInString: @"/-. "] intoString: NULL]
+      || ![s scanCharactersFromSet: digits intoString: &b] || ![s isAtEnd])
+    return YES;
+  /* 2029-09 as well as 09/29. */
+  if ([a length] == 4 && [b length] <= 2)
+    a = b;
+  if ([a length] <= 2 && [a integerValue] >= 1 && [a integerValue] <= 12)
+    return YES;
+  if (error != NULL)
+    *error = VKSaying(VAULT_BAD_ARGUMENT, @"That isn’t a month. Type it as on the card, such as 09/29.");
+  return NO;
+}
+
 static VaultStatus
 setField(VaultEdit *edit, VKField f, NSString *text)
 {
@@ -1624,6 +1647,8 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   if (d.kind == VKKindLogin && [[d textForField: VKFieldOneTimeCode] length] > 0
       && !makesCodes([d textForField: VKFieldOneTimeCode], error))
     return nil;
+  if (d.kind == VKKindCard && !isExpiry([d textForField: VKFieldCardExpiry] ?: @"", error))
+    return nil;
   edit = vault_edit_new();
   s = vault_edit_kind(edit, (VaultKind)d.kind);
   if (s == VAULT_OK)
@@ -1668,6 +1693,8 @@ setField(VaultEdit *edit, VKField f, NSString *text)
       return NO;
     }
   if (f == VKFieldOneTimeCode && [text length] > 0 && !makesCodes(text, error))
+    return NO;
+  if (f == VKFieldCardExpiry && !isExpiry(text, error))
     return NO;
   edit = vault_edit_new();
   s = setField(edit, f, text);

@@ -3,8 +3,8 @@
 #include "vault.h"
 
 @interface VTFirst () <NSTextFieldDelegate>
-@property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton, *printButton, *keepassButton;
-@property (nonatomic, strong) NSTextField *codeField, *serverField, *passphraseField, *againField;
+@property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton, *printButton, *keepassButton, *peekButton;
+@property (nonatomic, strong) NSTextField *codeField, *serverField, *passphraseField, *againField, *passphrasePlain, *againPlain;
 @property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading, *unlockLabel;
 @property (nonatomic, strong) TRDialog *fingerprint, *browserDialog;
 @property (nonatomic, strong) TRBoxView *codeBox, *serverBox, *paper, *otherWay, *helloWay;
@@ -23,6 +23,7 @@
 - (IBAction) unlock: (id)sender;
 - (IBAction) usePassphrase: (id)sender;
 - (IBAction) useHello: (id)sender;
+- (IBAction) peek: (id)sender;
 - (IBAction) forgot: (id)sender;
 @end
 
@@ -85,10 +86,44 @@
   /* Whatever they were for: a recovery code opens the vault. The next screen
      has its own. */
   for (NSTextField *f in @[_codeField ?: (id)@"", _serverField ?: (id)@"", _passphraseField ?: (id)@"",
-                           _againField ?: (id)@"", _codeLabel ?: (id)@"", _strength ?: (id)@""])
+                           _againField ?: (id)@"", _passphrasePlain ?: (id)@"", _againPlain ?: (id)@"", _codeLabel ?: (id)@"", _strength ?: (id)@""])
     if ([f isKindOfClass: [NSTextField class]])
       [f setStringValue: @""];
   _codeField = _serverField = _passphraseField = _againField = _codeLabel = _strength = nil;
+  _passphrasePlain = _againPlain = nil;
+}
+
+/* Trade a field for its other half: one shows dots, one shows what's typed. */
+static void
+trade(NSTextField *__strong *shown, NSTextField *__strong *hidden)
+{
+  NSTextField *was = *shown, *now = *hidden;
+  TRBoxView *box = (TRBoxView *)[was superview];
+
+  if (was == nil || now == nil)
+    return;
+  [now setStringValue: [was stringValue]];
+  [was setStringValue: @""];
+  [now setDelegate: [was delegate]];
+  [now tr_setAccessibilityLabel: [was tr_accessibilityLabel]];
+  [box setHidden: YES forSubview: was];
+  [box setHidden: NO forSubview: now];
+  *shown = now;
+  *hidden = was;
+}
+
+- (IBAction) peek: (id)sender
+{
+  /* What's being typed isn't in the field until it loses the keyboard. */
+  [_window makeFirstResponder: nil];
+  trade(&_passphraseField, &_passphrasePlain);
+  trade(&_againField, &_againPlain);
+  [(TRBoxView *)[_passphraseField superview] layoutTrellisIfNeeded];
+  [sender tr_setAccessibilityLabel: [_passphraseField isKindOfClass: [NSSecureTextField class]]
+    ? @"Show what you type" : @"Hide what you type"];
+  [_window makeFirstResponder: _passphraseField];
+  /* They go on typing, and don't start over. */
+  [[_passphraseField currentEditor] setSelectedRange: NSMakeRange([[_passphraseField stringValue] length], 0)];
 }
 
 /* While choosing a passphrase, how hard it is to guess. */
@@ -470,7 +505,8 @@
       return;
     column = (TRBoxView *)[me->_paper superview];
     [me->_codeButton setEnabled: YES];
-    [me->_problem setStringValue: code != nil ? @"" : [error localizedDescription]];
+    [me->_problem setStringValue: code == nil ? [error localizedDescription]
+      : VTCanPrint() ? @"" : @"There’s no printer set up here, so write the code down."];
     if (code == nil)
       return;
     [me->_codeLabel setStringValue: code];

@@ -807,6 +807,28 @@ main(int argc, char **argv)
       CHECK(v.exists && v.isUnlocked && v.count == 0);
       SAME(v.reminder, @"No recovery code yet");
 
+      /* A card's month has to be one. */
+      d = [v startDraft];
+      [v setDraftKind: VKKindCard];
+      [d setText: @"Card" forField: VKFieldTitle];
+      for (NSString *bad in @[@"13/27", @"00/27", @"2027-13", @"9 / 27 "])
+        {
+          [d setText: bad forField: VKFieldCardExpiry];
+          if (![bad hasPrefix: @"9"])
+            CHECK([v saveDraft: &e] == nil && [[e localizedDescription] hasPrefix: @"That isn’t a month."]);
+        }
+      {
+        NSString *card = [v saveDraft: &e];
+
+        CHECK(card != nil);
+        CHECK(![v setText: @"31/12" forField: VKFieldCardExpiry ofKey: card error: &e]);
+        CHECK([v setText: @"2029-09" forField: VKFieldCardExpiry ofKey: card error: &e]);
+        CHECK([v setText: @"never" forField: VKFieldCardExpiry ofKey: card error: &e]);
+        CHECK([v setText: @"" forField: VKFieldCardExpiry ofKey: card error: &e]);
+        CHECK([v deleteKey: card error: &e]);
+        [v purgeKey: card error: &e];
+      }
+
       /* A draft stays until it's saved or discarded. */
       d = [v startDraft];
       made = [d textForField: VKFieldPassword];

@@ -17,6 +17,8 @@ NS_ASSUME_NONNULL_BEGIN
   NSString *_selected;        /* a key, "draft", or nil */
   NSMutableSet *_revealed;    /* fields, and -1-n for earlier passwords */
   VKField _editing;           /* 0 when nothing is being edited */
+  VKField _backTo;            /* the keyboard goes back there once the card is made anew */
+  NSView *_backBox;
   NSView *_input;             /* its field or text area */
   NSString *_offered;         /* that one, as we made it */
   NSString *_generated;       /* the new password offered while replacing */

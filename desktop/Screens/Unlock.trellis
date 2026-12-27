@@ -7,6 +7,8 @@
       <label id="unlockLabel" class="k" label-for="passphraseField">Passphrase</label>
       <row class="line">
         <field id="passphraseField" class="field" secure="yes"/>
+        <field id="passphrasePlain" class="field" hidden="yes"/>
+        <button id="peekButton" class="icon" bordered="no" icon="vault-eye" a11y-label="Show what you type" action="peek:"/>
         <button id="goButton" kind="primary" action="unlock:">Unlock</button>
       </row>
       <text id="problem" class="problem"/>
@@ -24,6 +26,7 @@
   .k { font-size: 16px; color: var(--tr-cro-muted, GrayText); }
   .line { gap: 12px; align-items: center; }
   .field { flex: 1; height: 36px; min-width: 200px; }
+  .line > .icon { flex: none; width: 34px; height: 34px; color: var(--tr-cro-muted, GrayText); }
   .line > button { height: 36px; }
   .problem { min-height: 48px; margin-top: 6px; font-size: 16px; color: var(--tr-cro-ink, CanvasText); }
 </style>

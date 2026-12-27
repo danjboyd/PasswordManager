@@ -16,11 +16,18 @@
       </column>
       <column class="one">
         <row class="over"><label class="k" label-for="passphraseField">Passphrase</label><spacer/><label id="strength" class="k strength" wraps="no"/></row>
-        <field id="passphraseField" class="field" secure="yes"/>
+        <row class="line">
+          <field id="passphraseField" class="field" secure="yes"/>
+          <field id="passphrasePlain" class="field" hidden="yes"/>
+        </row>
       </column>
       <column class="one">
         <label class="k" label-for="againField">The same again</label>
-        <field id="againField" class="field" secure="yes"/>
+        <row class="line">
+          <field id="againField" class="field" secure="yes"/>
+          <field id="againPlain" class="field" hidden="yes"/>
+          <button id="peekButton" class="icon" bordered="no" icon="vault-eye" a11y-label="Show what you type" action="peek:"/>
+        </row>
       </column>
       <text id="problem" class="problem"/>
       <row class="actions">
@@ -48,7 +55,10 @@
   .k { font-size: 16px; color: var(--tr-cro-muted, GrayText); }
   .over { align-items: center; }
   .strength { min-width: 160px; text-align: right; }
+  .line { gap: 8px; align-items: center; }
+  .icon { flex: none; width: 34px; height: 34px; color: var(--tr-cro-muted, GrayText); }
   .field { height: 36px; min-width: 200px; }
+  .line > .field { flex: 1; }
   .problem { min-height: 40px; font-size: 16px; color: var(--tr-cro-ink, CanvasText); }
   .actions { gap: 12px; justify-content: flex-end; }
   .actions > button { height: 36px; }

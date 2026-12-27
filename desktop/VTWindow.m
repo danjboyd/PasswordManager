@@ -127,7 +127,11 @@ VTFreePart(NSScreen *screen)
   [editor setString: @""];
   _screenOwner = owner;
   [self setDelegate: (id<NSWindowDelegate>)owner];
+  /* Tab starts there when nothing has the keyboard, and the window goes on
+     knowing the last screen's: Return would then press a button nobody sees. */
+  [self setInitialFirstResponder: nil];
   [self setContentView: box];
+  [self setInitialFirstResponder: [box firstKeyView]];
   [owner screenDidAppear];
   return doc;
 }
