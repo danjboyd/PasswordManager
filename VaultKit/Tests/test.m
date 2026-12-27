@@ -4,6 +4,11 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 
+#ifdef _WIN32
+#define setenv(name, value, over) _putenv_s(name, value)
+#define unsetenv(name) _putenv_s(name, "")
+#endif
+
 static int failures;
 
 #define CHECK(ok) do { if (!(ok)) { failures++; \

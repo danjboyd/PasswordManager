@@ -32,19 +32,21 @@ shot 07-two
 keys ^c
 clip
 shot 08-copied
-windrag 300,18,-90,60
+windrag 230,18,-90,60
 rect
 shot 09-moved
-corner 180,120
+place 40,10,760,560
+rect
+corner 140,90
 rect
 shot 10-larger
 corner -500,-420
 rect
 shot 11-smallest
-windbl 300,18
+windbl 230,18
 rect
 shot 12-double-click-title
-windbl 300,18
+windbl 230,18
 rect
 shot 13-back
 keys {F10}
@@ -54,14 +56,14 @@ shot 15-menu-passwords
 keys {ESC}
 keys {ESC}
 win 60,22
+wait 500
 shot 16-menu-by-mouse
 keys {ESC}
 keys %{TAB}
 wait 700
 front
 shot 17-alt-tab
-keys %{TAB}
-wait 700
+vault
 front
 keys ^f
 keys lib
@@ -79,6 +81,18 @@ keys invented passphrase{ENTER}
 wait 4500
 shot 22-open
 run Get-Process Vault, gdnc, gpbs -ErrorAction SilentlyContinue | Format-Table Name, Path, WorkingSet64 -AutoSize | Out-String -Width 200
+# High contrast, on and off again.
+run Add-Type -Namespace W -Name H -MemberDefinition '[StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct HC { public uint n, f; public string s; } [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint a, uint b, ref HC c, uint d);'; $global:h = New-Object W.H+HC; $global:h.n = [Runtime.InteropServices.Marshal]::SizeOf($global:h); $global:h.f = 1; $global:h.s = "High Contrast Black"; [W.H]::SystemParametersInfoW(0x43, $global:h.n, [ref]$global:h, 3)
+wait 4000
+vault
+shot 24-high-contrast
+keys ^n
+shot 25-high-contrast-new
+keys {ESC}
+run $global:h.f = 0; [W.H]::SystemParametersInfoW(0x43, $global:h.n, [ref]$global:h, 3)
+wait 3000
+vault
+shot 26-contrast-off
 keys ^q
 wait 2000
 run "still running: " + @(Get-Process Vault -ErrorAction SilentlyContinue).Count
