@@ -20,5 +20,13 @@ vaultkit-test_TOOL_LIBS = $(TARGET)/libvault_ffi.a $(TSS) $(SYSTEM) -lm
 
 include $(GNUSTEP_MAKEFILES)/tool.make
 
+# Link again when the core changed, or is another one than last time.
+ifneq ($(GNUSTEP_INSTANCE),)
+$(GNUSTEP_OBJ_DIR)/$(GNUSTEP_INSTANCE)$(EXEEXT): $(TARGET)/libvault_ffi.a obj/core-used
+obj/core-used: FORCE
+	@mkdir -p obj; echo '$(TARGET)' | cmp -s - $@ || echo '$(TARGET)' > $@
+FORCE:
+endif
+
 check:: all
 	./obj/vaultkit-test $(abspath $(TARGET))/vault$(EXE)

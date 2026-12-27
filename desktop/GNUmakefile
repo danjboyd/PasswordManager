@@ -35,6 +35,14 @@ Vault_RESOURCE_FILES = Screens $(wildcard Images/*.tiff)
 
 include $(GNUSTEP_MAKEFILES)/application.make
 
+# Link again when the core changed, or is another one than last time.
+ifneq ($(GNUSTEP_INSTANCE),)
+$(APP_FILE): $(TARGET)/libvault_ffi.a obj/core-used
+obj/core-used: FORCE
+	@mkdir -p obj; echo '$(TARGET)' | cmp -s - $@ || echo '$(TARGET)' > $@
+FORCE:
+endif
+
 # The command holds what's copied, so it goes along. make's own copying leaves
 # out screens that changed.
 after-all::
