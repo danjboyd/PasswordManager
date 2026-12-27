@@ -565,8 +565,7 @@ The owner asked for gnustep-packager's updater. It's built into the AppImage and
 
 ## An iPhone with 5,000 entries (Dec 27, 2026)
 
-- **A search shows the first 100** and says how many more there are. Nobody reads further, and making the rows is what takes time.
-- **What it finds lies over the whole list,** which stays as it is underneath. Taking that list apart and making it again cost more than the search.
+- **The list has its first 200 rows,** and gets 200 more each time someone scrolls near the end. The same goes for what a search finds. Making the rows, and working out which of thousands went away, is what takes time. We first kept the whole list under what was found: that was slower still, and VoiceOver found the rows underneath.
 - **The filling extension looks up the page's site first** and gets the rest only when someone searches.
 
 ## What two reviews found (Dec 27, 2026)

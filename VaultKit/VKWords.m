@@ -131,11 +131,16 @@ VKIDOf(NSString *key)
 NSString *
 VKFolded(NSString *s)
 {
+  NSString *apart = [s lowercaseString];
+  NSCharacterSet *accents;
+
+  /* Most are plain, and there can be thousands. */
+  if ([apart canBeConvertedToEncoding: NSASCIIStringEncoding])
+    return apart;
   /* GNUstep has no -stringByFoldingWithOptions:. Take letters apart from
    * their accents, and leave the accents out. */
-  NSString *apart = [[s lowercaseString] decomposedStringWithCanonicalMapping];
-  NSCharacterSet *accents = [NSCharacterSet characterSetWithRange: NSMakeRange(0x300, 0x70)];
-
+  apart = [apart decomposedStringWithCanonicalMapping];
+  accents = [NSCharacterSet characterSetWithRange: NSMakeRange(0x300, 0x70)];
   if ([apart rangeOfCharacterFromSet: accents].location == NSNotFound)
     return apart;
   return [[apart componentsSeparatedByCharactersInSet: accents] componentsJoinedByString: @""];

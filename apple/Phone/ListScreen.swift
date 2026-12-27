@@ -8,25 +8,17 @@ struct ListScreen: View {
     @State private var search = ""
     @State private var adds = false
     @FocusState private var typing: Bool
-    @State private var kept = Kept()
+    @State private var room = ListScreen.page
+    /// Making thousands of rows takes too long for a letter of a search, so the
+    /// list has the first few hundred and gets more as someone scrolls.
+    private static let page = 200
 
     private var vault: VKVault { model.vault }
 
     var body: some View {
-        let whole = kept.whole(search.isEmpty && vault.search.isEmpty ? grouped() : nil)
+        let (some, edge) = start()
         ScrollViewReader { reader in
-            // What a search finds lies over the whole list, which stays as it is:
-            // taking thousands of rows out of it and putting them back is slow.
-            ZStack {
-                Whole(version: kept.version) { list(whole) }
-                    .equatable()
-                    .opacity(search.isEmpty ? 1 : 0)
-                    .allowsHitTesting(search.isEmpty).accessibilityHidden(!search.isEmpty)
-                if !search.isEmpty {
-                    let (some, left) = found()
-                    list(some, left: left)
-                }
-            }
+            list(some, edge: edge)
             .background(Look.canvas)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
                 // Pulling down past the top brings the field, scrolling on puts it away.
@@ -34,7 +26,7 @@ struct ListScreen: View {
                 if y > 60, searches, search.isEmpty, !typing { searches = false }
             }
             .onChange(of: top) {
-                if let first = (search.isEmpty ? whole : found().0).first?.rows.first { withAnimation { reader.scrollTo(first.key, anchor: .bottom) } }
+                if let first = some.first?.rows.first { withAnimation { reader.scrollTo(first.key, anchor: .bottom) } }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
@@ -62,17 +54,18 @@ struct ListScreen: View {
         .onAppear { search = vault.search }
     }
 
-    private func list(_ sections: [Bunch], left: Int = 0) -> some View {
+    private func list(_ sections: [Bunch], edge: String?) -> some View {
         List {
             ForEach(sections, id: \.name) { s in
                 if !s.name.isEmpty {
                     SectionLabel(words: s.name, count: s.count, kind: s.kind)
                         .plainRow(Look.canvas).listRowSeparator(.hidden)
                 }
-                ForEach(s.rows, id: \.key) { row($0) }
+                ForEach(s.rows, id: \.key) { r in
+                    row(r).onAppear { if r.key == edge { room += Self.page } }
+                }
             }
             if sections.isEmpty { nothing }
-            if left > 0 { More(count: left) }
         }
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 10)
@@ -121,7 +114,7 @@ struct ListScreen: View {
         .overlay { Rectangle().stroke(typing ? Look.focus : Look.rule, lineWidth: typing ? 2 : 1) }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(Look.band)
-        .onChange(of: search) { _, now in vault.search = now; vault.userIsHere() }
+        .onChange(of: search) { _, now in room = Self.page; vault.search = now; vault.userIsHere() }
     }
 
     private var nothing: some View {
@@ -138,33 +131,21 @@ struct ListScreen: View {
         }
     }
 
-    /// The whole list, made anew only while nobody searches.
-    private final class Kept {
-        private(set) var version = 0
-        private var all: [Bunch] = []
-        func whole(_ now: [Bunch]?) -> [Bunch] {
-            if let now { all = now; version += 1 }
-            return all
+    /// As much of the list as there's room for, and the row that asks for more:
+    /// one well before the end. Nil if this is all.
+    private func start() -> ([Bunch], String?) {
+        var left = room, out: [Bunch] = [], more = false
+        for b in grouped() {
+            if left > 0 { out.append(Bunch(name: b.name, kind: b.kind, rows: Array(b.rows.prefix(left)), count: b.count)) }
+            more = more || b.rows.count > left
+            left -= min(left, b.rows.count)
         }
-    }
-
-    /// Isn't drawn again while its version is the same.
-    private struct Whole<Rows: View>: View, Equatable {
-        let version: Int
-        @ViewBuilder let rows: () -> Rows
-        var body: some View { rows() }
-        nonisolated static func == (a: Self, b: Self) -> Bool { a.version == b.version }
-    }
-
-    /// The first of what was found, and how many are left.
-    private func found() -> ([Bunch], Int) {
-        let all = grouped()
-        var room = More.most, out: [Bunch] = []
-        for b in all where room > 0 {
-            out.append(Bunch(name: b.name, kind: b.kind, rows: Array(b.rows.prefix(room)), count: b.count))
-            room -= min(room, b.rows.count)
+        var back = Self.page / 2
+        for b in out.reversed() where more {
+            if b.rows.count >= back { return (out, b.rows[b.rows.count - back].key) }
+            back -= b.rows.count
         }
-        return (out, all.reduce(0) { $0 + $1.rows.count } - out.reduce(0) { $0 + $1.rows.count })
+        return (out, nil)
     }
 
     /// By category if there are any, and by kind if not.
