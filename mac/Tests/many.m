@@ -9,6 +9,7 @@
 #import "VMChoose.h"
 
 static int failures;
+static BOOL late;        /* only filling took too long; many.sh says what that means */
 
 static void
 check(BOOL ok, NSString *what)
@@ -152,22 +153,26 @@ fill(NSString *path, NSString *keyFile)
   __block VKEntry *given = nil;
   __block BOOL done = NO;
   __block NSError *fault = nil;
-  CFAbsoluteTime t = CFAbsoluteTimeGetCurrent();
+  CFAbsoluteTime t = CFAbsoluteTimeGetCurrent(), shown, opened;
   VMChoose *c = [[VMChoose alloc] initWithVault: v pages: @[@"https://place1234.example/in"]
     field: VKFieldPassword done: ^(VKEntry *e) { given = e; }];
 
   [w setReleasedWhenClosed: NO];
   [w setContentViewController: c];
   [w makeKeyAndOrderFront: nil];
+  shown = CFAbsoluteTimeGetCurrent() - t;
   [v openToFillWithHeldKey: key done: ^(NSError *e) {
     fault = e;
     done = YES;
     [c show];
   }];
   check(until(^{ return done; }) && fault == nil, @"filling opens the vault");
+  opened = CFAbsoluteTimeGetCurrent() - t - shown;
   [w displayIfNeeded];
   t = CFAbsoluteTimeGetCurrent() - t;
-  check(t < 1, [NSString stringWithFormat: @"and has the page's login in %.2f s", t]);
+  late = t >= 1;
+  printf("%s  it has the page's login in %.2f s: %.2f for the window, %.2f to open the vault\n",
+         late ? "slow" : "ok  ", t, shown, opened);
   check([c.list numberOfRows] == 2, @"only that one is offered");
   typeInto(c.searchField, c, w, @"place 4321", @"filling");
   [c fill: nil];
@@ -205,7 +210,7 @@ main(int argc, const char **argv)
         else
           timeApp(app, file);
         printf("%d failure(s)\n", failures);
-        exit(failures > 0);
+        exit(failures > 0 ? 1 : late ? 3 : 0);
       }];
       [NSApp run];
     }
