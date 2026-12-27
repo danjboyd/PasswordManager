@@ -40,9 +40,10 @@ struct Asks: ViewModifier {
             .sheet(item: $form, onDismiss: { let n = next; next = nil; n?() }) { f in
                 FormSheet(form: f) { typed in next = typed; form = nil }
             }
-            .confirmationDialog(sure?.title ?? "", isPresented: Binding(get: { sure != nil }, set: { if !$0 { sure = nil } }),
-                                titleVisibility: .visible, presenting: sure) { s in
+            // Not a confirmation dialog: those show no way back on iOS 26.
+            .alert(sure?.title ?? "", isPresented: Binding(get: { sure != nil }, set: { if !$0 { sure = nil } }), presenting: sure) { s in
                 Button(s.go, role: s.destroys ? .destructive : nil) { s.action() }
+                Button("Cancel", role: .cancel) {}
             } message: { Text($0.text) }
     }
 }

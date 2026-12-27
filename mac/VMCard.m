@@ -359,7 +359,8 @@ NSString *const VMDraftKey = @"draft";
 {
   NSView *gap = [NSView new];
   NSStackView *foot;
-  NSButton *first, *changed;
+  NSButton *first;
+  NSView *changed;
 
   [gap setContentHuggingPriority: 1 forOrientation: NSLayoutConstraintOrientationHorizontal];
   if ([_vault showsDeleted])
@@ -374,9 +375,16 @@ NSString *const VMDraftKey = @"draft";
 
       first = VMButton(@"Delete", self, @selector(deleteEntry));
       VMFill(first, VMSaffron(), [NSColor blackColor]);
-      changed = VMButton(e.changedText, self, @selector(toggleEarlier:));
-      [changed setBezelStyle: NSBezelStyleAccessoryBarAction];
-      [changed setEnabled: [e.earlier count] > 0];
+      /* A button only if there's something earlier to show. */
+      if ([e.earlier count] > 0)
+        {
+          NSButton *b = VMButton(e.changedText, self, @selector(toggleEarlier:));
+
+          [b setBezelStyle: NSBezelStyleAccessoryBarAction];
+          changed = b;
+        }
+      else
+        changed = VMLabel(e.changedText, [NSFont systemFontOfSize: 12], [NSColor secondaryLabelColor]);
       foot = [NSStackView stackViewWithViews: @[first, changed, gap]];
       if ([[[_vault vaults] filteredArrayUsingPredicate: [NSPredicate predicateWithFormat: @"hasLeft == NO"]] count] > 1)
         [foot insertArrangedSubview: VMButton(@"Move…", nil, @selector(moveEntry:)) atIndex: 1];

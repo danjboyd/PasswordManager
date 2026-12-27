@@ -45,9 +45,9 @@ struct FirstScreen: View {
             copyPath = path
             way = .copy
         }
-        .confirmationDialog("Is this your server?", isPresented: Binding(get: { print != nil }, set: { if !$0 { print = nil } }),
-                            titleVisibility: .visible, presenting: print) { p in
+        .alert("Is this your server?", isPresented: Binding(get: { print != nil }, set: { if !$0 { print = nil } }), presenting: print) { p in
             Button("They match") { recover(p) }
+            Button("Cancel", role: .cancel) {}
         } message: { p in
             Text("Its certificate is its own, so compare it. An invitation from its administrator ends with this:\n\n\(p)")
         }

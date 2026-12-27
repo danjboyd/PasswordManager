@@ -50,8 +50,9 @@ struct EntryScreen: View {
         .sheet(isPresented: $guest) { GuestSheet(key: key) }
         .onChange(of: typing) { _, now in if !now { keep() } }
         .onChange(of: text) { vault.userIsHere() }
-        .confirmationDialog("Delete it forever?", isPresented: $asksPurge, titleVisibility: .visible) {
+        .alert("Delete it forever?", isPresented: $asksPurge) {
             Button("Delete forever", role: .destructive) { if vault.purge(key) { leave() } }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("It can’t be brought back, except from a saved copy made before.")
         }
