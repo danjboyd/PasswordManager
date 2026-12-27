@@ -405,6 +405,7 @@ NSString *const VMDraftKey = @"draft";
       NSButton *keep = VMButton(@"Keep", self, @selector(commit));
 
       _area = [s documentView];
+      VMOlderText(_area);
       [_area setString: text];
       [_area setRichText: NO];
       [_area setFont: VMFont(16, NSFontWeightRegular)];

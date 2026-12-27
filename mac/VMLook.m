@@ -260,3 +260,22 @@ VMFill(NSButton *b, NSColor *fill, NSColor *ink)
 }
 
 @end
+
+void
+VMOlderText(NSTextView *t)
+{
+  (void)[t layoutManager];
+}
+
+@implementation VMWindow
+
+- (NSText *) fieldEditor: (BOOL)make forObject: (id)object
+{
+  NSText *t = [super fieldEditor: make forObject: object];
+
+  if ([t isKindOfClass: [NSTextView class]] && ![object isKindOfClass: [NSSecureTextField class]])
+    VMOlderText((NSTextView *)t);
+  return t;
+}
+
+@end

@@ -17,7 +17,7 @@ static NSString *const waitNames[] = { @"1 minute", @"5 minutes", @"15 minutes",
 
 - (instancetype) initWithVault: (VKVault *)vault
 {
-  NSWindow *w = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 520, 360)
+  NSWindow *w = [[VMWindow alloc] initWithContentRect: NSMakeRect(0, 0, 520, 360)
     styleMask: NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing: NSBackingStoreBuffered defer: YES];
 
   if ((self = [super initWithWindow: w]) == nil)

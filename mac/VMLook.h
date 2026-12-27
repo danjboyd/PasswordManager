@@ -39,4 +39,13 @@ NSButton *VMSymbolButton(NSString *symbol, NSString *says, id target, SEL action
 void VMFill(NSButton *button, NSColor *fill, NSColor *ink);
 NSButton *VMButton(NSString *title, id _Nullable target, SEL _Nullable action);
 
+/* AppKit's newer text system keeps some of what was typed for good: a line of
+ * text and a block hold each other. A view that was asked for its layout manager
+ * uses the older one, which lets go. */
+void VMOlderText(NSTextView *t);
+
+/* A window whose fields are typed in that way. */
+@interface VMWindow : NSWindow
+@end
+
 NS_ASSUME_NONNULL_END

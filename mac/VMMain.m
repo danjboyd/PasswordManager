@@ -45,7 +45,7 @@
 
 - (instancetype) initWithVault: (VKVault *)vault
 {
-  NSWindow *w = [[NSWindow alloc] initWithContentRect: NSMakeRect(0, 0, 900, 600)
+  NSWindow *w = [[VMWindow alloc] initWithContentRect: NSMakeRect(0, 0, 900, 600)
     styleMask: NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
       | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
     backing: NSBackingStoreBuffered defer: YES];
