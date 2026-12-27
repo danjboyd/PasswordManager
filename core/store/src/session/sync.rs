@@ -604,6 +604,22 @@ impl Session {
         Ok(())
     }
 
+    /// Go on with the same server after it moved: to a new machine that has
+    /// another certificate, or to another address. A person must have compared
+    /// `pin`, since a server's name for itself is no secret and proves nothing.
+    ///
+    /// # Errors
+    /// [`Error::NoServer`]. [`Error::Refused`] with `another-server` if it isn't
+    /// the one this vault uses, and then nothing changes. Or as any request.
+    pub fn server_moved(&mut self, wire: &mut dyn Wire, address: &str, pin: &[u8]) -> Result<()> {
+        let old = self.link()?.ok_or(Error::NoServer)?;
+        let new = meet(wire, address, pin)?;
+        if new.id != old.id {
+            return Err(Error::Refused("another-server".into()));
+        }
+        self.set_link(Some(&new))
+    }
+
     /// Connect again after opening this vault with the recovery code, which
     /// makes this a new device that the server doesn't know. The code signs in
     /// and adds it. If the list there has changed meanwhile, the devices added

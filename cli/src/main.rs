@@ -48,6 +48,8 @@ To use the same vault on several computers, through a server of your own:
                                recovery code
   vault recover ADDRESS        On a new computer, if the others are lost: get
                                everything back with only the recovery code
+  vault server-moved [ADDRESS] When your server is on a new machine: trust its new
+                               certificate, once you've compared it
   vault sync                   Send and fetch changes. --server-was-restored
                                confirms that it lost some and sends them again
   vault pair ADDRESS           On a new computer: show a code and wait
@@ -765,6 +767,7 @@ fn run() -> Outcome {
             let mut s = unlock(&a)?;
             server::reconnect(server::on(&mut s, &a)?, &a, rest)
         }
+        "server-moved" => server::moved(&mut unlock(&a)?, &a, rest),
         "sync" => server::sync_all(&mut unlock(&a)?, &a),
         "pair" => server::pair(&a, rest),
         "recover" => server::recover(&a, rest),

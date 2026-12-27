@@ -15,7 +15,7 @@
 
   for (VKServer *v in [self.vault servers])
     {
-      [s appendFormat: @"%@|%@|%@|%@|%@|%ld|%d\n", v.key, v.title, v.stateText, v.problem, v.address, (long)v.state,
+      [s appendFormat: @"%@|%@|%@|%@%d|%@|%ld|%d\n", v.key, v.title, v.stateText, v.problem, v.isStrange, v.address, (long)v.state,
         v.hasRecoveryCode];
       for (VKDevice *d in v.devices)
         [s appendFormat: @"  %@|%@\n", d.key, d.name];
@@ -275,6 +275,12 @@
   [self heading: s.title back: ^{ [self show: nil]; }];
   if ([s.problem length] > 0)
     [self words: s.problem];
+  if (s.isStrange)
+    {
+      [self words: s.strangeText];
+      [self line: @"Certificate" under: @"Not the one from before" buttons: @[
+        [self button: @"Compare…" about: @"the certificate" act: ^{ [self compare: s]; }]]];
+    }
   [self line: s.stateText under: s.address buttons: @[[self button: @"Sync now" about: nil act: ^{ [s syncNow]; }]]];
   [self line: @"Name" under: s.hasName ? s.title : @"None yet" buttons: @[
     [self button: @"Rename…" about: @"the server" act: ^{ [self rename: s]; }]]];
@@ -326,6 +332,13 @@
     if (![self.vault callServer: s.key name: t[0] error: &e])
       [self told: e else: @""];
     [self refresh];
+  }];
+}
+
+- (void) compare: (VKServer *)s
+{
+  [self meet: s.address words: @"A new invitation from whoever runs it ends with this" then: ^(NSString *print) {
+    [s trust: print done: ^(NSError *e) { [self told: e else: @"Your server is trusted again."]; }];
   }];
 }
 

@@ -125,6 +125,8 @@ pub struct Https {
     address: String,
     agent: ureq::Agent,
     seen: Arc<Seen>,
+    /// Whether it must show one certificate and no other.
+    pinned: bool,
 }
 
 impl Https {
@@ -154,6 +156,7 @@ impl Https {
                 DefaultResolver::default(),
             ),
             seen,
+            pinned: !pin.is_empty(),
         })
     }
 
@@ -199,6 +202,7 @@ impl Https {
 
     fn explain(&self, e: &ureq::Error) -> Error {
         match self.seen.refused() {
+            Some(_) if self.pinned => offline("it has another certificate than before"),
             Some(_) => offline("its certificate isn't one this vault trusts"),
             None => offline(e.to_string()),
         }

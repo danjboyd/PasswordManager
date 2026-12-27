@@ -99,7 +99,10 @@
   size_t unsent = 0, waited = _unsent;
   VKVault *vault = _vault;
   NSString *people = [vault peopleShown];
+  BOOL strange = r.status == VAULT_OFFLINE && [r.reason rangeOfString: @"another certificate"].length > 0;
+  BOOL turned = strange != _isStrange;
 
+  _isStrange = strange;
   switch (r.status)
     {
       case VAULT_OK:
@@ -161,7 +164,7 @@
         ? @"The server was put back. %lu change was sent again."
         : @"The server was put back. %lu changes were sent again.", (unsigned long)r.sent]];
     }
-  if (r.fetched > 0 || r.sent > 0 || before != _state || waited != _unsent
+  if (r.fetched > 0 || r.sent > 0 || before != _state || turned || waited != _unsent
       || ![people isEqual: [vault peopleShown]]
       || ![problem isEqual: _problem])
     {
@@ -195,6 +198,26 @@
       case VKSyncSignIn: return @"Sign in at work again";
     }
   return @"";
+}
+
+- (NSString *) strangeText
+{
+  return @"What answers at this address has another certificate than your server had, so nothing"
+    @" is sent. On someone else’s network that’s no surprise. If your server is on a new machine"
+    @" now, compare the certificate to go on.";
+}
+
+- (void) trust: (NSString *)fingerprint done: (VKDone)done
+{
+  NSString *pin = [fingerprint copy];
+
+  [self ask: ^(VaultServer *server) {
+    return vault_server_moved(server, [pin UTF8String]);
+  } done: ^(NSError *error) {
+    if (error == nil)
+      [self connected];
+    done(error);
+  }];
 }
 
 - (void) syncNow

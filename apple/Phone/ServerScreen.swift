@@ -155,6 +155,12 @@ struct ServerScreen: View {
 
         PageTitle(s.title)
         if !s.problem.isEmpty { Sentence(s.problem) }
+        if s.isStrange {
+            Sentence(s.strangeText)
+            FactRow(title: "Certificate", under: "Not the one from before") {
+                Button("Compare…") { compare(s) }.buttonStyle(CroButton())
+            }
+        }
         FactRow(title: s.stateText, under: s.address ?? "") {
             switch s.state {
             case .signIn: Button("Sign in…") { reach.signIn(s) }.buttonStyle(CroButton(family: .petrol)).disabled(vault.isSigningIn)
@@ -197,6 +203,12 @@ struct ServerScreen: View {
             FactRow(title: "Stop using it here", under: "Its passwords leave this iPhone") {
                 Button("Remove…") { drop(s) }.buttonStyle(CroButton(family: .saffron))
             }
+        }
+    }
+
+    private func compare(_ s: VKServer) {
+        reach.meet(s.address ?? "", "A new invitation from whoever runs it ends with this") { p in
+            s.trust(p) { words = $0.isEmpty ? "Your server is trusted again." : $0; model.look() }
         }
     }
 

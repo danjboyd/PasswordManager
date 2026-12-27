@@ -378,6 +378,10 @@ VaultStatus vault_server_join(const VaultServer *server, VaultBytes invitation);
 /* Reach a server for the first time. The fingerprint is empty if its
  * certificate is one this computer trusts. Otherwise a person must compare it. */
 VaultStatus vault_meet(const char *address, VaultText **fingerprint);
+/* The server has another certificate, since it's on a new machine: go on with it
+ * once a person has compared vault_meet's fingerprint. VAULT_REFUSED with
+ * "another-server" if it isn't the one this vault uses. */
+VaultStatus vault_server_moved(const VaultServer *server, const char *fingerprint);
 /* Connect a vault again that was brought back with its recovery code. */
 VaultStatus vault_server_reconnect(const VaultServer *server,
                                    const char *address, const char *fingerprint,

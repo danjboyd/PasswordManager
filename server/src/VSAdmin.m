@@ -609,7 +609,12 @@ restore(ALNPg *db)
   NSString *pageNow = now == nil ? nil : [[db executeQuery: @"SELECT page FROM server"
     parameters: @[] error: NULL] firstObject][@"page"];
 
-  if (now != nil && !flag(@"--yes"))
+  /* A new machine in place of one that's gone: nobody has joined it, so it
+   * becomes the server in the backup, at its own address. */
+  BOOL fresh = now != nil && [[[db executeQuery: @"SELECT count(*) AS n FROM users" parameters: @[]
+    error: NULL] firstObject][@"n"] integerValue] == 0;
+
+  if (now != nil && !fresh && !flag(@"--yes"))
     {
       char answer[8] = "";
 
@@ -669,11 +674,12 @@ restore(ALNPg *db)
             @" RAISE EXCEPTION 'this backup is from before an earlier restore, and devices have moved on"
             @" since. They have already sent back what they had. Use a newer backup'; END IF; END $$;\n"];
           /* It must stay the server its people know, at its address today. */
-          [after appendFormat: @"DO $$ BEGIN IF (SELECT id FROM server) <> %@ THEN"
-            @" RAISE EXCEPTION 'this backup is from another server'; END IF; END $$;\n",
-            literal(now[@"id"])];
-          [after appendFormat: @"UPDATE server SET name = %@, address = %@, pin = %@,"
-            @" restores = greatest(restores, %@);\n", quoted(now[@"name"]), quoted(now[@"address"]),
+          if (!fresh)
+            [after appendFormat: @"DO $$ BEGIN IF (SELECT id FROM server) <> %@ THEN"
+              @" RAISE EXCEPTION 'this backup is from another server'; END IF; END $$;\n"
+              @"UPDATE server SET name = %@;\n", literal(now[@"id"]), quoted(now[@"name"])];
+          [after appendFormat: @"UPDATE server SET address = %@, pin = %@,"
+            @" restores = greatest(restores, %@);\n", quoted(now[@"address"]),
             literal(now[@"pin"]), now[@"restores"]];
           /* Someone shut out since the backup stays out. */
           for (NSDictionary *u in [db executeQuery: @"SELECT id FROM users WHERE disabled"
@@ -697,12 +703,15 @@ restore(ALNPg *db)
       if ((status = migrate(db)) != 0)
         return status;
       /* Who may come in is as it was a moment ago, not as it was then. */
-      if (signInNow != nil)
+      if (signInNow != nil && !fresh)
         [db executeCommand: @"UPDATE server SET sign_in = $1" parameters: @[ signInNow ] error: NULL];
       if (pageNow != nil)
         [db executeCommand: @"UPDATE server SET page = $1" parameters: @[ pageNow ] error: NULL];
       say(@"Put back %@.\nEach device now asks its owner to confirm, and sends again what the"
           @" backup lacks.\nInvitations made before don't work any more.", [file lastPathComponent]);
+      if (fresh && [now[@"pin"] length] > 0)
+        say(@"This server has another certificate than the old one. Each device asks its owner"
+            @" to compare it\nwith the end of a new invitation: make one with vaultserver invite.");
       return 0;
     }
   @finally

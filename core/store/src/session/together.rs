@@ -849,6 +849,29 @@ impl Together {
         self.main.list_server(&name, &link)
     }
 
+    /// As [`Session::server_moved`], and say so to this person's other
+    /// computers if they hear about this server.
+    ///
+    /// # Errors
+    /// As [`Session::server_moved`].
+    pub fn server_moved(
+        &mut self,
+        place: Place,
+        wire: &mut dyn super::sync::Wire,
+        address: &str,
+        pin: &[u8],
+    ) -> Result<()> {
+        let s = self.at_mut(place)?;
+        let old = s.link()?.ok_or(Error::NoServer)?;
+        s.server_moved(wire, address, pin)?;
+        if place != Place::MAIN
+            && let Some(link) = self.at(place)?.link()?
+        {
+            self.main.relist_server(&old.address, &link)?;
+        }
+        Ok(())
+    }
+
     /// Servers this person uses on other computers, and not here.
     #[must_use]
     pub fn elsewhere(&self) -> Vec<Elsewhere> {
@@ -920,6 +943,20 @@ impl Session {
                 self.add(vault, fill).map(drop)
             }
         }
+    }
+
+    /// Bring a server on that list up to date after it moved.
+    fn relist_server(&mut self, was: &str, link: &Link) -> Result<()> {
+        let all = self.server_list();
+        let Some(e) = all.iter().find(|e| e.address == was) else {
+            return Ok(());
+        };
+        let pin = super::sync::hex(&link.pin);
+        self.edit(e.id, |e| {
+            e.set_sites(&[&link.address]);
+            e.set_text(field::TEXT, &pin);
+        })
+        .map(drop)
     }
 
     /// Whether a change is still an entry's newest.

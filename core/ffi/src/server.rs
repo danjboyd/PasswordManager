@@ -9,7 +9,7 @@ use vault_store::Error;
 use vault_store::pairing::{Asking, Pairing};
 use vault_store::session::relay::{Relay, Step};
 use vault_store::session::send::Waiting;
-use vault_store::session::sync::{Reply, Synced, Wire};
+use vault_store::session::sync::{Link, Reply, Synced, Wire};
 use vault_sync::{Https, Invitation, Notices};
 use vault_verify::DeviceType;
 
@@ -20,7 +20,8 @@ pub struct VaultServer {
     pub(crate) session: Arc<Shared>,
     /// Which server's file it's for.
     pub(crate) place: Place,
-    line: Mutex<Option<Https>>,
+    /// Kept open, for the address and certificate that the vault had then.
+    line: Mutex<Option<(Link, Https)>>,
     reason: Mutex<Option<VaultText>>,
 }
 
@@ -83,12 +84,14 @@ impl<F: Fn() -> bool, W: Wire + Clone + Send + 'static> Wire for Patient<F, W> {
 impl VaultServer {
     /// The connection to this vault's server.
     pub(crate) fn line(&self) -> Outcome<Https> {
-        if let Some(l) = &*held(&self.line) {
+        let link = self.with(|s| s.link())??.ok_or(VaultStatus::NoServer)?;
+        if let Some((for_, l)) = &*held(&self.line)
+            && (&for_.address, &for_.pin) == (&link.address, &link.pin)
+        {
             return Ok(l.clone());
         }
-        let link = self.with(|s| s.link())??.ok_or(VaultStatus::NoServer)?;
         let line = Https::new(&link.address, &link.pin)?;
-        *held(&self.line) = Some(line.clone());
+        *held(&self.line) = Some((link, line.clone()));
         Ok(line)
     }
 
@@ -262,6 +265,23 @@ pub unsafe extern "C" fn vault_meet(
             let (_, pin) = Https::meet(&at)?;
             Ok(VaultText(Blob::from(hex(&pin).as_bytes())))
         })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_server_moved(
+    server: *const VaultServer,
+    fingerprint: *const c_char,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (server, pin) = unsafe { (object(server)?, unhex(string(fingerprint)?)?) };
+        let old = server.with(|s| s.link())??.ok_or(VaultStatus::NoServer)?;
+        let mut w = server.patient(Https::new(&old.address, &pin)?);
+        let mut s = server.session.open()?;
+        let r = s.server_moved(server.place, &mut w, &old.address, &pin);
+        drop(s);
+        server.told(r)
     })
 }
 

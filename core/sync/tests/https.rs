@@ -45,9 +45,12 @@ fn only_the_named_certificate_is_trusted() {
     assert_eq!(ask(&mut w), good);
     assert_eq!(ask(&mut w), good);
     // Another server's certificate, and no pin at all.
-    for pin in [&two.pin[..], &[]] {
+    for (pin, says) in [
+        (&two.pin[..], "another certificate"),
+        (&[], "one this vault trusts"),
+    ] {
         let why = ask(&mut Https::new(&one.address, pin).unwrap()).unwrap_err();
-        assert!(why.contains("certificate"), "{why}");
+        assert!(why.contains(says), "{why}");
     }
     assert!(Https::new(&one.address, &[1, 2]).is_err());
     // Meeting finds the fingerprint, for the other computer to confirm.

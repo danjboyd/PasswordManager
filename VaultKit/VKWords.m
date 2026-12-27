@@ -180,6 +180,9 @@ VKServerError(VaultStatus s, NSString *reason)
     say = @"No computer is waiting with that code. Check it, or start again there.";
   else if (s == VAULT_REFUSED && [reason isEqual: @"auth"])
     say = @"The server doesn’t let this " VK_HERE @" in.";
+  else if (s == VAULT_REFUSED && [reason isEqual: @"another-server"])
+    say = @"That isn’t your server. If it’s a new machine in its place, whoever runs it has to put"
+      @" back a backup there first.";
   else if (s == VAULT_REFUSED && [reason isEqual: @"busy"])
     say = @"The server has had too many tries. Wait a minute and try again.";
   else if (s == VAULT_OFFLINE)

@@ -39,10 +39,10 @@ connect() { # two computers, the first with the invitation
   printf '%s\n%s\n' "$pass" "$code" | v a.db allow --yes >/dev/null || no allow
   wait
 }
-restored() {
+restored() { # with a name for the entry that shows it works
   echo "$pass" | v a.db sync --server-was-restored >/dev/null
   echo "$pass" | v b.db sync --server-was-restored >/dev/null
-  works 'After a restore'
+  works "${1:-After a restore}"
 }
 server() { # its command, wherever it is
   if [ -d ~/container ]; then
@@ -126,6 +126,7 @@ case $step in
   lost)
     # The first machine is gone, with everything on it but this backup.
     vault=$(realpath "$2") kept=$(realpath "$3")
+    [ -s a.db ] && [ -s b.db ] || no "a.db and b.db from the first machine aren't here"
     start=$SECONDS
     sudo apt-get update -q >/dev/null
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$(realpath "$1")" >apt.log 2>&1 || { tail apt.log; no install; }
@@ -135,7 +136,15 @@ case $step in
     ok "a new server at the old address isn't trusted: $(tail -1 sync.log)"
     sudo vaultserver restore "$kept" --yes >restore.log 2>&1 || { cat restore.log; no restore; }
     sudo vaultserver doctor >doctor.log || { cat doctor.log; no doctor; }
-    restored
+    # Its certificate is new, so each computer asks its owner first.
+    if echo "$pass" | v a.db sync >sync.log 2>&1; then no "a computer trusted another certificate by itself"; fi
+    sudo vaultserver invite | grep -Eo 'https://[^ ]+#[^ ]+' | head -1 >invitation
+    end=$(sed 's/.*[.]//' invitation | tr a-f A-F)
+    for f in a.db b.db; do
+      echo "$pass" | v $f server-moved --yes >moved.log 2>&1 || { cat moved.log; no server-moved; }
+      grep -q "$end" moved.log || { cat moved.log; no "the invitation doesn't end with the fingerprint"; }
+    done
+    restored 'On a new machine'
     ok "everything is back on a new machine after $((SECONDS - start)) s"
     ;;
   remove)

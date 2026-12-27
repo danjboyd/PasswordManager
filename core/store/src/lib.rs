@@ -99,6 +99,10 @@ impl core::fmt::Display for Error {
                 "it's time to sign in to your work account again. Until then nothing syncs. \
                  With the command, that's: vault sign-in",
             ),
+            Self::Refused(code) if code == "another-server" => f.write_str(
+                "that isn't the server this vault uses. If it's a new machine in its place, its \
+                 administrator has to put back a backup there first",
+            ),
             Self::Refused(code) if code == "linked" => f.write_str(
                 "that work account goes with another vault on this server, or this vault with \
                  another account. If you lost the other vault, ask the administrator for: \

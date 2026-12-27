@@ -568,6 +568,15 @@ The owner asked for gnustep-packager's updater. It's built into the AppImage and
 - **The list has its first 200 rows,** and gets 200 more each time someone scrolls near the end. The same goes for what a search finds. Making the rows, and working out which of thousands went away, is what takes time. We first kept the whole list under what was found: that was slower still, and VoiceOver found the rows underneath.
 - **The filling extension looks up the page's site first** and gets the rest only when someone searches.
 
+## When the server's machine is lost (Dec 27, 2026)
+
+We tried it: two computers, a server that's gone, and last night's backup on a new machine. `server/package/machine-test.sh lost` does it again. It didn't work before, for two reasons.
+
+- **A new server refused the backup,** as one from another server, because setup gives each one an identity. One that nobody has joined yet now takes over the identity in the backup.
+- **Nothing in Vault could accept a new certificate.** Now the Server page says that something else answers at that address, and offers to compare. It's quiet, and the state stays "Offline", since the same thing happens on someone else's network. Vault goes on only if a person says that the fingerprint matches and the server names itself as the same one. The command is `vault server-moved`, which can also take a new address.
+- **A server's name for itself proves nothing,** since it's no secret. The person's comparison is what counts. Someone who gets it wrong gives that machine nothing it can read, but it can hold changes back.
+- **The backup doesn't hold the server's certificate and key.** With them, whoever finds a backup could pose as the server. `server/README.md` says how to keep them apart.
+
 ## What two reviews found (Dec 27, 2026)
 
 One agent attacked the core and one the apps, with proofs. They aren't an outside review either. All of this is fixed, with tests where a test can show it (`core/store/tests/reviews.rs`, `core/convert/tests/limits.rs`, `VaultKit/Tests/test.m`, `desktop/Tests/memory`).

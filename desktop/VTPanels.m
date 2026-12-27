@@ -201,6 +201,12 @@ take(NSTextField *f)
       [lines addSubview: [self fact: @"State" value: server.stateText button: nil action: NULL tag: 0]];
       if ([server.problem length] > 0)
         [lines addSubview: [self sentence: server.problem]];
+      if (server.isStrange)
+        {
+          [lines addSubview: [self sentence: server.strangeText]];
+          [lines addSubview: [self fact: @"Certificate" value: @"Not the one from before"
+                                 button: @"Compare…" action: @selector(compareCertificate:) tag: 0]];
+        }
     }
   if (several && address != nil)
     {
@@ -531,6 +537,20 @@ take(NSTextField *f)
     [server reconnectTo: address fingerprint: print recoveryCode: code done: ^(NSError *error) {
       if ([self check: error == nil error: error])
         [self->_vault say: @"Connected again."];
+      [self rebuildLater];
+    }];
+  }];
+}
+
+- (IBAction) compareCertificate: (id)sender
+{
+  VKServer *server = [self server];
+
+  [self meet: server.address words: @"A new invitation from whoever runs it ends with this"
+        then: ^(NSString *print) {
+    [server trust: print done: ^(NSError *error) {
+      if ([self check: error == nil error: error])
+        [self->_vault say: @"Your server is trusted again."];
       [self rebuildLater];
     }];
   }];

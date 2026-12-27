@@ -474,6 +474,21 @@ pub fn reconnect(s: &mut Session, a: &Args, words: &[String]) -> Outcome {
     Ok(())
 }
 
+/// The same server, on another machine or at another address.
+pub fn moved(t: &mut Together, a: &Args, words: &[String]) -> Outcome {
+    let place = which(t, a)?;
+    let old = t
+        .at(place)?
+        .link()?
+        .ok_or("this vault has no server yet. Connect it with: vault join")?;
+    let at = words.first().unwrap_or(&old.address);
+    let (mut w, pin) = meet(at, a.yes)?;
+    let at = w.address().to_owned();
+    t.server_moved(place, &mut w, &at, &pin)?;
+    println!("This vault now trusts the server at {at}. Next: vault sync");
+    Ok(())
+}
+
 pub fn sync(s: &mut Session, restored: bool) -> Outcome {
     let mut w = need(s)?;
     let done = if restored {

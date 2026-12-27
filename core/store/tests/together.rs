@@ -283,6 +283,43 @@ fn other_computers_hear_about_servers() {
 }
 
 #[test]
+fn a_server_moves_to_a_new_machine() {
+    let (home, work) = (Lab::new(), Lab::new());
+    let (mut t, place) = both(&home, &work);
+    home.sync(t.main_mut());
+    let s = home.pair(t.main_mut(), "Laptop");
+    let mut laptop = Together::new(&home.path("Laptop"), s).unwrap();
+    let new = "https://new";
+
+    // Another server doesn't get in, whatever certificate it has.
+    let e = t.server_moved(place, &mut home.line(), WORK, &[8; 32]);
+    assert!(matches!(e, Err(Error::Refused(c)) if c == "another-server"));
+    let link = |t: &Together, p| t.at(p).unwrap().link().unwrap().unwrap();
+    assert_eq!(link(&t, place).pin, [7; 32]);
+
+    t.server_moved(place, &mut work.line(), new, &[8; 32])
+        .unwrap();
+    let l = link(&t, place);
+    assert_eq!((&*l.address, &l.pin[..]), (new, &[8; 32][..]));
+    add(t.at_mut(place).unwrap(), "Badge", "b");
+    work.sync(t.at_mut(place).unwrap());
+    // The other computer hears where it is now, and of one server, not two.
+    home.sync(t.main_mut());
+    home.sync(laptop.main_mut());
+    let known = laptop.elsewhere();
+    assert_eq!(known.len(), 1);
+    assert_eq!((&*known[0].address, &known[0].pin[..]), (new, &[8; 32][..]));
+
+    // The main one too, and a vault without a server says so.
+    t.server_moved(Place::MAIN, &mut home.line(), "https://home", &[])
+        .unwrap();
+    assert_eq!(link(&t, Place::MAIN).address, "https://home");
+    let third = t.start("Third", "Computer A").unwrap();
+    let e = t.server_moved(third, &mut home.line(), new, &[]);
+    assert!(matches!(e, Err(Error::NoServer)));
+}
+
+#[test]
 fn others_cant_put_a_server_on_the_list() {
     let lab = Lab::new();
     let mut ann = lab.first();

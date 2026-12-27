@@ -247,6 +247,13 @@ typedef void (^VKDone)(NSError *_Nullable error);
 @property (readonly) NSString *stateText;
 /* What stopped it and what to do, in sentences. Empty unless it's stopped. */
 @property (readonly) NSString *problem;
+/* What answers at its address has another certificate than before, so nothing is
+ * sent. It can be a new machine in place of the old one, or another network's.
+ * Show -strangeText and offer to look: -[VKVault meetServer:done:] gives the
+ * fingerprint, a person compares it, and -trust:done: goes on with it. */
+@property (readonly) BOOL isStrange;
+@property (readonly) NSString *strangeText;
+- (void) trust: (NSString *)fingerprint done: (VKDone)done;
 - (void) syncNow;
 /* An owner said that the server was put back from a backup. */
 - (void) confirmRestored;
