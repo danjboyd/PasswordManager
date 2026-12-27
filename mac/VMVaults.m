@@ -1,4 +1,5 @@
 /* The vaults, who's in one, and what to change after someone left it. */
+#import "VMMain.h"
 #import "VMPage.h"
 
 static NSString *

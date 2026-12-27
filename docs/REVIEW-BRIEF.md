@@ -20,6 +20,22 @@ A finding is useful even if it only says that the table claims too much.
    another reader, and `format/` has one in Python that shares no code with ours.
 3. [SERVER.md](../format/SERVER.md), for pairing, signing in, restoring and sending.
 4. [DECISIONS.md](../DECISIONS.md), for where we left the spec and why.
+5. [MUSTS.md](MUSTS.md): every requirement in the spec, with the test that shows it or a
+   plain "gap".
+
+## Start here
+
+With Rust installed, and `keepassxc` for the tests that compare with it:
+
+```sh
+cargo test --workspace -- --skip any_step          # the core and the command
+cargo test -p vault-store --test removed --test musts   # what the server may not undo
+fuzz/run.sh server 60                              # needs cargo-fuzz and clang
+```
+
+Then the first three rows below, with `core/verify/src/vault.rs` open. If you have one day,
+spend it on questions 1, 2 and 4. `server/test-server.sh` starts a server for the tests
+that want a real one: set `VAULT_SERVER_TEST` to its full path.
 
 ## What matters most
 
@@ -27,16 +43,17 @@ A finding is useful even if it only says that the table claims too much.
 | --- | --- | --- | --- |
 | 1 | Checking a person's list of devices and a vault's log | `core/verify` | 1,400 lines |
 | 2 | Pairing a new computer through a server that lies | `core/store/src/pairing.rs` | 280 |
-| 3 | Sync: what a server can hide, repeat or reorder | `core/store/src/session/sync.rs` | 1,300 |
-| 4 | Sharing, and company recovery | `core/store/src/session/shared.rs`, `company.rs` | 530 |
-| 5 | Keys: making, wrapping and replacing them | `core/store/src/keyring.rs`, `seal.rs`, `core/crypto-use` | 1,100 |
-| 6 | Several servers beside each other | `core/store/src/session/together.rs` | 900 |
+| 3 | Sync: what a server can hide, repeat or reorder | `core/store/src/session/sync.rs` | 1,500 |
+| 4 | Sharing, and company recovery | `core/store/src/session/shared.rs`, `core/store/src/company.rs` | 730 |
+| 5 | Keys: making, wrapping and replacing them | `core/store/src/keyring.rs`, `seal.rs`, `core/crypto-use` | 1,200 |
+| 6 | Several servers beside each other | `core/store/src/session/together.rs` | 970 |
 | 7 | Unlocking, saved copies and the recovery code | `core/store/src/session.rs`, `copy.rs` | 1,700 |
-| 8 | Sending one password to a browser | `core/send`, `core/store/src/session/send.rs` | 460 |
+| 8 | Sending one password to a browser | `core/send`, `core/store/src/session/send.rs` | 480 |
 | 9 | Work accounts, over Arlen's OpenID Connect client | `core/sync/src/signin.rs`, `server/src/VSSignIn.m` | 480 |
-| 10 | The server's own checks and its limits | `server/` | 2,900 |
-| 11 | Unlocking with hardware, and filling passwords in | `core/store/src/session/pin.rs`, `held.rs`, `core/pin`, `apple/Shared/Keeper.swift`, `mac/VMKeeper.m` | 1,300 |
-| 12 | The C interface, the only `unsafe` code besides the server's | `core/ffi` | 2,600 |
+| 10 | The server's own checks and its limits | `server/` | 3,600 |
+| 11 | Unlocking with hardware, and filling passwords in | `core/store/src/session/pin.rs`, `held.rs`, `core/pin`, `core/hello`, `apple/Shared/Keeper.swift`, `mac/VMKeeper.m` | 1,300 |
+| 12 | The C interface, the only `unsafe` code besides the server's | `core/ffi` | 3,800 |
+| 13 | Fetching a new version, over gnustep-packager's updater | `desktop/VTUpdate.m` | 380 |
 
 Encryption, signatures and locked memory come from
 [OpenVault](https://github.com/danjboyd/OpenVault) at a fixed commit, over aws-lc-rs
@@ -95,6 +112,12 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 16. **After locking.** We search each app's memory for planted names and passwords, and throw
    away or push out what the toolkits keep (DECISIONS.md, "What stays in memory after
    locking"). What would you look for that we don't?
+17. **Windows Hello** (`core/hello`). Hello only signs. After the passphrase, the vault's key
+   stays in memory, sealed under a key made from Hello's signature. Is that better than
+   asking for the passphrase, given what another program of the same user can do?
+18. **New versions.** The feed and the file are signed with one Ed25519 key that the owner
+   will keep. An older version is refused. What does a stolen key give, and what should
+   someone do then?
 
 ## What we've done ourselves
 
@@ -104,18 +127,19 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 - The vault file and the server's database, stopped dead at each write step.
 - Five security reviews of our own code, on December 24 and 25, 2026. DECISIONS.md lists
   what they found. Three of the findings were critical, which is why we want an outside one.
-- A search of the apps' memory after locking, on Linux and macOS.
+- A search of the apps' memory after locking, on Linux, macOS and Windows.
 - Coverage-guided fuzzing of every format, import and server answer (`fuzz/`).
 - Test vectors, and the separate Python reader.
 - `cargo deny` for known faults in what we use. `cargo vet` is set up, but passes only
-  because we listed what nobody has audited: 292 crates.
+  because we listed what nobody has audited: 297 crates.
 
 ## What isn't there yet
 
 - The page that receives a password works on a branch, and waits for a change in OpenVault.
 - The Mac and iPhone apps have run only on GitHub's Macs and in Apple's simulator. Touch ID
   and Face ID haven't been tried on real hardware, and neither has a physical TPM.
-- Windows Hello, and signed releases.
+- Windows Hello is built and off by default. It has met only a stand-in, not real hardware.
+- Updating is built and switched off: there's no release key and no signed release yet.
 
 A review now would cover the core before more is built on it. The apps would need their own.
 

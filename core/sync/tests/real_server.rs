@@ -175,6 +175,38 @@ fn a_restored_backup_loses_nothing() {
     assert!(a.check().unwrap().problems.is_empty());
 }
 
+/// "The secret works once, expires in 10 minutes and MUST NOT pass through the server."
+#[test]
+fn a_pairing_code_works_once_and_not_after_ten_minutes() {
+    let Some(server) = Server::start() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = server.first(&dir.path().join("a"));
+    let (mut w, pin) = Https::meet(&server.proxy.address).unwrap();
+    let start = |w: &mut Https| {
+        vault_store::pairing::Pairing::start(w, &server.proxy.address, &pin, "B").unwrap()
+    };
+    let late = start(&mut w);
+    let lasts = "SELECT extract(epoch FROM expires - now())::int BETWEEN 590 AND 600 FROM pairings";
+    assert_eq!(server.sql(lasts).trim(), "t");
+    server.sql("UPDATE pairings SET expires = now()");
+    assert!(a.asking(&mut server.line(), late.code()).is_err());
+
+    let once = start(&mut w);
+    let asking = a.asking(&mut server.line(), once.code()).unwrap();
+    a.accept(&mut server.line(), &asking).unwrap();
+    // Someone who saw the code comes second, before and after the computer has its answer.
+    assert!(a.accept(&mut server.line(), &asking).is_err());
+    let b = dir.path().join("b");
+    assert!(once.finish(&mut w, &b, PASS, COST).unwrap().is_some());
+    assert!(a.accept(&mut server.line(), &asking).is_err());
+    // The server never saw the code.
+    let all = server.sql("SELECT coalesce(string_agg(p::text, ' '), '') FROM pairings p");
+    let digits = |s: &str| s.replace('-', "").to_lowercase();
+    assert!(!digits(&all).contains(&digits(once.code())));
+}
+
 #[test]
 fn a_removed_computer_and_strangers_are_shut_out() {
     let Some(server) = Server::start() else {
