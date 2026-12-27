@@ -29,7 +29,7 @@ NS_ASSUME_NONNULL_BEGIN
   BOOL _building;
   BOOL _passing;              /* rows go by, and only the last one's card is wanted */
   BOOL _typing;               /* in the search field: it brings the list along itself */
-  /* "server", "servers", "add-server", "locking", "health", "vaults", "people",
+  /* "server", "servers", "add-server", "locking", "update", "health", "vaults", "people",
    * "seen", or nil */
   NSString *_panel;
   NSString *_panelVault;      /* whose people "people" shows */
@@ -143,6 +143,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) letInComputer: (nullable id)sender;
 - (IBAction) removeComputer: (nullable id)sender;
 - (IBAction) pickLockAfter: (nullable id)sender;
+- (IBAction) lookForUpdate: (nullable id)sender;
+- (IBAction) lookDaily: (nullable id)sender;
+- (IBAction) showNotes: (nullable id)sender;
 - (IBAction) changePassphrase: (nullable id)sender;
 - (IBAction) connectWork: (nullable id)sender;
 - (IBAction) openPageAgain: (nullable id)sender;

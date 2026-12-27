@@ -1,0 +1,27 @@
+# After update-test.ps1 installed 0.0.1, with the vault that the walk made.
+run $l = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter Vault.lnk; Start-Process $l[0].FullName
+wait 12000
+vault
+place 40,10,902,700
+keys invented passphrase{ENTER}
+wait 4500
+keys {F10}
+keys {DOWN}{DOWN}{DOWN}{DOWN}{RIGHT}{DOWN}{DOWN}
+shot u1-menu
+keys {ENTER}
+wait 1000
+shot u2-card
+win 819,314
+wait 3000
+shot u3-found
+win 819,314
+wait 8000
+shot u4-ready
+win 811,314
+wait 45000
+run Get-Process Vault, gp-update-helper, msiexec -ErrorAction SilentlyContinue | Format-Table Name, Path -AutoSize | Out-String -Width 200
+shot u5-again
+vault
+keys invented passphrase{ENTER}
+wait 4500
+shot u6-updated

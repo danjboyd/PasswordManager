@@ -58,6 +58,11 @@ GNUSTEP_LOCAL_TOOLS=../System/Tools
 END
 
 cp "$here/../../../LICENSE" "$licenses/Vault.txt"
+# The program that puts a new version in place, if this app has it.
+if [[ -e $stage/app/Vault.app/gp-update-helper.exe ]]; then
+  cp "$PACKAGER/LICENSE" "$licenses/gnustep-packager.txt"
+  cp "$PACKAGER/updater/objc/gp-update-helper/Source/monocypher/LICENCE.md" "$licenses/Monocypher.txt"
+fi
 cp "$trellis/COPYING.LIB" "$licenses/LGPL-2.1.txt"
 cp "$cromatica/NOTICE" "$licenses/Cromatica.txt"
 cp "$cromatica/theme/Resources/Fonts/OFL.txt" "$licenses/CromaticaSans-OFL.txt"

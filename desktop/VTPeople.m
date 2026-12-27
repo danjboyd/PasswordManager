@@ -670,6 +670,16 @@ static NSString *const askForCode = @"Ask them to choose Vaults, then Your code,
             : [NSString stringWithFormat: @"Sign in to %@ again to keep syncing. Everything here"
                 @" still opens.", v.title];
         }
+  if (self.update.unread)
+    {
+      *title = self.update.state == VTUpdateFailed ? @"See why" : @"See it";
+      if (self.update.state == VTUpdateFailed)
+        return @"Vault wasn’t updated.";
+      return self.update.state == VTUpdateDone
+        ? [NSString stringWithFormat: @"Vault was updated to %@.", self.update.version]
+        : [NSString stringWithFormat: @"Vault %@ is %@.", self.update.found,
+           self.update.state == VTUpdateReady ? @"ready" : @"available"];
+    }
   return nil;
 }
 
@@ -688,6 +698,8 @@ static NSString *const askForCode = @"Ask them to choose Vaults, then Your code,
         [self signInAtWork: nil];
         return;
       }
+  if (self.update.unread)
+    [self showUpdate: nil];
 }
 
 @end

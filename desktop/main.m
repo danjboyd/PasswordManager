@@ -89,6 +89,8 @@ group(NSMenu *menu, NSString *title)
   m = group(menu, @"Settings");
   add(m, @"Server and computers", @selector(showServer:), @"", 0, _main);
   add(m, @"Locking and passphrase", @selector(showLocking:), @"", 0, _main);
+  if (_main.update != nil)
+    add(m, @"New versions", @selector(showUpdate:), @"", 0, _main);
   [m addItem: [NSMenuItem separatorItem]];
   add(m, @"New recovery code…", @selector(makeRecoveryCode:), @"", 0, _main);
   add(m, @"Save a copy…", @selector(saveCopy:), @"", 0, _main);
@@ -120,6 +122,7 @@ group(NSMenu *menu, NSString *title)
 
     _watch = [[VTWatch alloc] initWithAway: ^{ [vault lock]; }];
     [_main setWatch: _watch];
+    [_main setUpdate: [[VTUpdate alloc] init]];
   }
   [_first setWhenOpen: ^(NSString *file) { [me openedWith: file]; }];
   [self makeMenu];

@@ -20,9 +20,12 @@ endif
 
 TARGET ?= ../target/debug
 TRELLIS ?= $(HOME)/git/gnustep-trellis
+# A checkout of gnustep-packager, for an app that can update itself. Without
+# it, that part is left out.
+UPDATER = $(if $(PACKAGER),$(PACKAGER)/updater/objc)
 
 APP_NAME = Vault
-Vault_OBJC_FILES = main.m VTWindow.m VTStockFile.m VTFirst.m VTMain.m VTPanels.m VTPeople.m VTCompany.m VTSquares.m $(WATCH) ../VaultKit/VKVault.m ../VaultKit/VKServer.m ../VaultKit/VKWords.m ../VaultKit/VKSync.m
+Vault_OBJC_FILES = main.m VTWindow.m VTStockFile.m VTFirst.m VTMain.m VTPanels.m VTPeople.m VTCompany.m VTSquares.m VTUpdate.m $(WATCH) ../VaultKit/VKVault.m ../VaultKit/VKServer.m ../VaultKit/VKWords.m ../VaultKit/VKSync.m
 Vault_C_FILES = VTWipe.c
 Vault_INCLUDE_DIRS = -I../VaultKit -I../core/ffi/include \
   -I$(TRELLIS)/Source/View -I$(TRELLIS)/Source/Engine
@@ -31,6 +34,14 @@ Vault_OBJCFLAGS = -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Werror -g
 TSS := $(shell nm -C $(TARGET)/libvault_ffi.a 2>/dev/null | grep -qm1 'U Esys_Unseal' && \
   pkg-config --libs tss2-esys tss2-tctildr tss2-mu)
 Vault_GUI_LIBS = -L$(TRELLIS)/obj -lTrellis -lTrellisEngine $(TARGET)/libvault_ffi.a $(TSS) $(SYSTEM) -lm
+ifneq ($(PACKAGER),)
+Vault_OBJCFLAGS += -DVT_UPDATES
+Vault_INCLUDE_DIRS += -I$(UPDATER)/GPUpdaterCore/Headers
+Vault_GUI_LIBS += $(UPDATER)/GPUpdaterCore/libGPUpdaterCore.a
+ifneq ($(EXE),)
+Vault_GUI_LIBS += -lwinhttp
+endif
+endif
 Vault_RESOURCE_FILES = Screens $(wildcard Images/*.tiff)
 
 include $(GNUSTEP_MAKEFILES)/application.make
@@ -48,6 +59,14 @@ endif
 after-all::
 	cp -r Screens Vault.app/Resources/
 	cp $(TARGET)/vault$(EXE) Vault.app/Resources/vault$(EXE)
+
+ifneq ($(PACKAGER),)
+before-all::
+	$(MAKE) -C $(UPDATER)/GPUpdaterCore
+	$(MAKE) -C $(UPDATER)/gp-update-helper TARGET=gp-update-helper
+after-all::
+	cp $(UPDATER)/gp-update-helper/gp-update-helper$(EXE) Vault.app/gp-update-helper$(EXE)
+endif
 
 after-clean::
 	rm -rf Vault.app

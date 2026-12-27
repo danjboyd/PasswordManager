@@ -74,6 +74,11 @@ authors: Apache-2.0 with the Swift runtime library exception.
 These are separate files, so you can put your own build in their place.
 Source: https://github.com/danjboyd/PasswordManager says where each is from.
 END
+# The program that puts a new version in place, if this app has it.
+if [[ -e $stage/app/Vault.app/gp-update-helper ]]; then
+  cp "$PACKAGER/LICENSE" "$licenses/gnustep-packager.txt"
+  cp "$PACKAGER/updater/objc/gp-update-helper/Source/monocypher/LICENCE.md" "$licenses/Monocypher.txt"
+fi
 for name in "${!from[@]}"; do
   pkg=$(dpkg -S "$(realpath "${from[$name]}")" 2>/dev/null | cut -d: -f1 | head -1) || true
   [[ -z $pkg ]] || cp -L "/usr/share/doc/$pkg/copyright" "$licenses/debian-$pkg.txt"

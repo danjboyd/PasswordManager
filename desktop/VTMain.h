@@ -1,6 +1,7 @@
 /* The list, the card and the status bar. */
 #import "VTWindow.h"
 #import "VTWatch.h"
+#import "VTUpdate.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -9,6 +10,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) show;
 /* To say what else locks the vault. */
 @property (nonatomic, strong) VTWatch *watch;
+/* nil if this copy doesn't update itself. */
+@property (nonatomic, strong, nullable) VTUpdate *update;
 - (void) bringInFile: (NSString *)path;
 
 /* The app menu's commands. */
@@ -22,6 +25,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) moveEntry: (nullable id)sender;
 - (IBAction) copyToOpenVault: (nullable id)sender;
 - (IBAction) showLocking: (nullable id)sender;
+- (IBAction) showUpdate: (nullable id)sender;
 - (IBAction) focusSearch: (nullable id)sender;
 - (IBAction) addEntry: (nullable id)sender;
 /// Copy some of the text in a field. It leaves the clipboard like a password.

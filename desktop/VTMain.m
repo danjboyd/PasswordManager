@@ -1752,6 +1752,27 @@ textIn(id input)
 - (IBAction) moveEntry: (id)sender { [self next: @selector(moveEntryNow)]; }
 - (IBAction) copyToOpenVault: (id)sender { [self next: @selector(openVaultNow)]; }
 - (IBAction) showLocking: (id)sender { [self showPanel: @"locking"]; }
+- (IBAction) showUpdate: (id)sender { [self showPanel: @"update"]; }
+
+- (void) setUpdate: (VTUpdate *)update
+{
+  VTMain *__weak me = self;
+
+  _update = update;
+  [_update setChanged: ^{ [me updateChanged]; }];
+}
+
+- (void) updateChanged
+{
+  if (![_vault isUnlocked] || [_window screenOwner] != self)
+    return;
+  if ([_panel isEqual: @"update"])
+    {
+      _update.unread = NO;
+      [self rebuildLater];
+    }
+  [self refreshStatus];
+}
 - (IBAction) showHealth: (id)sender { [self showPanel: @"health"]; }
 - (IBAction) showPasswords: (id)sender { [self showDeletedNow: NO]; }
 - (IBAction) showDeleted: (id)sender { [self showDeletedNow: YES]; }

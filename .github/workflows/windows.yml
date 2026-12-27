@@ -99,10 +99,16 @@ jobs:
           . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/gnustep-trellis.git ../trellis; cd ../trellis; git checkout -q $TRELLIS; make hot_reload=no 2>&1 | tail -30 || true
           # Its benchmark tool doesn't link here. The app needs only these.
           ls obj/libTrellis.dll* obj/libTrellisEngine.dll* || ls obj
+      - name: gnustep-packager
+        if: "!cancelled()"
+        shell: pwsh
+        run: |
+          git clone -q --depth 1 -b v0.1.20 https://github.com/danjboyd/gnustep-packager.git ..\packager
+          if ((git -C ..\packager rev-parse HEAD) -ne "46ddd1563d97a402297b3fba1079053e8a5e9a0a") { throw "not the version that was looked at" }
       - name: The app
         if: "!cancelled()"
         run: |
-          . "$HOME/env.sh"; make -C desktop TARGET=../$T TRELLIS="$(cd ../trellis; pwd)" 2>&1 | tail -40; ls -l desktop/Vault.app
+          . "$HOME/env.sh"; make -C desktop TARGET=../$T TRELLIS="$(cd ../trellis; pwd)" PACKAGER="$(cd ../packager; pwd)" 2>&1 | tail -40; ls -l desktop/Vault.app
       - name: The Cromatica theme
         if: "!cancelled()"
         run: |
@@ -127,16 +133,14 @@ jobs:
           . "$HOME/env.sh"; export R=target/x86_64-pc-windows-gnullvm/release
           cargo build --locked --release -p vault-ffi -p vault
           rm -rf desktop/Vault.app desktop/obj
-          make -C desktop TARGET=../$R TRELLIS="$(cd ../trellis; pwd)" 2>&1 | tail -5
-          TRELLIS="$(cd ../trellis; pwd)" CROMATICA="$(cd ../cromatica; pwd)" bash desktop/package/windows/stage.sh desktop/package/windows/dist/stage
+          make -C desktop TARGET=../$R TRELLIS="$(cd ../trellis; pwd)" PACKAGER="$(cd ../packager; pwd)" 2>&1 | tail -5
+          PACKAGER="$(cd ../packager; pwd)" TRELLIS="$(cd ../trellis; pwd)" CROMATICA="$(cd ../cromatica; pwd)" bash desktop/package/windows/stage.sh desktop/package/windows/dist/stage
       - name: An MSI of it
         if: "!cancelled()"
         shell: pwsh
         env:
           GP_GNUSTEP_CLI_ROOT: C:\gs
         run: |
-          git clone -q --depth 1 -b v0.1.20 https://github.com/danjboyd/gnustep-packager.git ..\packager
-          if ((git -C ..\packager rev-parse HEAD) -ne "46ddd1563d97a402297b3fba1079053e8a5e9a0a") { throw "not the version that was looked at" }
           $env:PATH = "C:\gs\clang64\bin;$env:PATH"
           ..\packager\scripts\run-packaging-pipeline.ps1 -Manifest desktop\package\windows\package.manifest.json -Backend msi -SkipBuild -SkipStage -SkipHostPreflight -RunSmoke
           Get-ChildItem desktop\package\windows\dist\packages | Select-Object Name, Length
@@ -159,6 +163,15 @@ jobs:
           powershell -STA -NoProfile -ExecutionPolicy Bypass -File C:\walk\walk.ps1 C:\walk\steps.txt
           Copy-Item C:\walk\out\*.jpg, C:\walk\out\log.txt pictures\walk
           Get-Content C:\walk\out\log.txt
+      # With a key that's made up there and thrown away.
+      - name: A new version puts itself in place
+        if: "!cancelled()"
+        shell: pwsh
+        env:
+          GP_GNUSTEP_CLI_ROOT: C:\gs
+        run: |
+          $env:PATH = "$env:PATH;C:\gs\clang64\bin"
+          desktop\package\windows\update-test.ps1 (Resolve-Path ..\packager).Path (Resolve-Path pictures).Path
       - if: always()
         uses: actions/upload-artifact@v4
         with:

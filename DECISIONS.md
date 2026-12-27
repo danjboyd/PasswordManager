@@ -477,7 +477,7 @@ and the app build and run there, and a locked Windows session locks the vault.
 - **Cromatica draws it (Dec 25),** with a small Windows part of its own. The theme's agent has the changes; until they're in the theme, our build applies `.github/cromatica-windows.patch`. Menus keep square corners there. Dark mode, high contrast and display scaling haven't been tried on Windows.
 - **There's a test MSI (Dec 25),** made with gnustep-packager. A test installs it, starts it from the Start menu, makes a vault, copies a password and removes it (`desktop/package/windows/try.ps1`). It installs for one person and needs no administrator. It goes into `VaultApp`, because `Vault` in the same place holds the vault itself, and removing the app must leave that. It isn't signed.
 - **It looks for libraries only in its own folder and Windows'.** The packager would also look in `C:\clang64`, where another program could put one of its own, so that's off.
-- **What stays in memory after locking hasn't been looked at on Windows.**
+- **A scripted walk (Dec 27)** does the everyday tasks with keys and mouse on GitHub's Windows machine and takes pictures (`.github/windows-walk`). It refuses to type when another program is in front.
 - **The menu is in the window, and the left Ctrl is Ctrl.** GNUstep's defaults
   on Windows are a menu beside the window and a Mac's Command key.
 - **Windows Hello** came later: see below.
@@ -537,6 +537,26 @@ With 5,000 entries on Linux, measured with Performance Dashboard: a letter in th
 
 **Health** names the entries that share a password. An entry that's opened from there says why it's listed, until its password is replaced. The new password has its own copy button, because it has to go to the site first.
 
-**The Mac after locking: not finished.** Locking now empties the caches in which AppKit keeps measured text, through a call of the system's cache library that isn't documented. The app does without it if it's missing. That took the texts left from about 18 to between one and three. What's left hangs in `NSTextLineFragment` objects for which the test finds no owner. It was a title or a sign-in name, and once the password that the test typed. The test still fails because of that, and stays that way until it's solved: the Mac app can't claim what the Linux and Windows apps do.
+**The Mac after locking (finished Dec 27).** Nothing is found after the first or the second locking. Three things were needed. Locking empties the caches in which AppKit keeps measured text, through a call of the system's cache library that isn't documented; the app does without it if it's missing. AppKit's newer text system, TextKit 2, never let go of what was typed in a field, so fields use the older one. And the typesetter that all text shares keeps the last lines it set, so locking has it set a few that say nothing (`forgetMeasuredText` in `mac/VMApp.m`).
 
 **The iPhone's largest letters.** A field's buttons go below it there. Beside them, a password had a column one letter wide. The bar with Undo stops growing at the first of the accessibility sizes, as the tabs do.
+
+## New versions (Dec 27, 2026)
+
+The owner asked for gnustep-packager's updater. It's built into the AppImage and the MSI when `PACKAGER` names a checkout, and **it isn't switched on**: the manifests have no key, and without one the app doesn't mention updates. Before the first release the owner makes the key, keeps it, and says whether Vault looks by itself.
+
+- **We use its core and its helper, not its windows.** Ours is a card like the others (`desktop/VTUpdate.m`, `buildUpdate` in `VTPanels.m`).
+- **It never looks by itself unless someone turns that on.** Looking tells GitHub that this address has Vault.
+- **What's fetched must be signed twice,** once over the file and once over the version, the system and the file's sum. An older version, another system's or a changed file is refused. The list of versions isn't signed, so whoever controls that page can hide a new version, but not offer a false one.
+- **The file gets a name of ours,** always the same.
+- **It works in a folder that only this person can write to,** not in the shared `/tmp`, because a script in it is run.
+- **It goes in when someone presses Restart Vault,** never by surprise. The app locks, ends, and is opened again by the script. If that fails, the next start says why.
+- **Debian's package doesn't have it.** Packages are replaced by the system's own tools. The Mac would use Sparkle, which isn't built in.
+- **Signing** is `desktop/package/sign-feed.py`, which reads the key from standard input and never writes it. It's checked against the packager's test values.
+- `desktop/package/update-test.sh` and `windows/update-test.ps1` make two versions with a key for once and let the first find the second.
+
+## An iPhone with 5,000 entries (Dec 27, 2026)
+
+- **A search shows the first 100** and says how many more there are. Nobody reads further, and making the rows is what takes time.
+- **What it finds lies over the whole list,** which stays as it is underneath. Taking that list apart and making it again cost more than the search.
+- **The filling extension looks up the page's site first** and gets the rest only when someone searches.

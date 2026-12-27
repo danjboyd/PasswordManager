@@ -54,6 +54,8 @@ take(NSTextField *f)
     [self buildAddServer];
   else if ([_panel isEqual: @"locking"])
     [self buildLocking];
+  else if ([_panel isEqual: @"update"])
+    [self buildUpdate];
   else if ([_panel isEqual: @"vaults"])
     [self buildVaults];
   else if ([_panel isEqual: @"people"])
@@ -835,6 +837,85 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
   if ([self check: [_vault stopUsingHello: &error] error: error])
     [_vault say: @"Windows Hello is off. Only the passphrase opens the vault now."];
   [self rebuildLater];
+}
+
+/* ---- New versions ---- */
+
+- (void) buildUpdate
+{
+  VTUpdate *u = self.update;
+  NSView *card = [self cardTitled: @"New versions" kind: VKKindLogin], *foot;
+  TRBoxView *lines = VTFind(card, @"lines");
+  NSString *words = nil, *button = @"Look now";
+  NSButton *act;
+
+  u.unread = NO;
+  [lines addSubview: [self fact: @"This version" value: u.version button: nil action: NULL tag: 0]];
+  [lines addSubview: [self fact: @"Looks by itself" value: u.looksDaily ? @"Once a day" : @"No"
+                         button: u.looksDaily ? @"Turn off" : @"Turn on" action: @selector(lookDaily:) tag: 0]];
+  switch (u.state)
+    {
+    case VTUpdateLooking:
+      words = @"Looking…";
+      break;
+    case VTUpdateNewest:
+      words = @"This is the newest version.";
+      break;
+    case VTUpdateDone:
+      words = [NSString stringWithFormat: @"Vault was updated. This is %@ now.", u.version];
+      break;
+    case VTUpdateFound:
+      words = [NSString stringWithFormat: @"Vault %@ is available. Before it’s put in place, Vault checks"
+        @" that it’s from the people who make it.", u.found];
+      button = @"Get it";
+      break;
+    case VTUpdateGetting:
+      words = [NSString stringWithFormat: @"Getting Vault %@. You can go on working.", u.found];
+      button = @"Get it";
+      break;
+    case VTUpdateReady:
+      words = [NSString stringWithFormat: @"Vault %@ is here and checked. Vault locks, closes and opens"
+        @" again to put it in place. Your passwords stay as they are.", u.found];
+      button = @"Restart Vault";
+      break;
+    case VTUpdateFailed:
+      words = u.problem;
+      button = @"Look again";
+      break;
+    case VTUpdateNothing:
+      words = @"Looking asks the project’s page on GitHub. It sees your internet address, and nothing about"
+        @" your passwords.";
+      break;
+    }
+  [lines addSubview: [self sentence: words]];
+  foot = [self footOf: card made: @"update-foot"];
+  VTHide(foot, @"notesButton", [u notes] == nil);
+  act = VTFind(foot, @"updateButton");
+  [act setTitle: button];
+  [act setEnabled: u.state != VTUpdateLooking && u.state != VTUpdateGetting];
+}
+
+- (IBAction) lookForUpdate: (id)sender
+{
+  switch (self.update.state)
+    {
+    case VTUpdateFound:
+      [self.update get];
+      break;
+    case VTUpdateReady:
+      if ([self.update putInPlace])
+        [NSApp terminate: self];
+      break;
+    default:
+      [self.update look];
+    }
+}
+
+- (IBAction) lookDaily: (id)sender { self.update.looksDaily = !self.update.looksDaily; }
+
+- (IBAction) showNotes: (id)sender
+{
+  VTOpenPage([self.update notes], ^{ [self->_vault say: @"The page couldn’t be opened."]; });
 }
 
 /* ---- Health ---- */

@@ -427,6 +427,14 @@
   </row>
 </template>
 
+<template id="update-foot">
+  <row class="foot-row">
+    <button id="notesButton" class="big-button" action="showNotes:">What’s new</button>
+    <spacer/>
+    <button id="updateButton" class="big-button" kind="primary" action="lookForUpdate:">Look now</button>
+  </row>
+</template>
+
 <template id="report-foot">
   <row class="foot-row"><spacer/><button class="big-button" action="doneReading:">Done</button></row>
 </template>
