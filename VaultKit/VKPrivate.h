@@ -37,6 +37,11 @@ extern NSString *const VKElsewhere;
 /* An address as people type it: without what every one has. */
 NSString *VKPageAddress(NSString *address);
 
+@interface VKCompany ()
+- (instancetype) initWithCompany: (VaultCompany *)c;
+- (VaultCompany *) company;
+@end
+
 @interface VKDevice ()
 @property (readwrite) NSString *key, *name;
 @property (readwrite) BOOL isThis, isRecoveryCode;

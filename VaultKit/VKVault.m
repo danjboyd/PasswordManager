@@ -490,6 +490,128 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 }
 @end
 
+@implementation VKCompany
+{
+  VaultCompany *_company;
+  NSArray<VKVaultInfo *> *_vaults;
+}
+
+- (instancetype) initWithCompany: (VaultCompany *)c
+{
+  VaultVaults *all = NULL;
+  NSMutableArray *found = [NSMutableArray array];
+
+  if ((self = [super init]) == nil)
+    return nil;
+  _company = c;
+  if (vault_company_vaults(c, &all) != VAULT_OK)
+    all = NULL;
+  for (size_t i = 0; all != NULL && i < vault_vaults_count(all); i++)
+    {
+      VaultInfo r;
+      VKVaultInfo *v = [VKVaultInfo new];
+      NSMutableArray *people = [NSMutableArray array];
+
+      if (vault_vaults_row(all, i, &r) != VAULT_OK || r.is_private || r.has_left)
+        continue;
+      v.key = VKKeyOf(r.id);
+      v.ownName = VKText(r.name);
+      if ([v.ownName length] == 0)
+        v.ownName = @"Without a name";
+      v.name = v.ownName;
+      for (size_t j = 0; j < r.members; j++)
+        {
+          VaultMember m;
+          VKPerson *p = [VKPerson new];
+
+          if (vault_vaults_member(all, i, j, &m) != VAULT_OK || m.role == VAULT_RECOVERY)
+            continue;
+          p.code = p.name = VKText(m.code);
+          p.role = (VKRole)m.role;
+          p.wasRecovered = m.was_recovered;
+          [people addObject: p];
+        }
+      v.people = people;
+      [found addObject: v];
+    }
+  vault_vaults_free(all);
+  _vaults = [found sortedArrayUsingComparator: ^NSComparisonResult(VKVaultInfo *x, VKVaultInfo *y) {
+    return [VKFolded(x.name) compare: VKFolded(y.name)];
+  }];
+  return self;
+}
+
+- (void) dealloc { vault_company_free(_company); }
+- (VaultCompany *) company { return _company; }
+
+- (NSString *) code
+{
+  VaultText *t = NULL;
+  NSString *s = vault_company_code(_company, &t) == VAULT_OK ? VKText(vault_text_bytes(t)) : @"";
+
+  vault_text_free(t);
+  return s;
+}
+
+- (NSString *) pieceAtIndex: (NSInteger)i
+{
+  VaultText *t = NULL;
+  NSString *s = i >= 0 && vault_company_piece(_company, (size_t)i, &t) == VAULT_OK
+    ? VKText(vault_text_bytes(t)) : @"";
+
+  vault_text_free(t);
+  return s;
+}
+
+- (NSInteger) pieceCount
+{
+  NSInteger n = 0;
+  VaultText *t = NULL;
+
+  while (vault_company_piece(_company, (size_t)n, &t) == VAULT_OK)
+    {
+      vault_text_free(t);
+      n++;
+    }
+  return n;
+}
+
+- (NSArray *) people
+{
+  NSMutableDictionary *all = [NSMutableDictionary dictionary];
+
+  for (VKVaultInfo *v in _vaults)
+    for (VKPerson *p in v.people)
+      if (all[p.code] == nil)
+        all[p.code] = p;
+  return [[all allValues] sortedArrayUsingComparator: ^NSComparisonResult(VKPerson *x, VKPerson *y) {
+    return [x.code compare: y.code];
+  }];
+}
+
+- (NSArray *) vaultsOf: (VKPerson *)person
+{
+  NSMutableArray *found = [NSMutableArray array];
+
+  for (VKVaultInfo *v in _vaults)
+    if ([[v.people valueForKey: @"code"] containsObject: person.code])
+      [found addObject: v];
+  return found;
+}
+
++ (BOOL) isPiece: (NSString *)text
+{
+  __block BOOL is = NO;
+
+  (void)VKWithBytes(text, ^(VaultBytes b) {
+    is = vault_company_is_piece(b);
+    return VAULT_OK;
+  });
+  return is;
+}
+
+@end
+
 @implementation VKWaitingPage
 {
   VaultSend *_send;

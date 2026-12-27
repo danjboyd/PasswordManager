@@ -2,6 +2,7 @@
 //! what may be NULL. Here every pointer is checked for NULL, every call is
 //! wrapped so a panic can't cross into C, and nothing else happens.
 
+mod company;
 mod people;
 mod place;
 mod server;

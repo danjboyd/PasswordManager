@@ -327,6 +327,13 @@ asks for those to be designed first.
   of entries. **It isn't proof against two administrators acting together**: they can let
   themselves in, and then read everything. They can't do it unseen.
 
+- **Company recovery in the app (Dec 27),** on Linux and Windows, from the server's card.
+  One screen has its three steps: administrators set it up and write down their pieces, a
+  vault's owner allows it, and two administrators let someone in. Each piece is typed on a
+  screen of its own, so neither sees the other's. The whole key is in memory only while
+  those questions are open, and goes when the vault locks. The Mac and iPhone apps show
+  that a vault allows it and who was let in, but can't set it up or use it.
+
 What sharing can't do:
 
 - Someone who was in a vault may have kept what they saw. The command lists those entries.

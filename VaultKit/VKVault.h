@@ -193,6 +193,19 @@ typedef NS_ENUM(NSInteger, VKRole) {
 @property (readonly) NSString *problem;
 @end
 
+/* Company recovery with its whole key. Let go of it soon, and when the vault
+ * locks. */
+@interface VKCompany : NSObject
+@property (readonly) NSString *code;         /* for vaults to allow it with; not secret */
+@property (readonly) NSInteger pieceCount;   /* 0 unless it was just made */
+- (NSString *) pieceAtIndex: (NSInteger)i;
+/* Everyone in the vaults that allow it, by code. Nobody has a name here. */
+@property (readonly) NSArray<VKPerson *> *people;
+- (NSArray<VKVaultInfo *> *) vaultsOf: (VKPerson *)person;
+/* Whether a piece was typed whole and without a mistake. */
++ (BOOL) isPiece: (NSString *)text;
+@end
+
 typedef NS_ENUM(NSInteger, VKSyncState) {
   VKSyncNone,          /* no server: the vault is on this computer only */
   VKSyncStarting,      /* not heard from it since unlocking */
@@ -265,6 +278,15 @@ typedef void (^VKDone)(NSError *_Nullable error);
 @property (readonly) NSString *personCode;
 /* What removing it from this computer would lose. */
 @property (readonly) VKLoss loss;
+/* Company recovery, for administrators. The first makes the pieces of its key,
+ * from 2 to 16, and the second puts it together from two. */
+- (void) startCompanyWithInvitation: (NSString *)invitation pieces: (NSInteger)n
+                               done: (void (^)(VKCompany *_Nullable, NSError *_Nullable))done;
+- (void) openCompanyWithCode: (NSString *)code piece: (NSString *)first piece: (NSString *)second
+                        done: (void (^)(VKCompany *_Nullable, NSError *_Nullable))done;
+/* Let someone into those vaults, as an owner. */
+- (void) company: (VKCompany *)company letPerson: (NSString *)code
+      intoVaults: (NSArray<VKVaultInfo *> *)vaults done: (VKDone)done;
 @end
 
 /* ---- The vault --------------------------------------------------------- */

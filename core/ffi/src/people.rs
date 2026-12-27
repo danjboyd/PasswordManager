@@ -16,6 +16,19 @@ const BROWSER: Duration = Duration::from_secs(5 * 60);
 #[derive(Debug)]
 pub struct VaultVaults(Vec<Row>);
 
+impl VaultVaults {
+    /// Those of someone who has no entries.
+    pub(crate) fn of(all: Vec<Info>) -> Self {
+        let row = |info: Info| Row {
+            place: Place::MAIN,
+            entries: 0,
+            codes: info.members.iter().map(|m| person_code(m.id)).collect(),
+            info,
+        };
+        Self(all.into_iter().map(row).collect())
+    }
+}
+
 #[derive(Debug)]
 struct Row {
     place: Place,

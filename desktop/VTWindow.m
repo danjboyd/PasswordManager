@@ -257,17 +257,22 @@ VTCanPrint(void)
 void
 VTPrintCode(NSString *code, void (^done)(BOOL))
 {
-  NSTask *t = VTTask(@"lp", @[@"-t", @"Vault"]);
   NSDateFormatter *f = [[NSDateFormatter alloc] init];
 
-  if (t == nil)
-    {
-      done(NO);
-      return;
-    }
   [f setDateFormat: @"yyyy-MM-dd"];
-  VTRun(t, [NSString stringWithFormat: @"\n\n\n    Vault recovery code\n\n    %@\n\n"
+  VTPrintText([NSString stringWithFormat: @"\n\n\n    Vault recovery code\n\n    %@\n\n"
     @"    It opens your passwords without the passphrase.\n"
     @"    Keep this paper somewhere safe, and show it to nobody.\n\n"
     @"    Made on %@.\n", code, [f stringFromDate: [NSDate date]]], done);
+}
+
+void
+VTPrintText(NSString *text, void (^done)(BOOL))
+{
+  NSTask *t = VTTask(@"lp", @[@"-t", @"Vault"]);
+
+  if (t == nil)
+    done(NO);
+  else
+    VTRun(t, text, done);
 }

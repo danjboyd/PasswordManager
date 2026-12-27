@@ -154,6 +154,50 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Add</button>
   </dialog>
+  <dialog id="companyStart" title="Set up company recovery" text="It needs an invitation of its own from this server. Have the administrators here: each one writes down a piece of the key.">
+    <column><label class="form">Invitation</label>
+    <field id="companyInvitation" a11y-label="Invitation" style="width: 432px; height: 36px"/>
+    <label class="form">Pieces</label>
+    <segmented id="companyPieces" items="2, 3, 4, 5, 6, 7, 8" selected="3" a11y-label="Pieces" style="height: 30px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Make them</button>
+  </dialog>
+  <dialog id="companyPiece" title="Piece 1" text="For one administrator to write down with its code, while nobody else looks. It’s only shown once, and any two pieces work.">
+    <column><label class="form">Code</label>
+    <label id="companyCodeText" selectable="yes" style="width: 432px; font-size: 19px; font-weight: 500"/>
+    <label class="form">Piece</label>
+    <label id="companyPieceText" selectable="yes" wraps="yes" style="width: 432px; font-size: 19px; font-weight: 500"/></column>
+    <button id="companyPrint" kind="secondary" action="noop:">Print it</button>
+    <button kind="primary" action="noop:">It’s written down</button>
+  </dialog>
+  <dialog id="companyAllow" title="Allow company recovery" text="">
+    <column><label class="form">Vault</label>
+    <popup id="companyVault" a11y-label="Vault" style="width: 432px; height: 32px"/>
+    <label class="form">The code on the pieces</label>
+    <field id="companyAllowField" a11y-label="The code on the pieces" style="width: 432px; height: 36px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Allow it</button>
+  </dialog>
+  <dialog id="companyIn" title="The first administrator" text="">
+    <column><column id="companyInCodeRow"><label class="form">Code</label>
+    <field id="companyInCode" a11y-label="Code" style="width: 432px; height: 36px"/></column>
+    <label class="form">Piece</label>
+    <field id="companyInPiece" a11y-label="Piece" style="width: 432px; height: 36px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Go on</button>
+  </dialog>
+  <dialog id="companyWho" title="Let someone in" text="">
+    <column><label class="form">Whose vaults</label>
+    <popup id="companyLost" a11y-label="Whose vaults" style="width: 432px; height: 32px"/>
+    <label class="form">The code of who gets in</label>
+    <field id="companyNewField" a11y-label="The code of who gets in" style="width: 432px; height: 36px"/></column>
+    <button kind="secondary">Cancel</button>
+    <button kind="primary" action="noop:">Go on</button>
+  </dialog>
+  <dialog id="companySure" title="Let them in?" text="">
+    <button kind="secondary">Cancel</button>
+    <button kind="destructive" action="noop:">Let them in</button>
+  </dialog>
   <dialog id="renameDialog" title="Rename the vault" text="Everyone in it sees the new name.">
     <field id="renameField" a11y-label="Name" style="width: 432px; height: 36px"/>
     <button kind="secondary">Cancel</button>
@@ -361,6 +405,13 @@
   <row class="foot-row">
     <label class="quiet grow" wraps="yes">Each server knows you by a different name, so two can’t tell you’re the same person.</label>
     <button class="big-button" action="allServers:">Not now</button>
+  </row>
+</template>
+
+<template id="company-foot">
+  <row class="foot-row">
+    <button class="big-button" action="leaveCompany:">Back</button>
+    <spacer/>
   </row>
 </template>
 

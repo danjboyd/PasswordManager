@@ -207,7 +207,15 @@ people(VKVaultInfo *v)
 
 - (void) showCodeOn: (VKServer *)server
 {
-  [self.myCodeText setStringValue: server.personCode];
+  [self showCode: server.personCode titled: @"Your code" text: @"Read it out to someone who wants to share"
+    @" with you, on the phone or face to face. It isn’t secret."];
+}
+
+- (void) showCode: (NSString *)code titled: (NSString *)title text: (NSString *)text
+{
+  [self.myCode setTitle: title];
+  [self.myCode setText: text];
+  [self.myCodeText setStringValue: code];
   [self.myCode beginForWindow: _window completion: nil];
   /* Escape would press this one, for want of a Cancel. */
   [self.myCodeCopier setKeyEquivalent: @""];

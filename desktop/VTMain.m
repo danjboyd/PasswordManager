@@ -124,7 +124,8 @@ static NSString *const draftKey = @"draft";
 {
   for (NSTextField *f in @[_vaultNameField, _myCodeText, _theirCodeField, _theirNameField,
                            _renameField, _personNameField, _workAddressField, _openVaultField, _serverNameField,
-                           _pairCodeText, _helloPassField, _pinPassField, _pinField, _pinAgainField])
+                           _pairCodeText, _companyInvitation, _companyCodeText, _companyPieceText,
+                           _companyAllowField, _companyInCode, _companyInPiece, _companyNewField, _helloPassField, _pinPassField, _pinField, _pinAgainField])
     [f setStringValue: @""];
   [_invitationField setStringValue: @""];
   [_recoveryField setStringValue: @""];
@@ -1776,9 +1777,23 @@ textIn(id input)
 {
   [d beginForWindow: _window completion: ^(NSButton *pressed) {
     /* The vault may have locked itself meanwhile. */
-    if (pressed != nil && pressed != [self cancelOf: d] && [self->_vault isUnlocked])
-      act();
+    if (pressed != nil && pressed != [self cancelOf: d])
+      [self soon: act];
   }];
+}
+
+/* Once the button isn't pressed any more. If the same dialog is shown again
+ * before that, its button stays pressed for good. */
+- (void) soon: (void (^)(void))act
+{
+  [self performSelector: @selector(now:) withObject: [act copy] afterDelay: 0
+                inModes: @[NSDefaultRunLoopMode, NSModalPanelRunLoopMode]];
+}
+
+- (void) now: (void (^)(void))act
+{
+  if ([_vault isUnlocked])
+    act();
 }
 
 - (NSButton *) cancelOf: (TRDialog *)d

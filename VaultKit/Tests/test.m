@@ -489,6 +489,68 @@ withPeople(NSString *dir, NSString *tool)
   CHECK(until(^{ return [tom vaultForKey: team].hasLeft; }));
   SAME(passwordOf(tom, @"Bank"), @"b1x");
 
+  /* The company makes pieces of a key, Ann's vault allows it, and two of them
+   * let Tom in again. */
+  {
+    __block VKCompany *c = nil;
+    NSString *i = said(invite), *one, *three, *code;
+    VKServer *at = ann.mainServer;
+    void (^start)(NSString *, NSInteger, VKDone) = ^(NSString *with, NSInteger n, VKDone k) {
+      [at startCompanyWithInvitation: with pieces: n
+                                done: ^(VKCompany *made, NSError *why) { c = made; k(why); }]; };
+    void (^whole)(NSString *, NSString *, NSString *, VKDone) =
+      ^(NSString *w, NSString *a, NSString *b, VKDone k) {
+      [at openCompanyWithCode: w piece: a piece: b
+                         done: ^(VKCompany *made, NSError *why) { c = made; k(why); }]; };
+
+    e = await(^(VKDone k) { start(@"hello", 3, k); });
+    CHECK([[e localizedDescription] hasPrefix: @"That isn’t an invitation."] && c == nil);
+    e = await(^(VKDone k) { start([i stringByReplacingOccurrencesOfString: @"://localhost"
+      withString: @"://127.0.0.1"], 3, k); });
+    SAME([e localizedDescription], @"That invitation is for another server.");
+    e = await(^(VKDone k) { start(i, 1, k); });
+    SAME([e localizedDescription], @"There can be from 2 to 16 pieces.");
+    CHECK(await(^(VKDone k) { start(i, 3, k); }) == nil);
+    CHECK(c.pieceCount == 3 && [c.people count] == 0 && [c.code length] == 24);
+    code = c.code;
+    one = [c pieceAtIndex: 0];
+    three = [c pieceAtIndex: 2];
+    CHECK([VKCompany isPiece: one] && ![one isEqual: three] && ![VKCompany isPiece: code]);
+    SAME([c pieceAtIndex: 3], @"");
+    e = await(^(VKDone k) { start(i, 3, k); });
+    SAME([e localizedDescription], @"That invitation has been used or has expired. Ask for a new one.");
+
+    /* No vault allows it yet. */
+    CHECK(await(^(VKDone k) { whole(code, one, three, k); }) == nil);
+    CHECK(c.pieceCount == 0 && [c.people count] == 0);
+    e = await(^(VKDone k) { whole(code, one, one, k); });
+    CHECK([[e localizedDescription] hasPrefix: @"Those pieces don’t belong together"] && c == nil);
+    e = await(^(VKDone k) { whole(code, one, [three substringFromIndex: 1], k); });
+    SAME([e localizedDescription], @"The second piece isn’t whole. Check it for a mistake.");
+    e = await(^(VKDone k) { whole(ann.personCode, one, three, k); });
+    CHECK(e != nil && c == nil);
+
+    CHECK(await(^(VKDone k) {
+      [ann letPerson: code named: @"Company" as: VKRoleRecovery intoVault: team done: k]; }) == nil);
+    CHECK([ann vaultForKey: team].recovery != nil && [[ann vaultForKey: team].people count] == 1);
+    CHECK(await(^(VKDone k) { whole(code, one, three, k); }) == nil);
+    SAME([[c.people valueForKey: @"code"] componentsJoinedByString: @","], ann.personCode);
+    SAME([[c vaultsOf: c.people[0]][0] name], @"Crew");
+    e = await(^(VKDone k) {
+      [at company: c letPerson: @"no" intoVaults: [c vaultsOf: c.people[0]] done: k]; });
+    SAME([e localizedDescription], @"That isn’t a whole code. It has 20 letters and numbers.");
+    e = await(^(VKDone k) {
+      [at company: c letPerson: code intoVaults: [c vaultsOf: c.people[0]] done: k]; });
+    SAME([e localizedDescription], @"That’s the code on the pieces. Ask the person for their own.");
+    CHECK(await(^(VKDone k) {
+      [at company: c letPerson: tomCode intoVaults: [c vaultsOf: c.people[0]] done: k]; }) == nil);
+    c = nil;
+    CHECK(until(^{ return (BOOL)(![tom vaultForKey: team].hasLeft && [tom vaultForKey: team].isOwner); }));
+    CHECK(until(^{ return [ann vaultForKey: team].recoveryWasUsed; }));
+    CHECK([[ann vaultForKey: team].people[1] wasRecovered]);
+    CHECK([ann knowWhyRecoveryWasUsedIn: team error: NULL] && ![ann vaultForKey: team].recoveryWasUsed);
+  }
+
   /* A sign-in that nobody finishes, stopped by hand and by locking. */
   [tom lock];
   [[NSFileManager defaultManager] removeItemAtPath: tom.path error: NULL];

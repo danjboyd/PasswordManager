@@ -563,6 +563,40 @@ VaultStatus vault_server_unshare(const VaultServer *server,
 VaultStatus vault_server_rename_vault(const VaultServer *server,
                                       const VaultID *vault, VaultBytes name);
 
+/* ---- Company recovery, for administrators ------------------------------- */
+
+/* A person with no computer, whose key is in pieces of which any two make it
+ * whole. In a vault that allows it, they can do one thing: let someone in, as
+ * everyone there can see. This holds the whole key, so free it soon. */
+typedef struct VaultCompany VaultCompany;
+/* Make one, from 2 to 16 pieces, with an invitation to this vault's server.
+ * VAULT_BAD_ARGUMENT if it isn't one, VAULT_REFUSED with "other-server",
+ * "pieces" or "code": the last if it was used or has expired. */
+VaultStatus vault_company_start(const VaultServer *server,
+                                VaultBytes invitation, uint32_t pieces,
+                                VaultCompany **out);
+/* Whether a piece was typed whole and without a mistake. */
+bool vault_company_is_piece(VaultBytes text);
+/* Put the key together from two pieces and the code that's with each of them.
+ * VAULT_WRONG_KEY if they don't belong together. */
+VaultStatus vault_company_open(const VaultServer *server, VaultBytes code,
+                               VaultBytes first, VaultBytes second,
+                               VaultCompany **out);
+/* The code, which isn't secret: owners need it for vault_server_share. */
+VaultStatus vault_company_code(const VaultCompany *company, VaultText **out);
+/* A piece, only after vault_company_start. VAULT_NOT_FOUND after the last. */
+VaultStatus vault_company_piece(const VaultCompany *company, size_t index,
+                                VaultText **out);
+/* The vaults that allow it. */
+VaultStatus vault_company_vaults(const VaultCompany *company,
+                                 VaultVaults **out);
+/* Let someone into one, as an owner. VAULT_EXISTS if they're in it. Refusals
+ * are as for vault_server_share. */
+VaultStatus vault_company_let_in(const VaultServer *server,
+                                 const VaultCompany *company,
+                                 const VaultID *vault, VaultBytes code);
+void vault_company_free(VaultCompany *company);
+
 /* ---- Work accounts ----------------------------------------------------- */
 
 /* Sign in to a work account in a browser. With an address, that connects this

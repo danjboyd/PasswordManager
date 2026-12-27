@@ -67,6 +67,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSTextField *vaultNameField, *myCodeText, *theirCodeField, *theirNameField;
 @property (nonatomic, strong) NSTextField *renameField, *personNameField, *workAddressField, *openVaultField, *serverNameField, *pairCodeText;
 @property (nonatomic, strong) NSSegmentedControl *theirRole;
+@property (nonatomic, strong) TRDialog *companyStart, *companyPiece, *companyAllow, *companyIn, *companyWho, *companySure;
+@property (nonatomic, strong) NSTextField *companyInvitation, *companyCodeText, *companyPieceText;
+@property (nonatomic, strong) NSTextField *companyAllowField, *companyInCode, *companyInPiece, *companyNewField;
+@property (nonatomic, strong) NSSegmentedControl *companyPieces;
+@property (nonatomic, strong) NSButton *companyPrint;
+@property (nonatomic, strong) NSPopUpButton *companyVault, *companyLost;
+@property (nonatomic, strong) TRBoxView *companyInCodeRow;
 - (IBAction) showList: (nullable id)sender;
 - (IBAction) cancelEdit: (nullable id)sender;
 - (IBAction) replacePassword: (nullable id)sender;
@@ -108,6 +115,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSButton *) cancelOf: (TRDialog *)d;
 - (BOOL) check: (BOOL)ok error: (nullable NSError *)error;
 - (void) ask: (TRDialog *)d then: (void (^)(void))act;
+- (void) soon: (void (^)(void))act;
 @end
 
 /* The cards that aren't about one entry. */
@@ -127,6 +135,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) serverCode: (nullable id)sender;
 - (IBAction) allServers: (nullable id)sender;
 - (void) showServerWithKey: (nullable NSString *)key;
+- (VKServer *) server;
 - (IBAction) sendBack: (nullable id)sender;
 - (IBAction) signInAtWork: (nullable id)sender;
 - (IBAction) letInComputer: (nullable id)sender;
@@ -164,6 +173,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) showMyCode: (nullable id)sender;
 - (IBAction) copyMyCode: (nullable id)sender;
 - (void) showCodeOn: (VKServer *)server;
+- (void) showCode: (NSString *)code titled: (NSString *)title text: (NSString *)text;
+- (NSView *) footOf: (NSView *)card made: (NSString *)template;
 - (void) fill: (NSPopUpButton *)p titles: (NSArray<NSString *> *)titles;
 - (IBAction) knowWhy: (nullable id)sender;
 - (IBAction) namePerson: (nullable id)sender;
@@ -173,6 +184,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) replaceSeen: (nullable id)sender;
 - (IBAction) leaveSeen: (nullable id)sender;
 - (IBAction) answerNotice: (nullable id)sender;
+@end
+
+@interface VTMain (Company)
+- (void) buildCompany;
+- (void) addCompanyTo: (TRBoxView *)lines works: (BOOL)works;
 @end
 
 /* Hide or show the view with this ID, inside its box. */

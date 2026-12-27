@@ -58,6 +58,8 @@ take(NSTextField *f)
     [self buildVaults];
   else if ([_panel isEqual: @"people"])
     [self buildPeople];
+  else if ([_panel isEqual: @"company"])
+    [self buildCompany];
   else if ([_panel isEqual: @"seen"])
     [self buildSeen];
   else
@@ -226,6 +228,8 @@ take(NSTextField *f)
       [self on: l button: @"first" title: @"Add…" action: @selector(addServer:) tag: 0];
       [lines addSubview: l];
     }
+  if (address != nil)
+    [self addCompanyTo: lines works: server.state == VKSyncDone];
   if (several && !server.isMain)
     [lines addSubview: [self fact: @"This server" value: @"Take it off this computer" button: @"Remove…"
                            action: @selector(removeServer:)

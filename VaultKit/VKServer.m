@@ -268,6 +268,120 @@
   }];
 }
 
+/* ---- Company recovery ---- */
+
+/* As -ask:done:, with the words for a refusal that go with this. */
+- (void) askCompany: (VKJob)job badCode: (NSString *)badCode done: (VKDone)done
+{
+  __block NSString *why = @"";
+
+  [self ask: ^(VaultServer *server) {
+    VaultStatus s = job(server);
+    VaultText *t = NULL;
+
+    if (s == VAULT_REFUSED && vault_server_reason(server, &t) == VAULT_OK)
+      why = VKText(vault_text_bytes(t));
+    vault_text_free(t);
+    return s;
+  } done: ^(NSError *error) {
+    if (error != nil && [why isEqual: @"other-server"])
+      error = VKSaying(VAULT_REFUSED, @"That invitation is for another server.");
+    else if (error != nil && [why isEqual: @"pieces"])
+      error = VKSaying(VAULT_REFUSED, @"There can be from 2 to 16 pieces.");
+    else if (error != nil && [why isEqual: @"not-found"])
+      error = VKSaying(VAULT_REFUSED, @"Nobody on this server has that code. Check it with them.");
+    else if (error != nil && [why isEqual: @"code"])
+      error = VKSaying(VAULT_REFUSED, badCode);
+    else if (error != nil && [why isEqual: @"role"])
+      error = VKSaying(VAULT_REFUSED, @"That’s the code on the pieces. Ask the person for their own.");
+    done(error);
+  }];
+}
+
+- (void) startCompanyWithInvitation: (NSString *)invitation pieces: (NSInteger)n
+                               done: (void (^)(VKCompany *, NSError *))done
+{
+  NSString *typed = [invitation copy];
+  /* The job makes the object that owns it, so that it's wiped even if the vault
+   * locks and nobody comes for it. */
+  __block VKCompany *made = nil;
+
+  [self askCompany: ^(VaultServer *server) {
+    return VKWithBytes(typed, ^(VaultBytes b) {
+      VaultCompany *c = NULL;
+      VaultStatus s = vault_company_start(server, b, (uint32_t)MAX(n, 0), &c);
+
+      if (c != NULL)
+        made = [[VKCompany alloc] initWithCompany: c];
+      return s;
+    });
+  } badCode: @"That invitation has been used or has expired. Ask for a new one." done: ^(NSError *error) {
+    if ([error code] == VAULT_BAD_ARGUMENT)
+      error = VKSaying(VAULT_BAD_ARGUMENT, @"That isn’t an invitation. Paste all of it: it starts"
+        @" with https:// and has a # in it.");
+    done(error == nil ? made : nil, error);
+  }];
+}
+
+- (void) openCompanyWithCode: (NSString *)code piece: (NSString *)first piece: (NSString *)second
+                        done: (void (^)(VKCompany *, NSError *))done
+{
+  NSString *typed = [code copy], *one = [first copy], *two = [second copy];
+  /* The job makes the object that owns it, so that it's wiped even if the vault
+   * locks and nobody comes for it. */
+  __block VKCompany *made = nil;
+
+  for (NSString *p in @[one, two])
+    if (![VKCompany isPiece: p])
+      {
+        done(nil, VKSaying(VAULT_BAD_ARGUMENT, p == one
+          ? @"The first piece isn’t whole. Check it for a mistake."
+          : @"The second piece isn’t whole. Check it for a mistake."));
+        return;
+      }
+  [self askCompany: ^(VaultServer *server) {
+    return VKWithBytes(typed, ^(VaultBytes c) {
+      return VKWithBytes(one, ^(VaultBytes a) {
+        return VKWithBytes(two, ^(VaultBytes b) {
+          VaultCompany *whole = NULL;
+          VaultStatus s = vault_company_open(server, c, a, b, &whole);
+
+          if (whole != NULL)
+            made = [[VKCompany alloc] initWithCompany: whole];
+          return s;
+        });
+      });
+    });
+  } badCode: @"The code on the pieces isn’t whole. It has 20 letters and numbers." done: ^(NSError *error) {
+    if ([error code] == VAULT_WRONG_KEY)
+      error = VKSaying(VAULT_WRONG_KEY, @"Those pieces don’t belong together, or to that code."
+        @" It takes two different ones.");
+    done(error == nil ? made : nil, error);
+  }];
+}
+
+- (void) company: (VKCompany *)company letPerson: (NSString *)code
+      intoVaults: (NSArray *)vaults done: (VKDone)done
+{
+  NSString *typed = [code copy];
+  NSArray *keys = [vaults valueForKey: @"key"];
+
+  [self askCompany: ^(VaultServer *server) {
+    return VKWithBytes(typed, ^(VaultBytes b) {
+      for (NSString *k in keys)
+        {
+          VaultID to = VKIDOf(k);
+          VaultStatus s = vault_company_let_in(server, [company company], &to, b);
+
+          /* Being in one already is no reason to be kept out of the next. */
+          if (s != VAULT_OK && s != VAULT_EXISTS)
+            return s;
+        }
+      return VAULT_OK;
+    });
+  } badCode: @"That isn’t a whole code. It has 20 letters and numbers." done: done];
+}
+
 - (NSArray *) devices
 {
   VaultDevices *all = NULL;

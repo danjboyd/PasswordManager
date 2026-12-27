@@ -61,5 +61,6 @@ void VTOpenPage(NSURL *_Nullable page, void (^failed)(void));
 /* Whether this computer can print at all. */
 BOOL VTCanPrint(void);
 void VTPrintCode(NSString *code, void (^done)(BOOL ok));
+void VTPrintText(NSString *text, void (^done)(BOOL ok));
 
 NS_ASSUME_NONNULL_END

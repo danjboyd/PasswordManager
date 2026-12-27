@@ -291,11 +291,11 @@ impl Session {
         let members = log.members.clone();
         let token = self.token_for(wire)?;
         let (who, _) = find_person(wire, &token, code)?;
-        if members.contains_key(&who.id) {
-            return Err(Error::Exists);
-        }
         if who.devices.values().all(|d| d.kind == DeviceType::Recovery) {
             return Err(Error::Refused("role".into()));
+        }
+        if members.contains_key(&who.id) {
+            return Err(Error::Exists);
         }
         self.change_vault(wire, vault, Edit::Recover(&who))?;
         self.sync(wire)?;
