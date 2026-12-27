@@ -66,10 +66,11 @@ for time in first second; do
     echo "FAIL something is left after the $time locking"; head -90 "$T/found"; bad=1
   elif grep -q '^looked at [1-9]' "$T/found"; then echo "ok   nothing is left after the $time locking: $(head -1 "$T/found")"
   else echo "FAIL it couldn't look"; cat "$T/found"; bad=1; fi
-  type "${words[5]}{ENTER}" 5
+  # With the eye, the passphrase is in a plain field.
+  type "${words[5]}{TAB} " 1; type "{ENTER}" 5
 done
 # A recovery code opens everything, so a typed one matters more than a password.
-type "^l" 4; type "{TAB}{TAB} " 2; type "$code{TAB}${words[5]}{TAB}${words[5]}" 1; ps shot "$P\\34-memory-code.png"
+type "^l" 4; type "{TAB}{TAB}{TAB} " 2; type "$code{TAB}${words[5]}{TAB}${words[5]}" 1; ps shot "$P\\34-memory-code.png"
 turn "$code"; look
 grep -q '^word 0' "$T/found" || { echo "FAIL the recovery code isn't found while it's shown"; bad=1; }
 type "{ENTER}" 7; ps shot "$P\\35-memory-recovered.png"; type "^l" 4; look
