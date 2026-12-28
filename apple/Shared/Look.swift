@@ -3,49 +3,59 @@
 import SwiftUI
 
 extension Color {
-    /// A colour for light mode and one for dark.
-    init(_ light: UInt32, _ dark: UInt32) {
+    /// A colour for light mode and one for dark, and stronger ones for people who
+    /// turned on Increase Contrast.
+    init(_ light: UInt32, _ dark: UInt32, strong: (UInt32, UInt32)? = nil) {
         func c(_ v: UInt32) -> UIColor {
             UIColor(red: CGFloat((v >> 16) & 255) / 255, green: CGFloat((v >> 8) & 255) / 255,
                     blue: CGFloat(v & 255) / 255, alpha: 1)
         }
-        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? c(dark) : c(light) })
+        self.init(uiColor: UIColor {
+            let (l, d) = $0.accessibilityContrast == .high ? strong ?? (light, dark) : (light, dark)
+            return $0.userInterfaceStyle == .dark ? c(d) : c(l)
+        })
     }
 }
 
 enum Look {
     static let ink = Color(0x172C30, 0xF1EDE4)
-    static let quiet = Color(0x5A676A, 0xA9B2B2)
+    static let quiet = Color(0x5A676A, 0xA9B2B2, strong: (0x172C30, 0xF1EDE4))
     static let on = Color(0xFFFDF6, 0xFFFDF6)
     static let canvas = Color(0xF1EDE4, 0x1C2427)
     static let band = Color(0xE3DDCF, 0x252E31)
     static let row = Color(0xFFFFFF, 0x121A1C)
     static let field = Color(0xF7F4EC, 0x1C2427)
-    static let rule = Color(0xE4DFD3, 0x2B3538)
-    static let focus = Color(0x163E45, 0x7FC4D0)
+    static let rule = Color(0xE4DFD3, 0x2B3538, strong: (0x172C30, 0xF1EDE4))
+    static let focus = Color(0x163E45, 0x7FC4D0, strong: (0x000000, 0xFFFFFF))
 
     static func text(_ size: CGFloat, _ weight: Font.Weight = .regular,
                      _ style: Font.TextStyle = .body) -> Font {
         .custom(weight == .regular ? "CromaticaSans-Regular" : weight == .medium
             ? "CromaticaSans-Medium" : "CromaticaSans-Bold", size: size, relativeTo: style)
     }
+
+    /// Moves things into place, or puts them there for people who turned on
+    /// Reduce Motion.
+    @MainActor static func moving(_ change: () -> Void) {
+        if UIAccessibility.isReduceMotionEnabled { change() } else { withAnimation(.snappy(duration: 0.2), change) }
+    }
 }
 
-/// A family of the kit: the satin from its top to its bottom.
+/// A family of the kit: the satin from its top to its bottom, or one flat tone
+/// with Increase Contrast.
 enum Family {
     case petrol, olive, saffron, aubergine, cinnabar, ivory
 
     var satin: LinearGradient {
-        let c: [Color]
-        switch self {
-        case .petrol: c = [Color(0x1F7182, 0x2C8496), Color(0x195D6C, 0x226F80), Color(0x154C58, 0x1B5A68)]
-        case .olive: c = [Color(0x4E7A36, 0x5E8D45), Color(0x3E6528, 0x4D7736), Color(0x325221, 0x3F632B)]
-        case .saffron: c = [Color(0xDD9904, 0xE6A620), Color(0xCD8502, 0xD69110), Color(0xB06F02, 0xBB7A08)]
-        case .aubergine: c = [Color(0x6C4566, 0x7D5477), Color(0x623E5B, 0x704A69), Color(0x51334C, 0x5D3D57)]
-        case .cinnabar: c = [Color(0xC0301A, 0xCB3D27), Color(0xA42314, 0xB32D1D), Color(0x8C1D10, 0x981F12)]
-        case .ivory: c = [Color(0xF9F1E5, 0x465154), Color(0xF2E6D5, 0x3A4447), Color(0xE4D6C2, 0x2E3739)]
+        let tones: [(UInt32, UInt32)] = switch self {
+        case .petrol: [(0x1F7182, 0x2C8496), (0x195D6C, 0x226F80), (0x154C58, 0x1B5A68)]
+        case .olive: [(0x4E7A36, 0x5E8D45), (0x3E6528, 0x4D7736), (0x325221, 0x3F632B)]
+        case .saffron: [(0xDD9904, 0xE6A620), (0xCD8502, 0xD69110), (0xB06F02, 0xBB7A08)]
+        case .aubergine: [(0x6C4566, 0x7D5477), (0x623E5B, 0x704A69), (0x51334C, 0x5D3D57)]
+        case .cinnabar: [(0xC0301A, 0xCB3D27), (0xA42314, 0xB32D1D), (0x8C1D10, 0x981F12)]
+        case .ivory: [(0xF9F1E5, 0x465154), (0xF2E6D5, 0x3A4447), (0xE4D6C2, 0x2E3739)]
         }
-        return LinearGradient(colors: c, startPoint: .top, endPoint: .bottom)
+        return LinearGradient(colors: tones.map { Color($0.0, $0.1, strong: tones[1]) }, startPoint: .top, endPoint: .bottom)
     }
     var ink: Color { self == .ivory ? Look.ink : self == .saffron ? Color(0x172C30, 0x172C30) : Look.on }
 }
@@ -155,6 +165,7 @@ private struct Satin<S: Shape>: ViewModifier {
     let shape: S
     let family: Family
     let pressed: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         content
@@ -164,6 +175,7 @@ private struct Satin<S: Shape>: ViewModifier {
                                             startPoint: .top, endPoint: .bottom), lineWidth: 1)
                     .clipShape(shape)
             }
+            .overlay { if contrast == .increased { shape.stroke(Look.ink, lineWidth: 1.5) } }
             .overlay { if pressed { shape.fill(.black.opacity(0.14)) } }
             .shadow(color: .black.opacity(pressed ? 0.08 : 0.22), radius: pressed ? 0.5 : 2, y: pressed ? 0 : 1.5)
     }
@@ -191,6 +203,7 @@ struct Junction: View {
         let symbol: String, says: String, family: Family, action: () -> Void
     }
     let parts: [Part]
+    @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric private var width: CGFloat = 54
     @ScaledMetric private var glyph: CGFloat = 16
 
@@ -214,6 +227,7 @@ struct Junction: View {
             Silhouette().stroke(LinearGradient(colors: [.white.opacity(0.4), .clear, .black.opacity(0.2)],
                                                startPoint: .top, endPoint: .bottom), lineWidth: 1)
                 .allowsHitTesting(false)
+            if contrast == .increased { Silhouette().stroke(Look.ink, lineWidth: 1.5).allowsHitTesting(false) }
         }
         .shadow(color: .black.opacity(0.2), radius: 2, y: 1.5)
         .fixedSize(horizontal: true, vertical: false)

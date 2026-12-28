@@ -55,7 +55,7 @@ struct SettingsScreen: View {
             }
             .listStyle(.plain).environment(\.defaultMinListRowHeight, 10)
             .scrollContentBackground(.hidden).background(Look.canvas)
-            .onChange(of: top) { withAnimation { reader.scrollTo("Servers", anchor: .top) } }
+            .onChange(of: top) { Look.moving { reader.scrollTo("Servers", anchor: .top) } }
             .safeAreaInset(edge: .top, spacing: 0) { Header(title: "Settings") { EmptyView() } }
         }
         .asks($form, $sure, $words)

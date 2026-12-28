@@ -661,14 +661,11 @@ final class PhoneTests: XCTestCase {
         return n
     }
 
-    /// Uses the app as a person would, locks it, and looks for names, sites and
-    /// passwords in all of its memory.
-    func testNothingLeftInMemory() throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["VAULT_LOOKS"] != nil, "nobody looks here")
-        let pass = "Planted-Passphrase-golf"
+    /// A login with planted words in it, on the screen with its password shown.
+    private func plant(_ name: String) {
         // It writes down who asks for memory, for what's found.
-        start("memory", environment: ["MallocStackLogging": "lite"])
-        makeVault(pass)
+        start(name, environment: ["MallocStackLogging": "lite"])
+        makeVault("Planted-Passphrase-golf")
         app.buttons["New"].tap()
         type("Planted Title Charlie", into: app.textFields["new-1"])
         type("planted-user-delta", into: app.textFields["new-4"])
@@ -681,6 +678,28 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(app.buttons["Show password"].waitForExistence(timeout: 5))
         app.buttons["Show password"].tap()
         XCTAssertTrue(app.buttons["Hide password"].waitForExistence(timeout: 5))
+    }
+
+    /// Crashes with a password on the screen. Neither the report nor the log may have it.
+    func testNothingInACrashReport() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VAULT_LOOKS"] != nil, "nobody looks here")
+        plant("crash")
+        app.buttons["Copy password"].tap()
+        let said = lab("crash", port: 17773, within: 900)
+        let a = XCTAttachment(string: said)
+        a.name = "crash"
+        a.lifetime = .keepAlways
+        add(a)
+        XCTAssertTrue(said.hasPrefix("report "), said)
+        XCTAssertFalse(said.contains("BAD "), said)
+    }
+
+    /// Uses the app as a person would, locks it, and looks for names, sites and
+    /// passwords in all of its memory.
+    func testNothingLeftInMemory() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VAULT_LOOKS"] != nil, "nobody looks here")
+        let pass = "Planted-Passphrase-golf"
+        plant("memory")
         picture("90-planted")
         XCTAssertGreaterThan(left("shown")["Planted-Alpha-7731"] ?? 0, 0, "the password is found while it's shown")
         app.buttons["Hide password"].tap()
@@ -736,6 +755,50 @@ final class PhoneTests: XCTestCase {
             from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)),
                        withVelocity: .slow, thenHoldForDuration: 0.1)
         }
+    }
+
+    /// Apple's own check of every screen: names for VoiceOver, room for a finger,
+    /// contrast, and text that grows. Then pictures with Increase Contrast.
+    func testAccessibility() throws {
+        var found: [String] = []
+        func check(_ screen: String) throws {
+            picture("95-\(screen)")
+            try app.performAccessibilityAudit { i in
+                found.append("\(screen): \(i.compactDescription) \(i.element.map { "\($0.elementType.rawValue) “\($0.label)” \($0.identifier) \($0.frame)" } ?? "")")
+                return true
+            }
+        }
+        let looks = ProcessInfo.processInfo.environment["VAULT_LOOKS"] != nil
+        for round in looks ? ["", "strong-"] : [""] {
+            if !round.isEmpty { _ = lab("contrast-on", port: 17773) }
+            start("audit")
+            XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
+            try check(round + "welcome")
+            makeVault()
+            try check(round + "empty")
+            app.buttons["New"].tap()
+            XCTAssertTrue(app.textFields["new-1"].waitForExistence(timeout: 5))
+            try check(round + "new")
+            app.buttons["Cancel"].tap()
+            addLogin("Electric company", "anna@example.com")
+            try check(round + "list")
+            app.buttons["row-Electric company"].tap()
+            try check(round + "entry")
+            app.buttons["back"].tap()
+            tabs.health.tap()
+            try check(round + "health")
+            tabs.settings.tap()
+            try check(round + "settings")
+            app.buttons["Lock now"].tap()
+            XCTAssertTrue(app.secureTextFields["secret-0"].waitForExistence(timeout: 5))
+            try check(round + "locked")
+        }
+        if looks { _ = lab("contrast-off", port: 17773) }
+        let a = XCTAttachment(string: found.joined(separator: "\n"))
+        a.name = "audit"
+        a.lifetime = .keepAlways
+        add(a)
+        XCTAssertEqual(found, [])
     }
 
     func testLargestLetters() {

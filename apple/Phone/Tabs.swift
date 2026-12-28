@@ -96,6 +96,7 @@ struct Tabs: View {
 private struct TabBar: View {
     let place: Place, tap: (Place) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = 50
 
     var body: some View {
@@ -122,6 +123,7 @@ private struct TabBar: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .clipShape(Silhouette())
+        .overlay { if contrast == .increased { Silhouette().stroke(Look.ink, lineWidth: 1.5).allowsHitTesting(false) } }
         .shadow(color: .black.opacity(0.22), radius: 2, y: 1.5)
         .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 2)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)

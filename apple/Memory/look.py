@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """look.py PORT LOOK-PROGRAM: the iPhone tests ask it, at /lab/look, what's left
 in Vault's memory in the simulator. It answers with a line for each planted word,
-and below that who made the memory that a word was found in."""
+and below that who made the memory that a word was found in. At /lab/crash it
+makes Vault crash, and answers with what the crash report, the system's log and
+the simulator's files have of those words. /lab/contrast-on and /lab/contrast-off
+switch Increase Contrast."""
+import glob
 import http.server
+import os
 import re
 import subprocess
 import sys
+import time
 
 WORDS = ["Planted-Alpha-7731", "Planted Title Charlie", "planted-user-delta", "planted-echo.test",
          "Planted note foxtrot", "Planted-Passphrase-golf", "Planted-Mistyped-kilo"]
@@ -39,9 +45,52 @@ def look():
     return out
 
 
+def crash():
+    pids = run("pgrep", "-f", r"CoreSimulator.*/Vault\.app/Vault").split()
+    if len(pids) != 1:
+        return f"FAIL {len(pids)} Vaults are running\n"
+    where = os.path.expanduser("~/Library/Logs/DiagnosticReports/")
+    before = set(glob.glob(where + "**/Vault*", recursive=True))
+    run("kill", "-SEGV", pids[0])
+    for _ in range(90):
+        new = set(glob.glob(where + "**/Vault*", recursive=True)) - before
+        if new:
+            break
+        time.sleep(1)
+    else:
+        return "FAIL the crash left no report\n"
+    time.sleep(2)
+    texts = {"report": open(new.pop(), "rb").read()}
+    texts["log"] = run("xcrun", "simctl", "spawn", "booted", "log", "show", "--last", "10m", "--info", "--debug",
+                       "--predicate", 'process == "Vault" OR process == "SpringBoard" OR process == "ReportCrash"',
+                       limit=240).encode()
+    out = f"report {len(texts['report'])} bytes, log {len(texts['log'])} bytes\n"
+    for name, text in texts.items():
+        flat = text.replace(b"\0", b"")
+        out += "".join(f"BAD “{w}” is in the {name}\n" for w in WORDS if w.encode() in flat)
+        for line in flat.splitlines():
+            if any(w.encode() in line for w in WORDS):
+                out += "  " + line.decode(errors="replace")[:600] + "\n"
+    # What was typed might also be kept, by the keyboard for one. The test's own
+    # program has the words in it, and writes down what it types.
+    data = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices")
+    for w in WORDS:
+        for f in run("grep", "-rlaF", "--", w, data, limit=240).splitlines():
+            out += f"FILE “{w}” is in {f[len(data):]}\n"
+    return out
+
+
+def contrast(on):
+    return lambda: "done " + run("xcrun", "simctl", "ui", "booted", "increase_contrast", on)
+
+
+ANSWERS = {"/lab/look": look, "/lab/crash": crash,
+           "/lab/contrast-on": contrast("enabled"), "/lab/contrast-off": contrast("disabled")}
+
+
 class Asked(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        body = look().encode() if self.path == "/lab/look" else b"?"
+        body = ANSWERS.get(self.path, lambda: "?")().encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")

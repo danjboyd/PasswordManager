@@ -24,12 +24,12 @@ struct ListScreen: View {
             .background(Look.canvas)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
                 // Pulling down past the top brings the field, scrolling on puts it away.
-                if y < -36, !searches { withAnimation(.snappy(duration: 0.2)) { searches = true } }
+                if y < -36, !searches { Look.moving { searches = true } }
                 if y > 60, searches, search.isEmpty, !typing { searches = false }
             }
             .onChange(of: top) {
                 if let first = places(some.first?.rows ?? [], fixed: fixed).first {
-                    withAnimation { reader.scrollTo(first.id, anchor: .bottom) }
+                    Look.moving { reader.scrollTo(first.id, anchor: .bottom) }
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -201,7 +201,7 @@ struct HealthScreen: View {
             }
             .listStyle(.plain).environment(\.defaultMinListRowHeight, 10)
             .scrollContentBackground(.hidden).background(Look.canvas)
-            .onChange(of: top) { if let f = risks?.first { withAnimation { reader.scrollTo(f.row.key, anchor: .bottom) } } }
+            .onChange(of: top) { if let f = risks?.first { Look.moving { reader.scrollTo(f.row.key, anchor: .bottom) } } }
             .safeAreaInset(edge: .top, spacing: 0) { Header(title: "Health") { EmptyView() } }
         }
         .onAppear { model.vault.health { risks = $0 } }

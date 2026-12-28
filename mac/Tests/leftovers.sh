@@ -25,6 +25,25 @@ bad=0
 LEFTOVERS_CLASSES=1 MallocScribble=1 "$1" "$3" "$turned" 2>&1 | sed "s/^/wiped: /"
 rm -f "$VAULT_FILE"*; cp "$T/fresh.db" "$VAULT_FILE"
 "$1" "$3" "$turned" 2>&1 | tee "$T/home/log"; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
+# Crashes with a password on the screen and in the clipboard. The report and the
+# system's log mustn't have it.
+reports=$HOME/Library/Logs/DiagnosticReports
+for how in memory exception; do
+  rm -f "$VAULT_FILE"*; cp "$T/fresh.db" "$VAULT_FILE"; touch "$T/mark"
+  LEFTOVERS_CRASH=$how "$1" "$3" "$turned" 2>&1 | tee "$T/home/log-$how" | grep '^FAIL' && bad=1
+  for _ in $(seq 60); do
+    new=$(find "$reports" -name "$(basename "$1")*" -newer "$T/mark" 2>/dev/null | head -1); [ -n "$new" ] && break; sleep 1
+  done
+  if [ -z "$new" ]; then echo "FAIL the crash ($how) left no report, so nothing was looked at"; bad=1; continue; fi
+  sleep 2; mkdir -p "$(dirname "$1")/pictures"; cp "$new" "$(dirname "$1")/pictures/crash-$how.ips"
+  /usr/bin/log show --last 3m --info --debug --predicate "process == \"$(basename "$1")\" OR process == \"ReportCrash\"" >"$T/syslog" 2>/dev/null
+  echo "      crash ($how): a report of $(wc -c <"$new") bytes, $(wc -l <"$T/syslog") lines in the log"
+  for w in "${words[@]}"; do
+    for f in "$new" "$T/syslog"; do
+      if tr -d '\000' <"$f" | grep -qaF -- "$w"; then echo "FAIL “$w” is in $(basename "$f") after a crash"; bad=1; fi
+    done
+  done
+done
 for w in "${words[@]}"; do
   if grep -rlaF -- "$w" "$T/home" "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Preferences" \
     "$HOME/Library/Saved Application State" "$HOME/Library/Caches" 2>/dev/null; then

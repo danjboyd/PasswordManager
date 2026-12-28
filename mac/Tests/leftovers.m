@@ -286,6 +286,7 @@ visit(VMApp *app)
   VMMain *m = app.main;
   VKVault *v = app.vault;
   NSWindow *w = [m window];
+  const char *crash = getenv("LEFTOVERS_CRASH");
   NSUInteger before;
 
   until(^{ return [w isVisible]; });
@@ -301,6 +302,16 @@ visit(VMApp *app)
   rest(1);
   press(w, @"Show");
   check(look("while it's shown", 0) > 0, "the password is found while it's shown");
+  /* For leftovers.sh, which reads the crash report that this makes. */
+  if (crash != NULL)
+    {
+      press(w, @"Copy password");
+      printf("      stopping with a crash: %s\n", crash);
+      if (strcmp(crash, "exception") == 0)
+        [NSApp performSelector: @selector(reportException:) withObject:
+          [NSException exceptionWithName: NSRangeException reason: @"made for a test" userInfo: @{@"rows": [v rows]}]];
+      *(volatile int *)(uintptr_t)getpagesize() = 1;
+    }
   press(w, @"Hide");
   press(w, @"Copy password");
   /* The small server may have an entry from the time before. */

@@ -45,6 +45,30 @@ until(BOOL (^ready)(void))
   return ready();
 }
 
+/* Says what VoiceOver would have no words for: buttons, fields, menus and
+ * pictures without a name. */
+static void
+names(NSView *v, NSString *screen)
+{
+  if ([v isHidden])
+    return;
+  if ([v isKindOfClass: [NSButton class]] || [v isKindOfClass: [NSImageView class]] || [v isKindOfClass: [NSTableView class]]
+      || ([v isKindOfClass: [NSTextField class]] && [(NSTextField *)v isEditable])
+      || ([v isKindOfClass: [NSTextView class]] && [(NSTextView *)v isEditable] && ![(NSTextView *)v isFieldEditor]))
+    {
+      id e = [v isKindOfClass: [NSControl class]] ? (id)[(NSControl *)v cell] ?: (id)v : (id)v;
+      BOOL named = [[v accessibilityLabel] length] > 0 || [[v accessibilityTitle] length] > 0
+        || [v accessibilityTitleUIElement] != nil || [[e accessibilityLabel] length] > 0 || [[e accessibilityTitle] length] > 0
+        || ([v isKindOfClass: [NSTextField class]] && [[(NSTextField *)v placeholderString] length] > 0);
+
+      if (!named && ([v isAccessibilityElement] || [e isAccessibilityElement]))
+        check(NO, [NSString stringWithFormat: @"%@: %@ in %@ has a name for VoiceOver", screen, [v className],
+                                              [[v superview] className]]);
+    }
+  for (NSView *s in [v subviews])
+    names(s, screen);
+}
+
 static void
 picture(NSWindow *w, NSString *name)
 {
@@ -54,6 +78,7 @@ picture(NSWindow *w, NSString *name)
   NSBitmapImageRep *r;
 
   rest(0.6);
+  names([w contentView], name);
   [t setExecutableURL: [NSURL fileURLWithPath: @"/usr/sbin/screencapture"]];
   [t setArguments: @[@"-x", @"-o", [NSString stringWithFormat: @"-l%ld", (long)[w windowNumber]], file]];
   if ([t launchAndReturnError: NULL])
