@@ -325,6 +325,13 @@ final class PhoneTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         note("45-allowed", app)
         XCTAssertFalse(app.buttons["Allow…"].exists)
+        // An entry with a one-time code too, by the secret of the standard's own tests.
+        tabs.vault.tap()
+        app.buttons["row-Invented shop"].tap()
+        app.buttons["+ One-time code"].tap()
+        type("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ\n", into: app.textFields["input"])
+        XCTAssertTrue(app.buttons["Copy one-time code"].waitForExistence(timeout: 5))
+        Thread.sleep(forTimeInterval: 2)
 
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
@@ -338,16 +345,31 @@ final class PhoneTests: XCTestCase {
         name.tap()
         Thread.sleep(forTimeInterval: 4)
         note("46-safari", safari)
-        XCTAssertTrue(tapFirst(["anna@example.com", "AutoFill anna@example.com", "Passwords", "AutoFill Password", "Vault…", "Vault"],
-                               in: [safari, board], within: 10))
-        Thread.sleep(forTimeInterval: 6)
-        note("47-filling", safari)
-        let row = safari.buttons["fill-Invented shop"]
-        if row.waitForExistence(timeout: 5) { row.tap() }
+        /// Where from, then Vault, then the entry. A suggestion leaves some of it out.
+        func choose(_ n: Int) {
+            let first = ["anna@example.com", "AutoFill anna@example.com", "Passwords", "AutoFill Password", "AutoFill"]
+            XCTAssertTrue(tapFirst(first, in: [safari, board], within: 10))
+            _ = tapFirst(["Vault", "Vault…"], in: [safari, board], within: 5)
+            Thread.sleep(forTimeInterval: 6)
+            note("\(n)-filling", safari)
+            allowFaces()
+            _ = tapFirst(["fill-Invented shop"], in: [safari, board], within: 8)
+        }
+        choose(47)
         let got = safari.webViews.staticTexts["got anna@example.com|Invented-Fill-Word-3|"]
         let filled = got.waitForExistence(timeout: 15)
         note("48-filled", safari)
         XCTAssertTrue(filled)
+
+        safari.webViews.textFields["Code"].tap()
+        Thread.sleep(forTimeInterval: 4)
+        note("49-code", safari)
+        choose(50)
+        let code = safari.webViews.staticTexts.matching(
+            NSPredicate(format: "label MATCHES %@", #"got anna@example.com\|Invented-Fill-Word-3\|\d{6}"#)).firstMatch
+        let coded = code.waitForExistence(timeout: 15)
+        note("51-coded", safari)
+        XCTAssertTrue(coded)
     }
 
     /// Ask the small server on the Mac (core/sync/examples/small-server.rs) to do
@@ -688,7 +710,7 @@ final class PhoneTests: XCTestCase {
         face.tap()
         type("invented passphrase", into: app.secureTextFields["ask-0"])
         app.buttons["Turn on"].tap()
-        XCTAssertTrue(starting("Suggestions above").waitForExistence(timeout: 60))
+        XCTAssertTrue(starting("Face ID, On").waitForExistence(timeout: 60))
         app.buttons["Lock now"].tap()
         XCTAssertTrue(app.buttons["Use Face ID"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 7)

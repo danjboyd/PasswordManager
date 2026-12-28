@@ -63,7 +63,7 @@ struct SettingsScreen: View {
         }
         .asks($form, $sure, $words)
         // Again when they come back, perhaps from the iPhone's settings.
-        .task(id: phase) { fills = await Suggestions.areAllowed() }
+        .task(id: phase) { fills = await Suggestions.areAllowed(); model.look() }
         .sheet(isPresented: Binding(get: { code != nil }, set: { if !$0 { code = nil } })) { CodeSheet(code: code ?? "") { code = nil } }
         .sheet(item: $asks, onDismiss: { typed = ""; second = ""; third = "" }) { sheet($0) }
         .fileImporter(isPresented: $picks, allowedContentTypes: [.data, .commaSeparatedText]) { r in

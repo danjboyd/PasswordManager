@@ -24,7 +24,7 @@ runs one.
 | Merging gives the same in any order, grouping and repetition | Test | `devices_end_identical_and_lose_nothing`: a million histories in every build, over 50 million so far |
 | Clocks decide nothing | Test | The simulator gives devices no common clock |
 | Dropping old contents keeps headers and current revisions | Test | `random_days_on_three_computers`, `two_computers_and_the_real_server` |
-| Nothing readable in files, journal, logs, titles or crash reports | Test | `nothing_planted_is_in_files_or_in_memory_after_locking`; crash reports are turned off where the system lets us (`protect_process`). **Gap:** no crash was provoked on macOS or iOS |
+| Nothing readable in files, journal, logs, titles or crash reports | Test | `nothing_planted_is_in_files_or_in_memory_after_locking`; crash reports are turned off where the system lets us (`protect_process`). On a Mac, the report and the system's log after two kinds of crash (`mac/Tests/leftovers.sh`). **Gap:** not finished on an iPhone |
 | Killing the app at any moment leaves a vault that opens | Test | `stopping_at_any_step_leaves_a_vault_that_opens`, 375 steps |
 
 ## Unlocking and copying
