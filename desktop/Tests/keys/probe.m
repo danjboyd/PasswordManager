@@ -4,6 +4,7 @@
 #import "TRBoxView.h"
 #import "TRDialog.h"
 #include <pthread.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 static NSString *file;
@@ -148,6 +149,7 @@ wait_for(void *unused)
 __attribute__((constructor)) static void
 start(void)
 {
+  unsetenv("LD_PRELOAD");       /* not into the programs Vault starts */
   pthread_t t;
   char exe[1000] = "";
 

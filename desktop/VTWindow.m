@@ -35,38 +35,8 @@ VTFreePart(NSScreen *screen)
       NSNotificationCenter *c = [NSNotificationCenter defaultCenter];
 
       [c addObserver: self selector: @selector(dialogWillShow:) name: TRDialogWillShowNotification object: self];
-      [c addObserver: self selector: @selector(coloursChanged:) name: NSSystemColorsDidChangeNotification object: nil];
     }
   return self;
-}
-
-/* A new size makes an icon draw itself anew. */
-static void
-redrawIcons(NSView *v)
-{
-  if ([v isKindOfClass: [NSImageView class]] && [(NSImageView *)v image] == nil)
-    {
-      NSSize size = [v frame].size;
-
-      [v setFrameSize: NSMakeSize(size.width + 2, size.height + 2)];
-      [v setFrameSize: size];
-    }
-  for (NSView *s in [v subviews])
-    redrawIcons(s);
-}
-
-/* Dark or light, or high contrast on Windows. Trellis then sets every font
- * again, on icons too, and GNUstep drops the picture of a view that gets one. */
-- (void) coloursChanged: (NSNotification *)n
-{
-  [self performSelector: @selector(redrawAllIcons) withObject: nil afterDelay: 0];
-}
-
-- (void) redrawAllIcons
-{
-  redrawIcons([[self contentView] superview] ?: [self contentView]);
-  if (_dialog != nil)
-    redrawIcons([_dialog contentView]);
 }
 
 - (void) dialogWillShow: (NSNotification *)n

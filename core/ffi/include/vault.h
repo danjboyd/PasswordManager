@@ -675,6 +675,9 @@ VaultStatus vault_server_hold(const VaultServer *server, VaultBytes passphrase,
 /* Copy a secret for 30 seconds, marked private. `vault` is the path of the
  * `vault` command, which holds the clipboard and outlives a crash. */
 VaultStatus vault_copy(const char *vault, VaultBytes secret);
+/* The text on the clipboard. With `selected`, on Linux, what's selected in some
+ * window, for the middle button. VAULT_NO_CLIPBOARD if there's none. */
+VaultStatus vault_pasted(bool selected, VaultText **out);
 /* Copy a secret to OpenVault through its `vaultctl`, on a computer where that
  * is set up. Nothing is read back. VAULT_BAD_ARGUMENT if OpenVault doesn't take
  * such a name, VAULT_TOO_LARGE for a secret of no bytes or over 64 KB, and

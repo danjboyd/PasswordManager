@@ -61,7 +61,7 @@ The owner also accepted these five additions to the spec:
 | Tool | Version |
 | --- | --- |
 | GNUstep | gnustep-cli v0.1.16, patched variant |
-| Trellis | commit 44ab34e4, the newest one published |
+| Trellis | v0.13.4, commit 4f45cfa7 |
 | gnustep-packager | v0.1.21 |
 | Performance Dashboard | v0.1.16 |
 | Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) at 5280b3a |
@@ -172,9 +172,7 @@ each author's own. Nothing is built, and nothing needs it before M3.
   lock and user switching, and the desktop's screen saver signal. libdbus is loaded
   only if it's there. The settings card names only what this computer really reports.
 - **Everything works without a mouse.** F10 opens the app menu, and Tab goes round the
-  search field, **Add** and the card. The theme puts the first two in the title bar, where
-  Trellis gives them an order of their own, so the app joins the two. When the card is
-  made anew, the keyboard goes back to the same place on it. Return presses what has the
+  search field, **Add** and the card. When the card is made anew, the keyboard goes back to the same place on it. Return presses what has the
   focus, or copies the password when that is the search field.
 - **Printing the recovery code** hands it to the computer's own `lp`, through a pipe and not
   a file. **Print it** only shows where there is one. The printing system may keep a job
@@ -451,7 +449,7 @@ A second agent attacked the code for several servers and the PIN, and proved wha
 - With 5,000 entries, the Linux app shows the result of each letter typed in Search in about 40 ms, and uses 130 MB.
 - The Linux app follows the desktop's scale and text size, which desktops give together as `Xft.dpi`. Everything grows, not only the text. It reads this when it starts.
 - Laid out right to left, nothing is cut off. The text itself stays at the left of its place, and Cromatica's slanted shapes don't turn round. There's no translation yet, so nobody sees this.
-- On Windows, a program can lock little memory and keep only 512 blocks out of crash reports. OpenVault's pull request 8 fixes a failure when threads compete. Until it's in, our Windows tests run one at a time.
+- On Windows, a program can lock little memory and keep only 512 blocks out of crash reports. OpenVault's pull request 8 fixes a failure when threads compete, and we use it since Dec 28.
 
 ## A leak on ARM, from blocks on the stack (Dec 24, 2026)
 
@@ -614,7 +612,7 @@ An agent that hadn't seen the app tried 16 tasks on Linux and looked at the othe
 - **A card can't expire in month 13.** Only digits, a mark and digits are looked at. Anything else is the user's own way of writing it, and a date in the past is fine.
 - **The keyboard stays where it was** after Return or Escape in a field, and goes to the wrong field when saving is refused. It went nowhere before, and Tab and Return then pressed the first screen's **Start**, which showed that screen over an open vault. The vault wasn't at risk: Vault never makes one where a file already is.
 - **Without a printer, Vault says so** where it shows a code that's only shown once.
-- **Not changed:** what's typed in GNUstep's own file window is ignored until a file is clicked, which only happens without a desktop's portal. Long names end without "…", which Trellis has to draw.
+- **Not changed:** what's typed in GNUstep's own file window is ignored until a file is clicked, which only happens without a desktop's portal.
 
 ## Installers for laptops and Macs (Dec 27, 2026)
 
@@ -687,3 +685,19 @@ We searched the simulator app's memory for planted words, and found two that Vau
 - **A passphrase that was refused.** The text field kept it, even once it was empty. A refusal now brings a new field.
 
 Apple's test library runs inside the app and writes down what's on the screen. Words inside such lines are counted apart. The same goes for the log: Apple's accessibility messages hold a title there, marked as sensitive, which only the simulator shows. In the test, a password that was copied just before a crash was still in a file of iOS's own clipboard.
+
+## No other program can talk to an open vault (Dec 28, 2026)
+
+- **What was wrong.** Every GNUstep app offers itself to the others under its name, and any program of the same user can then call its objects. A small test program read the titles in an open vault this way, though the operating system kept Vault's memory closed to it. We tried it on Linux. The Windows app is built from the same parts, so we count it in. Memory protection doesn't help against a door that the toolkit opens itself.
+- **Vault is no longer on that exchange** (`desktop/VTAlone.m`). It offers no name, doesn't join GNUstep's shared notifications, and hangs up on any call that reaches it all the same. If a GNUstep comes along that works differently, Vault says so and doesn't start.
+- **It also depends on less.** A stuck notification helper of GNUstep's used to keep Vault's window from coming up, or Vault from ending. It isn't asked any more.
+- **Vault reads the clipboard itself** (`desktop/VTPaste.m`). GNUstep's own way goes through a helper that keeps what it fetched, and that misses what was copied while it was already running: then **Paste** did nothing.
+- **Three ways out for a password are closed.** GNUstep copied whatever was selected, for the middle mouse button. The menu under the right button had its own **Copy**, which never cleared. And a right click sent the word under it to a program that checks spelling. Now selecting copies nothing, every **Copy** leaves after 30 seconds, and there's no spell checker. Text can't be dragged out of a field either.
+- `desktop/Tests/alone/alone.sh` tries all of this from outside. It first makes sure that it can get into an app that isn't closed.
+- **What it doesn't change:** a program that runs as you can still watch your keyboard on X11, or show a window that looks like Vault. The threat table doesn't claim otherwise.
+
+## What the iPhone's own tests found (Dec 28, 2026)
+
+- **A form forgot what was typed** when a message at the bottom ran out, 30 seconds after the last change. iOS then said again that the form appears, and it started afresh. The text now belongs to the question and not to its view.
+- **Turning on Face ID tries it once.** iOS asks whether an app may use Face ID the first time it does. That question can't come up over Safari, so filling there would have failed.
+- **Two rows in Settings that Apple's check calls clipped aren't.** We looked at them in three sizes of letters, and every word is whole.

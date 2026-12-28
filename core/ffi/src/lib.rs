@@ -1662,6 +1662,23 @@ pub extern "C" fn vault_protect_process() -> VaultStatus {
     call(protect)
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_pasted(selected: bool, out: *mut *mut VaultText) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe { give(out, || pasted(selected)) })
+}
+
+#[cfg(not(target_os = "ios"))]
+fn pasted(selected: bool) -> Result<VaultText, VaultStatus> {
+    let text = vault_clip::text(selected).map_err(|_| VaultStatus::NoClipboard)?;
+    Ok(VaultText(Blob::from(text.as_bytes().to_vec())))
+}
+
+#[cfg(target_os = "ios")]
+fn pasted(_: bool) -> Result<VaultText, VaultStatus> {
+    Err(VaultStatus::NoClipboard)
+}
+
 #[cfg(not(target_os = "ios"))]
 fn copy(vault: &Path, secret: &[u8]) -> Result<(), VaultStatus> {
     vault_clip::copy(vault, secret).map_err(|_| VaultStatus::NoClipboard)

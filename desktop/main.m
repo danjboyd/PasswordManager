@@ -1,5 +1,6 @@
 /* Vault for the desktop. VaultKit does the work; this puts it on screen. */
 #import <AppKit/AppKit.h>
+#import "VTAlone.h"
 #import "VTFirst.h"
 #import "VTMain.h"
 #import "VTWatch.h"
@@ -86,6 +87,9 @@ group(NSMenu *menu, NSString *title)
   add(m, @"Cut", @selector(cutText:), @"x", NSControlKeyMask, self);
   add(m, @"Copy", @selector(copyText:), @"c", NSControlKeyMask, self);
   add(m, @"Paste", @selector(paste:), @"v", NSControlKeyMask, nil);
+  /* The menu under the right button would name keys that Vault doesn't have. */
+  for (NSMenuItem *i in [[NSTextView defaultMenu] itemArray])
+    [i setKeyEquivalent: @""];
   add(m, @"Select all", @selector(selectAll:), @"a", NSControlKeyMask, nil);
   m = group(menu, @"Settings");
   add(m, @"Server and computers", @selector(showServer:), @"", 0, _main);
@@ -358,6 +362,8 @@ main(int argc, const char **argv)
   VTWipeEverywhere();
   @autoreleasepool
     {
+      VTStayAlone();
+      VTOwnClipboard();
       static VTApp *app;
 
       /* Unless someone chose another theme for all their apps. */

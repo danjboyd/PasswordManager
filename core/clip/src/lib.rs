@@ -60,6 +60,30 @@ pub(crate) fn quiet(c: &mut Command) {
     std::os::windows::process::CommandExt::creation_flags(c, 0x0800_0000); // CREATE_NO_WINDOW
 }
 
+/// The text that was copied, or on Linux what's selected somewhere, for the
+/// middle button. No other program is asked to fetch it, so none keeps it.
+///
+/// # Errors
+/// If there's no clipboard, or no text on it.
+pub fn text(selected: bool) -> Result<Zeroizing<String>, arboard::Error> {
+    let mut clipboard = Clipboard::new()?;
+    let get = clipboard.get();
+    #[cfg(target_os = "linux")]
+    let get = arboard::GetExtLinux::clipboard(
+        get,
+        if selected {
+            arboard::LinuxClipboardKind::Primary
+        } else {
+            arboard::LinuxClipboardKind::Clipboard
+        },
+    );
+    #[cfg(not(target_os = "linux"))]
+    if selected {
+        return Err(arboard::Error::ContentNotAvailable);
+    }
+    get.text().map(Zeroizing::new)
+}
+
 /// Hold the clipboard. Runs in the second program.
 ///
 /// # Errors

@@ -121,6 +121,9 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 19. **A server on a new machine** (`Session::server_moved`). A person compares the new
    certificate's fingerprint. If it's a public certificate, they're asked whether whoever
    runs the server said so. Is a question enough there?
+20. **Other programs of the same user** (`desktop/VTAlone.m`, `desktop/VTPaste.m`). GNUstep
+   apps can call each other's objects, and we take Vault out of that by replacing methods
+   of the toolkit. Is there another way in, through X11, the accessibility bus or files?
 
 ## What we've done ourselves
 

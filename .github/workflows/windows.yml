@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 env:
   GNUSTEP: https://github.com/danjboyd/gnustep-cli-new/releases/download/v0.1.16
-  TRELLIS: 44ab34e4
+  TRELLIS: 4f45cfa78c0c85f8f8da49ee16ba7cd8d2cfb445   # v0.13.4
   CROMATICA: 5280b3a
 jobs:
   command:

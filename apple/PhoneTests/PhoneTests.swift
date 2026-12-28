@@ -949,7 +949,10 @@ final class PhoneTests: XCTestCase {
         // Kept to read only. It measures contrast in pictures, where satin and shadows
         // confuse it: DECISIONS.md has the calculated ones. And the bars stop growing
         // on purpose, or they'd cover the page.
-        let known = ["Contrast", "Dynamic Type", "wasn’t finished"]
+        // Two rows it calls clipped are whole in the pictures at every size (96-…).
+        let known = ["Contrast", "Dynamic Type", "wasn’t finished",
+                     "settings: Text clipped 48 “I have a work account”",
+                     "settings: Text clipped 48 “Your company’s own sign-in”"]
         XCTAssertEqual(found.filter { f in !known.contains { f.contains($0) } }, [])
     }
 

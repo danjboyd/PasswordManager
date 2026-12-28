@@ -40,6 +40,9 @@ static NSString *const draftKey = @"draft";
 
 - (void) screenDidAppear
 {
+  /* Trellis 0.13.4 forgets that they have no background of their own. */
+  [_list setDrawsBackground: NO];
+  [_cardScroll setDrawsBackground: NO];
   [_list setDataSource: self];
   [_list setAutohidesScrollers: YES];
   [_list setHasHorizontalScroller: NO];
@@ -158,45 +161,6 @@ isTyping(id responder)
   return [responder isKindOfClass: [NSText class]] && [responder isEditable];
 }
 
-static NSView *
-validFrom(NSView *v, BOOL back)
-{
-  if (v == nil || [v canBecomeKeyView])
-    return v;
-  return back ? [v previousValidKeyView] : [v nextValidKeyView];
-}
-
-/* The search field and Add are in the window's title bar, which has an order
- * of its own for the Tab key. This makes them one: search, Add, then what's
- * below, and round again. */
-- (BOOL) tab: (BOOL)back from: (id)r
-{
-  TRBoxView *below = (TRBoxView *)[_window contentView];
-  NSView *first = validFrom([below firstKeyView], NO), *at = r, *next = nil;
-
-  if ([r isKindOfClass: [NSText class]] && [r isFieldEditor])
-    at = (NSView *)[r delegate];
-  if (![at isKindOfClass: [NSView class]])
-    next = _searchField;                 /* nothing has it */
-  else if (at == _searchField)
-    next = back && first != nil ? [first previousValidKeyView] : _addButton;
-  else if (at == _addButton)
-    next = back || first == nil ? _searchField : first;
-  else if (![at isDescendantOf: below])
-    return NO;
-  else if (back && at == first)
-    next = _addButton;
-  else if (!back && [at nextValidKeyView] == first)
-    next = _searchField;
-  if (next == nil)
-    return NO;
-  if ([next isKindOfClass: [NSTextField class]] && next != _searchField)
-    [(NSTextField *)next selectText: nil];
-  else
-    [_window makeFirstResponder: next];
-  return YES;
-}
-
 /* The list's keys work wherever the keyboard is, except in a field that has
  * its own use for them. */
 - (BOOL) screenKeyDown: (NSEvent *)e
@@ -218,8 +182,11 @@ validFrom(NSView *v, BOOL back)
       [self escape];
       return YES;
     }
-  if ((c == '\t' || c == NSBackTabCharacter) && mods == 0 && !area)
-    return [self tab: c == NSBackTabCharacter || ([e modifierFlags] & NSShiftKeyMask) != 0 from: r];
+  if ((c == '\t' || c == NSBackTabCharacter) && mods == 0 && ![r isKindOfClass: [NSView class]])
+    {
+      [_window makeFirstResponder: _searchField];        /* nothing has the keyboard */
+      return YES;
+    }
   if ([r isKindOfClass: [VTChooser class]] && mods == 0 && c != '\t' && c != NSBackTabCharacter
       && c != NSF10FunctionKey)       /* the menu, from anywhere */
     {
@@ -374,7 +341,7 @@ validFrom(NSView *v, BOOL back)
 - (void) refreshList
 {
   if ([self takeRows])
-    [self reloadRows];
+    [_list reloadData];
 }
 
 /* NO if they're the ones that are there already. */
@@ -406,19 +373,6 @@ validFrom(NSView *v, BOOL back)
   [self refreshNothing];
   [_side layoutTrellisIfNeeded];
   return YES;
-}
-
-/* When the scroll bar comes, the rows have just been made too wide for what's
- * left, and GNUstep adds a bar along the bottom for it. */
-- (void) reloadRows
-{
-  CGFloat wide = [_list contentSize].width;
-
-  [_list reloadData];
-  if (fabs([_list contentSize].width - wide) < 0.5)
-    return;
-  [_list setHasHorizontalScroller: NO];
-  [_list reloadData];
 }
 
 - (void) refreshNothing
@@ -636,7 +590,7 @@ planeOfKind(VKKind kind)
 {
   NSInteger i = [self indexOfKey: _selected];
 
-  [self reloadRows];
+  [_list reloadData];
   if (i != NSNotFound)
     [_list scrollToItemAtIndex: i position: TRVirtualScrollPositionNearest];
 }
@@ -1382,7 +1336,7 @@ textIn(id input)
   else if (key == nil || ![key isEqual: _selected] || [[_vault search] length] > 0)
     [self selectKey: key];
   else
-    [self reloadRows];
+    [_list reloadData];
 }
 
 /* Keeping it reads the list anew, and the row that's being clicked would be
