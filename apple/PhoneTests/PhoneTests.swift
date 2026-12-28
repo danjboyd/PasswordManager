@@ -124,6 +124,12 @@ final class PhoneTests: XCTestCase {
         picture("10-dark-list")
         app.buttons["row-Mail"].tap()
         picture("11-dark-entry")
+        // The icon, among the others.
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        picture("12-home")
+        XCUIApplication(bundleIdentifier: "com.apple.springboard").swipeLeft()
+        picture("12-home-next")
     }
 
     func testWhatPhonesDo() {
