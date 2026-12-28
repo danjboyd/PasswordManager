@@ -302,7 +302,11 @@ final class PhoneTests: XCTestCase {
             let f = app.descendants(matching: .any)["form-\(i)"].firstMatch
             XCTAssertFalse(t.isEmpty, "something to type")
             type(t, into: f)
-            // The simulator loses it now and then.
+            // The simulator loses it now and then, also a moment later.
+            for _ in 0 ..< 3 where (f.value as? String ?? "").isEmpty { type(t, into: f) }
+        }
+        for (i, t) in texts.enumerated() {
+            let f = app.descendants(matching: .any)["form-\(i)"].firstMatch
             if (f.value as? String ?? "").isEmpty { type(t, into: f) }
         }
         app.buttons["form-go"].tap()
@@ -572,11 +576,10 @@ final class PhoneTests: XCTestCase {
     /// field by itself. Nothing here may ask the app anything until that's over.
     private var letters: [String] = []
     private func whileTyping() -> Int {
-        Thread.sleep(forTimeInterval: 9)
+        Thread.sleep(forTimeInterval: 18)
         for _ in 0 ..< 20 {
             let said = app.staticTexts["typed"].label
-            // The longest, then for each letter how long until the next picture
-            // and how much of that was the letter itself.
+            // The slowest letter, by the best of its three times, then all of them.
             if let n = said.split(separator: " ").first.flatMap({ Int($0) }) { letters.append(said); return n }
             Thread.sleep(forTimeInterval: 1)
         }

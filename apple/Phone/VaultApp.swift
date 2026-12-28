@@ -103,17 +103,23 @@ private struct Stalls: View {
 
         private func type(_ letters: String, into field: UITextField) async {
             try? await Task.sleep(for: .seconds(4))
-            var each: [Int] = []
-            for (i, c) in letters.enumerated() {
-                typing = 0
-                let begun = CACurrentMediaTime()
-                field.insertText(String(c))
-                // How long the letter itself took, and then what came of it.
-                let own = Int((CACurrentMediaTime() - begun) * 1000)
-                try? await Task.sleep(for: .milliseconds(i + 1 == letters.count ? 1000 : 150))
-                each += [Int((typing ?? 0) * 1000), own]
+            // Three times. Other programs on a shared computer can hold up any
+            // letter, but not the same one each time.
+            var rounds: [[Int]] = []
+            for _ in 0 ..< 3 {
+                var each: [Int] = []
+                for (i, c) in letters.enumerated() {
+                    typing = 0
+                    field.insertText(String(c))
+                    try? await Task.sleep(for: .milliseconds(i + 1 == letters.count ? 1000 : 150))
+                    each.append(Int((typing ?? 0) * 1000))
+                }
+                rounds.append(each)
+                while field.text?.isEmpty == false, rounds.count < 3 { field.deleteBackward() }
+                try? await Task.sleep(for: .seconds(1))
             }
-            typed = ([each.max() ?? 0] + each).map(String.init).joined(separator: " ")
+            let best = letters.indices.enumerated().map { i, _ in rounds.map { $0[i] }.min() ?? 0 }
+            typed = "\(best.max() ?? 0) " + rounds.map { $0.map(String.init).joined(separator: " ") }.joined(separator: " / ")
             typing = nil
         }
 

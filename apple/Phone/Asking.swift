@@ -93,7 +93,10 @@ private struct FormSheet: View {
         }
         .background(Look.canvas)
         .presentationDetents([.medium, .large])
-        .onAppear { texts = form.fields.map(\.text); focus = 0 }
+        .onAppear {
+            // iOS can say this again, and by then something may be typed.
+            if texts.isEmpty { texts = form.fields.map(\.text); focus = 0 }
+        }
     }
 
     private func field(_ i: Int) -> some View {
