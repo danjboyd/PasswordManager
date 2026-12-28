@@ -283,8 +283,10 @@ fn registers_to_value(seen: &Seen, fields: &Registers) -> Value {
 fn registers_from_value(seen: &Seen, v: Value) -> Result<Registers> {
     let mut out = Registers::new();
     for (f, sets) in Fields::from_value(v)?.0 {
-        let mut reg = Register::new();
-        for s in sets.as_array().ok_or(Error::Structure)? {
+        let sets = sets.as_array().ok_or(Error::Structure)?;
+        // Nearly always one. A list that grows makes room for four at once.
+        let mut reg = Register::with_capacity(sets.len());
+        for s in sets {
             let s = set_from_values(seen, s.as_array().ok_or(Error::Structure)?)?;
             if reg.last().is_some_and(|last| last.dot <= s.dot) {
                 return Err(Error::Structure);

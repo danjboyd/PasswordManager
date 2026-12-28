@@ -1026,7 +1026,7 @@ impl Session {
             return Err(Error::BadServer(Fault::Forged));
         }
         for (id, e) in &state.entries {
-            if e.merged.is_none() {
+            if e.merged().is_none() {
                 tx.drop_contents(Some((e.vault, *id)), u64::from(u32::MAX))?;
             }
         }

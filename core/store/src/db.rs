@@ -302,6 +302,12 @@ impl Db {
     }
 }
 
+fn bytes<'a>(r: &'a rusqlite::Row<'_>, column: usize) -> Result<&'a [u8]> {
+    let v = r.get_ref(column)?;
+    v.as_blob()
+        .map_err(|_| crate::Error::Damaged(vault_verify::Fault::Malformed))
+}
+
 /// Reading, both outside a transaction and inside one, where it sees the
 /// changes made so far.
 pub trait Reads {
@@ -411,16 +417,24 @@ pub trait Reads {
         self.items("number IS NULL", vault)
     }
 
-    /// Revisions that nothing replaces: `(header, sealed summary)`.
+    /// Revisions that nothing replaces: header and sealed summary. One at a
+    /// time, because with their signatures they take more than all that's kept.
     ///
     /// # Errors
     /// If SQLite fails.
-    fn heads(&self, vault: VaultId) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    fn each_head(
+        &self,
+        vault: VaultId,
+        mut f: impl FnMut(&[u8], &[u8]) -> Result<()>,
+    ) -> Result<()> {
         let mut q = self.c().prepare(
             "SELECT body, coalesce(summary, x'') FROM items WHERE vault = ?1 AND head = 1",
         )?;
-        let rows = q.query_map([vault.0], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut rows = q.query([vault.0])?;
+        while let Some(r) = rows.next()? {
+            f(bytes(r, 0)?, bytes(r, 1)?)?;
+        }
+        Ok(())
     }
 
     /// One revision: `(header, summary, secrets)`. Contents may have been dropped.

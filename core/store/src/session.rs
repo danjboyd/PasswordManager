@@ -52,21 +52,42 @@ struct Head {
 struct EntryState {
     vault: VaultId,
     heads: Vec<Head>,
-    /// Nothing, once deleted forever.
-    merged: Option<Summary>,
+    together: Combined,
+}
+
+/// What an entry's current versions come to. Nearly always there's one version,
+/// and keeping it twice would cost the filling extension memory it hasn't got.
+#[derive(Debug)]
+enum Combined {
+    /// The same as the first version.
+    First,
+    /// Several versions, put together.
+    Several(Summary),
+    /// Deleted forever.
+    Gone,
 }
 
 impl EntryState {
     fn new(vault: VaultId, heads: Vec<Head>) -> Self {
         let summaries: Vec<&Summary> = heads.iter().map(|h| &h.summary).collect();
-        let merged = match merge_summaries(&summaries) {
-            Merged::Here(s) => Some(s),
-            Merged::Gone => None,
+        let together = match merge_summaries(&summaries) {
+            Merged::Here(s) if summaries.first() == Some(&&s) => Combined::First,
+            Merged::Here(s) => Combined::Several(s),
+            Merged::Gone => Combined::Gone,
         };
         Self {
             vault,
             heads,
-            merged,
+            together,
+        }
+    }
+
+    /// Nothing, once deleted forever.
+    fn merged(&self) -> Option<&Summary> {
+        match &self.together {
+            Combined::First => self.heads.first().map(|h| &h.summary),
+            Combined::Several(s) => Some(s),
+            Combined::Gone => None,
         }
     }
 }
@@ -269,12 +290,12 @@ impl State {
             return Err(Fault::KeyNumber.into());
         }
         let mut heads: BTreeMap<EntryId, Vec<Head>> = BTreeMap::new();
-        for (header, summary) in db.heads(id)? {
-            let header = Header::decode(&header)?;
+        db.each_head(id, |header, summary| {
+            let header = Header::decode(header)?;
             let opened = keys
                 .get(header.key_number)
                 .ok_or(Error::Damaged(Fault::KeyNumber))
-                .and_then(|key| seal::open_summary(&header, key, &summary));
+                .and_then(|key| seal::open_summary(&header, key, summary));
             match opened {
                 Ok(summary) => heads
                     .entry(header.entry)
@@ -283,7 +304,8 @@ impl State {
                 // One broken entry mustn't hide the others. `check` names it.
                 Err(_) => self.unreadable.push(header.entry),
             }
-        }
+            Ok(())
+        })?;
         for (entry, heads) in heads {
             if !self.unreadable.contains(&entry) {
                 self.entries
@@ -754,7 +776,7 @@ impl Session {
             .entries
             .iter()
             .filter_map(|(id, e)| {
-                let summary = e.merged.as_ref()?;
+                let summary = e.merged()?;
                 // A list of servers isn't for this list.
                 if summary.kind() == Kind::Server {
                     return None;
@@ -783,7 +805,7 @@ impl Session {
     pub fn summary(&self, id: EntryId) -> Result<&Summary> {
         self.entries
             .get(&id)
-            .and_then(|e| e.merged.as_ref())
+            .and_then(EntryState::merged)
             .ok_or(Error::NotFound)
     }
 
@@ -945,7 +967,7 @@ impl Session {
         let state = self.entries.get(&id).ok_or(Error::NotFound)?;
         let summaries: Vec<&Summary> = state.heads.iter().map(|h| &h.summary).collect();
         let entry = Entry {
-            summary: state.merged.clone().ok_or(Error::NotFound)?,
+            summary: state.merged().cloned().ok_or(Error::NotFound)?,
             secrets: vault_model::Secrets::default(),
         };
         let e = entry.change(self.change()?, &summaries)?.purge();
@@ -1463,12 +1485,13 @@ impl Session {
                 r.problems.push(format!("Vault {id}: {}.", Fault::LogHash));
             }
             // Every current version must be here with its contents.
-            for (header, _) in self.db.heads(*id)? {
-                if !heads.remove(&Header::decode(&header)?.revision) {
+            self.db.each_head(*id, |header, _| {
+                if !heads.remove(&Header::decode(header)?.revision) {
                     r.problems
                         .push(format!("Vault {id}: a replaced version is marked current."));
                 }
-            }
+                Ok(())
+            })?;
             if !heads.is_empty() {
                 r.problems.push(format!(
                     "Vault {id}: {} current versions are missing.",

@@ -238,7 +238,7 @@ impl Session {
 
     /// Whether an entry is here, and not deleted forever.
     fn has_live(&self, id: EntryId) -> bool {
-        let e = self.entries.get(&id).and_then(|e| e.merged.as_ref());
+        let e = self.entries.get(&id).and_then(super::EntryState::merged);
         e.is_some_and(|s| s.purged.is_none())
     }
 
@@ -906,7 +906,7 @@ impl Session {
             return Vec::new();
         };
         let live = self.entries.iter().filter_map(|(id, e)| {
-            let s = e.merged.as_ref().filter(|_| e.vault == own)?;
+            let s = e.merged().filter(|_| e.vault == own)?;
             (s.kind() == Kind::Server && !s.is_deleted()).then_some((*id, s))
         });
         live.filter_map(|(id, s)| {
