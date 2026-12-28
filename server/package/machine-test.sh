@@ -21,6 +21,12 @@ no() { echo "FAILED $*"; exit 1; }
 pass='invented passphrase'
 v() { file=$1; shift; "$vault" --file "$file" "$@"; }
 
+page() {
+  at=https://$(hostname -I | cut -d' ' -f1)
+  curl -ksf "$at/get" | grep -q page.js || no "the page for Send to computer"
+  [ "$(curl -ksf "$at/get/page.wasm" | head -c 4 | od -An -tx1)" = ' 00 61 73 6d' ] || no "the page's code"
+  ok "the page for Send to computer is there"
+}
 works() { # both computers see a new entry
   printf '%s\nmade-up-secret\n' "$pass" | v a.db add "$1" --password >/dev/null
   echo "$pass" | v a.db sync >/dev/null
@@ -81,6 +87,7 @@ case $step in
     (cd container && sudo docker compose cp server:/var/lib/vaultserver/backups ../kept >/dev/null 2>&1)
     sudo sh -c 'ls kept/*.vaultbackup' >/dev/null || no "copying the backups out"
     ok "backups can be copied out"
+    page
     (cd container && sudo docker compose up -d --force-recreate --wait >/dev/null 2>&1)
     works 'After starting again'
     ok "new containers kept everything"
@@ -99,9 +106,7 @@ case $step in
     connect
     works First
     ok "two computers in step after $((SECONDS - start)) s"
-    curl -ksf "https://$address/get" | grep -q page.js || no "the page for Send to computer"
-    [ "$(curl -ksf "https://$address/get/page.wasm" | head -c 4 | od -An -tx1)" = ' 00 61 73 6d' ] || no "the page's code"
-    ok "the page for Send to computer is there"
+    [ -n "${OLD:-}" ] || page       # packages before Dec 28, 2026 have none
     sudo vaultserver backup . || no "backup into a closed folder"
     works Later
     sudo vaultserver restore ./*.vaultbackup --yes >/dev/null || no "restore from a closed folder"
@@ -125,6 +130,7 @@ case $step in
     sudo vaultserver doctor >doctor.log || { cat doctor.log; no doctor; }
     works 'After an upgrade'
     ok "a newer package kept everything"
+    page
     ;;
   lost)
     # The first machine is gone, with everything on it but this backup.
