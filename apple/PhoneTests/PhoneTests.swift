@@ -344,15 +344,17 @@ final class PhoneTests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
         _ = tapFirst(["Continue", "Not Now"], in: [safari], within: 4)
-        let bar = safari.textFields.firstMatch
-        XCTAssertTrue(bar.waitForExistence(timeout: 20))
-        bar.tap()
-        safari.typeText("http://localhost:17773/login\n")
+        // Not typed: Safari's address bar doesn't always take the keyboard.
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "http://localhost:17773/login")))
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 20))
         let name = safari.webViews.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 30))
         // Safari's own tip about its buttons.
         _ = tapFirst(["Close"], in: [safari], within: 6)
-        name.tap()
+        for _ in 0..<3 {
+            name.tap()
+            if safari.keyboards.firstMatch.waitForExistence(timeout: 5) { break }
+        }
         Thread.sleep(forTimeInterval: 4)
         note("46-safari", safari)
         /// Vault's suggestion, or else the key beside it, then Vault, then the entry.
