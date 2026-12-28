@@ -660,3 +660,10 @@ A scripted week with an app, two more computers and a server showed these:
 - **Computers with the same name couldn't be told apart,** just when one was lost. If two share a name, each now shows the start of its ID, in every app as in the command.
 - **A server in trouble is "offline", not a refusal.** What's waiting is sent once it's well.
 - **F10 didn't open the menu** while the vault picker had the keyboard.
+
+## What Apple's accessibility check found on the iPhone (Dec 28, 2026)
+
+- **Text fields had no names for VoiceOver.** Their label stood above them, but nothing tied it to the field.
+- **Small grey words on a darker band had 4.33:1,** just under the 4.5:1 that small text should have. The grey is a shade darker than the design kit's now, and has 4.8:1.
+- **The check also reports most buttons,** because it measures contrast in a picture, with satin and shadows. Calculated for the tone behind the letters, buttons with light letters have at least 5.1:1 and saffron 4.8:1.
+- **The bars at the top and bottom stop growing** at large letter sizes on purpose, or they'd cover the page.

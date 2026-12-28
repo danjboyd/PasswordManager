@@ -267,9 +267,9 @@ struct AskSheet: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(f.0).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.quiet)
                         if f.2 {
-                            SecureField(f.0, text: f.1, prompt: Text("")).accessibilityIdentifier("ask-\(i)").focused($focus, equals: i).croField(focused: focus == i)
+                            SecureField(f.0, text: f.1, prompt: Text("")).accessibilityLabel(f.0).accessibilityIdentifier("ask-\(i)").focused($focus, equals: i).croField(focused: focus == i)
                         } else {
-                            TextField(f.0, text: f.1, prompt: Text(""), axis: .vertical).secretTyping()
+                            TextField(f.0, text: f.1, prompt: Text(""), axis: .vertical).accessibilityLabel(f.0).secretTyping()
                                 .focused($focus, equals: i).croField(focused: focus == i)
                         }
                     }

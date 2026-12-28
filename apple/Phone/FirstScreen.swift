@@ -65,7 +65,7 @@ struct FirstScreen: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.quiet)
             // A plain content type, or the system offers to keep it for us.
-            SecureField(label, text: text, prompt: Text("")).textContentType(.init(rawValue: ""))
+            SecureField(label, text: text, prompt: Text("")).accessibilityLabel(label).textContentType(.init(rawValue: ""))
                 .focused($focus, equals: id).submitLabel(id == 0 ? .go : .next)
                 .croField(focused: focus == id).accessibilityIdentifier("secret-\(id)")
         }
@@ -74,7 +74,7 @@ struct FirstScreen: View {
     private func plain(_ label: String, _ text: Binding<String>, _ id: Int) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(label).font(Look.text(15, .regular, .subheadline)).foregroundStyle(Look.quiet)
-            TextField(label, text: text, prompt: Text("")).secretTyping()
+            TextField(label, text: text, prompt: Text("")).accessibilityLabel(label).secretTyping()
                 .focused($focus, equals: id).croField(focused: focus == id)
         }
     }

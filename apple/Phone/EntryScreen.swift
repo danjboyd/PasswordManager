@@ -296,7 +296,7 @@ struct EntryScreen: View {
                     .submitLabel(.done)
                     .onSubmit { keep() }
                     .croField(focused: true)
-                    .accessibilityIdentifier("input")
+                    .accessibilityLabel(f == .title ? "Name" : VKFieldLabel(f)).accessibilityIdentifier("input")
                 if f == .notes || f == .text { Button("Keep") { keep() }.buttonStyle(CroButton(family: .petrol)) }
             }
         }
@@ -488,7 +488,7 @@ struct NewSheet: View {
                 .textInputAutocapitalization(f == .title || f == .category || long ? .sentences : .never)
                 .keyboardType(f == .cardNumber || f == .cardCode ? .numbersAndPunctuation : f == .site ? .URL : .default)
                 .croField(focused: focus == f.rawValue)
-                .accessibilityIdentifier("new-\(f.rawValue)")
+                .accessibilityLabel(words).accessibilityIdentifier("new-\(f.rawValue)")
             if f == .password {
                 let made = vault.draft?.hasMadePassword ?? true
                 let advice = vault.advice(on: texts[f.rawValue] ?? "", typed: !made, except: nil)

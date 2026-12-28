@@ -19,7 +19,8 @@ extension Color {
 
 enum Look {
     static let ink = Color(0x172C30, 0xF1EDE4)
-    static let quiet = Color(0x5A676A, 0xA9B2B2, strong: (0x172C30, 0xF1EDE4))
+    // A shade darker than the kit's, which has only 4.33:1 on a band.
+    static let quiet = Color(0x536063, 0xA9B2B2, strong: (0x172C30, 0xF1EDE4))
     static let on = Color(0xFFFDF6, 0xFFFDF6)
     static let canvas = Color(0xF1EDE4, 0x1C2427)
     static let band = Color(0xE3DDCF, 0x252E31)

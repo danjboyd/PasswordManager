@@ -118,10 +118,10 @@ private struct FormSheet: View {
             if camera == i {
                 Scanner { scanned($0, i) }.frame(height: 220).clipShape(RoundedRectangle(cornerRadius: 10))
             } else if f.secret {
-                SecureField(f.label, text: $texts[i], prompt: Text(""))
+                SecureField(f.label, text: $texts[i], prompt: Text("")).accessibilityLabel(f.label)
                     .accessibilityIdentifier("form-\(i)").focused($focus, equals: i).croField(focused: focus == i)
             } else {
-                TextField(f.label, text: $texts[i], prompt: Text(""), axis: .vertical)
+                TextField(f.label, text: $texts[i], prompt: Text(""), axis: .vertical).accessibilityLabel(f.label)
                     .autocorrectionDisabled().textInputAutocapitalization(f.capitals ? .words : .never)
                     .accessibilityIdentifier("form-\(i)").focused($focus, equals: i).croField(focused: focus == i)
             }

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """look.py PORT LOOK-PROGRAM: the iPhone tests ask it, at /lab/look, what's left
 in Vault's memory in the simulator. It answers with a line for each planted word,
-and below that who made the memory that a word was found in. At /lab/crash it
+and below that who made the memory that a word was found in, which can take minutes. /lab/count only counts. At /lab/crash it
 makes Vault crash, and answers with what the crash report, the system's log and
 the simulator's files have of those words. /lab/contrast-on and /lab/contrast-off
 switch Increase Contrast."""
 import glob
 import http.server
+import json
 import os
 import re
 import subprocess
@@ -24,7 +25,7 @@ def run(*a, limit=90):
         return "(too slow)\n"
 
 
-def look():
+def look(history=True):
     pids = run("pgrep", "-f", r"CoreSimulator.*/Vault\.app/Vault").split()
     if len(pids) != 1:
         return f"FAIL {len(pids)} Vaults are running\n"
@@ -34,6 +35,8 @@ def look():
         return "FAIL it couldn't look\n"
     out = "".join(f"{n[str(i)]} {w}\n" for i, w in enumerate(WORDS)) + said.splitlines()[-1] + "\n"
     told = {}
+    if not history:
+        return out
     for at, word, what in re.findall(r"^AT (\S+) word (\d+) (.*)$", said, re.M):
         told.setdefault(word, []).append((at, what))
     for word, places in told.items():
@@ -43,6 +46,14 @@ def look():
             out += "\n".join(x[:3000] for x in made.splitlines() if "ALLOC" in x or "FREE" in x)[-6000:] + "\n"
             out += run("sudo", "leaks", f"--trace={at}", pids[0])[-3000:]
     return out
+
+
+def from_the_test(line):
+    try:
+        e = json.loads(line)
+    except ValueError:
+        return False
+    return e.get("subsystem", "").startswith("com.apple.dt.xctest") or "XCT" in e.get("senderImagePath", "")
 
 
 def crash():
@@ -61,9 +72,14 @@ def crash():
         return "FAIL the crash left no report\n"
     time.sleep(2)
     texts = {"report": open(new.pop(), "rb").read()}
-    texts["log"] = run("xcrun", "simctl", "spawn", "booted", "log", "show", "--last", "10m", "--info", "--debug",
+    texts["log"] = run("xcrun", "simctl", "spawn", "booted", "log", "show", "--last", "10m", "--info", "--debug", "--style", "ndjson",
                        "--predicate", 'process == "Vault" OR process == "SpringBoard" OR process == "ReportCrash"',
-                       limit=240).encode()
+                       limit=240)
+    # Apple's test library runs inside the app, and writes down what it types and sees.
+    kept = [l for l in texts["log"].splitlines() if l.startswith("{") and not from_the_test(l)]
+    if len(kept) < 50:
+        return f"FAIL the log has {len(kept)} lines\n"
+    texts["log"] = "\n".join(kept).encode()
     out = f"report {len(texts['report'])} bytes, log {len(texts['log'])} bytes\n"
     for name, text in texts.items():
         flat = text.replace(b"\0", b"")
@@ -84,7 +100,7 @@ def contrast(on):
     return lambda: "done " + run("xcrun", "simctl", "ui", "booted", "increase_contrast", on)
 
 
-ANSWERS = {"/lab/look": look, "/lab/crash": crash,
+ANSWERS = {"/lab/look": look, "/lab/count": lambda: look(False), "/lab/crash": crash,
            "/lab/contrast-on": contrast("enabled"), "/lab/contrast-off": contrast("disabled")}
 
 
