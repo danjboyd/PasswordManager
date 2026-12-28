@@ -39,8 +39,8 @@ jobs:
       - name: A disk image of it
         run: |
           set -o pipefail
-          git clone -q --depth 1 -b v0.1.20 https://github.com/danjboyd/gnustep-packager.git ../packager
-          test "$(git -C ../packager rev-parse HEAD)" = 46ddd1563d97a402297b3fba1079053e8a5e9a0a
+          git clone -q --depth 1 -b v0.1.21 https://github.com/danjboyd/gnustep-packager.git ../packager
+          test "$(git -C ../packager rev-parse HEAD)" = deb31fb9057ae2cb2794fde2492ad90c2b489a7a
           mac/package/stage.sh dist/stage
           pwsh -NoProfile -File ../packager/scripts/run-packaging-pipeline.ps1 -Manifest mac/package/package.manifest.json \
             -Backend dmg -SkipBuild -SkipStage -RunSmoke | tail -60
