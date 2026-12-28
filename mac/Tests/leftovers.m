@@ -12,6 +12,7 @@
 #include <mach/mach_vm.h>
 #include <malloc/malloc.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #import "VMApp.h"
 
 enum { most = 12, most_blocks = 3000000, piece = 1 << 20 };
@@ -399,6 +400,9 @@ main(int argc, const char **argv)
       if (argc != 3)
         return 2;
       setvbuf(stdout, NULL, _IOLBF, 0);
+      /* Stop where it goes wrong, and not when GitHub ends the job without a log. */
+      alarm(900);
+      [[NSUserDefaults standardUserDefaults] registerDefaults: @{@"NSApplicationCrashOnExceptions": @YES}];
       printf("      caches %s be told that memory is low\n",
         dlsym(RTLD_DEFAULT, "cache_simulate_memory_warning_event") != NULL ? "can" : "can't");
       for (const char *p = argv[2]; *p != 0 && count < most; p += *p == ',')

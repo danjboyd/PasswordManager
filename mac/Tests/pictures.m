@@ -5,6 +5,7 @@
 #import "VTSquares.h"
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
+#include <unistd.h>
 #import "VMApp.h"
 #import "VMChoose.h"
 
@@ -457,6 +458,8 @@ run(VMApp *app)
   [f[0] setStringValue: @"wrong"];
   press(w, @"Unlock");
   check(until(^{ return (BOOL)![v isBusy]; }) && ![v isUnlocked], @"a wrong passphrase doesn't open it");
+  /* It's another field now: the old one went with what was typed. */
+  f = all([w contentView], [NSSecureTextField class]);
   [f[0] setStringValue: secret];
   press(w, @"Unlock");
   check(until(^{ return [v isUnlocked]; }), @"the right one does");
@@ -516,6 +519,9 @@ main(int argc, const char **argv)
       if (argc != 4)
         return 2;
       setvbuf(stdout, NULL, _IOLBF, 0);
+      /* Stop where it goes wrong, and not when GitHub ends the job without a log. */
+      alarm(900);
+      [[NSUserDefaults standardUserDefaults] registerDefaults: @{@"NSApplicationCrashOnExceptions": @YES}];
       folder = @(argv[3]);
       setenv("VAULT_FILE", [[home stringByAppendingPathComponent: @"Vault.db"] UTF8String], 1);
       setenv("VAULT_TOOL", argv[1], 1);
