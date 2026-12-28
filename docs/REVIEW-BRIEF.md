@@ -118,6 +118,9 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 18. **New versions.** The feed and the file are signed with one Ed25519 key that the owner
    will keep. An older version is refused. What does a stolen key give, and what should
    someone do then?
+19. **A server on a new machine** (`Session::server_moved`). A person compares the new
+   certificate's fingerprint. If it's a public certificate, they're asked whether whoever
+   runs the server said so. Is a question enough there?
 
 ## What we've done ourselves
 
@@ -125,7 +128,7 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 - Random days on three computers, with failures and restores, through a simulated and
   a real server.
 - The vault file and the server's database, stopped dead at each write step.
-- Seven security reviews of our own code, from December 24 to 27, 2026. DECISIONS.md lists
+- Eight security reviews of our own code, from December 24 to 28, 2026. DECISIONS.md lists
   what they found. Three of the findings were critical, which is why we want an outside one.
 - A search of the apps' memory after locking, on Linux, macOS and Windows.
 - Coverage-guided fuzzing of every format, import and server answer (`fuzz/`).

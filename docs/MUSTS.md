@@ -1,6 +1,6 @@
 # Every MUST, and what shows that it holds
 
-The spec's requirements in its own order ([SPEC.md](SPEC.md)), December 27, 2026.
+The spec's requirements in its own order ([SPEC.md](SPEC.md)), December 28, 2026.
 **Test** means a test fails if it's broken. **Seen** means someone looked, once.
 **Gap** means nothing shows it yet. Tests are named by their function; `cargo test NAME`
 runs one.
@@ -41,7 +41,7 @@ runs one.
 | MUST | State | Where |
 | --- | --- | --- |
 | Work accounts sign in again every 30 days, changeable | Test | `people_join_with_a_work_account_and_sign_in_again_each_month` |
-| A stranger gets the same reply as for a vault that isn't there | Test | `a_removed_computer_and_strangers_are_shut_out` compares status codes. **Gap:** not the time an answer takes |
+| A stranger gets the same reply as for a vault that isn't there | Test | `a_removed_computer_and_strangers_are_shut_out` compares status codes, and `a_removed_computer_and_strangers_are_shut_out` the times |
 | A revision is added in one transaction under a lock | Test | `computers_that_write_at_the_same_moment_all_end_identical`, `a_server_stopped_at_any_step_leaves_whole_changes` |
 | Logs hold no bodies, tokens, codes or whole addresses | Test | `two_computers_and_the_real_server` reads the log for some of these |
 | Home installation is one command and under 10 minutes | Seen | On clean Debian 13 and Ubuntu 24.04 (`server/package/machine-test.sh`) |
@@ -62,8 +62,8 @@ runs one.
 | First run asks for no address, account or server | Test | The same walks |
 | A made password comes from the core and has 50 bits | Test | `four_words_and_a_number_worth_fifty_bits` |
 | Choosing another entry while adding loses nothing | Test | Kept encrypted: `a_day_of_use`, VaultKit's drafts. The screens were tried by hand |
-| Accessible labels turn dark on saffron | By design | Cromatica's setting. **Gap:** not tried in Vault |
-| Everything works by keyboard, with a visible ring | Test | `desktop/Tests/keys` on Linux, in part on Windows by the walk. **Gap:** the screens that need a server |
+| Accessible labels turn dark on saffron | By design | Cromatica's setting. Tried in Vault on Linux on December 28, with a picture |
+| Everything works by keyboard, with a visible ring | Test | `desktop/Tests/keys` on Linux, also the screens that need a server; in part on Windows by the walk |
 | No administrator rights to run | Test | The AppImage runs as anyone, and the MSI is per person (`windows/try.ps1`) |
 | The iPhone's swipes, taps on tabs, large text, dark and so on | Test, in part | `testWhatPhonesDo`, `testLargestLetters` in Apple's simulator. **Gap:** VoiceOver, Reduce Motion, Increase Contrast, real phones |
 | The filling extension stays within its memory limit with 5,000 entries | **Gap** | 55 MB measured on Linux. Not measured on an iPhone |

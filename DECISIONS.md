@@ -470,7 +470,7 @@ GitHub's ARM machine found it: every request to the server kept its whole conten
 - **It never syncs,** and the core refuses to on a file that was opened to read: it couldn't write down what it had sent. It locks when unused, like the app.
 - **A suggestion from Apple's list is checked again.** The list may be older than the vault, so a login is filled in from it only if it still belongs to that page.
 - If the app was stopped in the middle of a write, the extension can't put that right, and asks the person to open Vault once.
-- **5,000 entries open in 0.16 seconds and take about 55 MB,** measured on Linux. Apple doesn't publish an extension's limit; developers report about 120 MB. Still to measure on an iPhone.
+- **5,000 entries open in 0.07 seconds and take about 28 MB,** measured on Linux (55 MB until Dec 28). Apple doesn't publish an extension's limit; developers report about 120 MB. Still to measure on an iPhone.
 - **A login is offered on a page with the same host or the same registered domain,** by the public suffix list (the crate `psl`, exempted in `cargo vet` like the others). So `bank.com` is offered on `www.bank.com`, never on `bank.com.evil.net`, and one `github.io` site's login never on another's. An unknown ending needs the same host. Ports don't matter. On a page that isn't encrypted (`http://`) nothing is offered for a public site, because anyone on the way could be answering; a router at home is still offered its own login. Everything else is under search, where the person chooses.
 - **Turning on a face or a finger asks for the passphrase,** as setting a PIN does. Someone at an unlocked device could otherwise add their own way in.
 - **After a face or a finger is added or removed, the system drops the key.** The next unlock with the passphrase makes a new one, without asking again.
@@ -574,7 +574,7 @@ The owner asked for gnustep-packager's updater. It's built into the AppImage and
 We tried it: two computers, a server that's gone, and last night's backup on a new machine. `server/package/machine-test.sh lost` does it again. It didn't work before, for two reasons.
 
 - **A new server refused the backup,** as one from another server, because setup gives each one an identity. One that nobody has joined yet now takes over the identity in the backup.
-- **Nothing in Vault could accept a new certificate.** Now the Server page says that something else answers at that address, and offers to compare. It's quiet, and the state stays "Offline", since the same thing happens on someone else's network. Vault goes on only if a person says that the fingerprint matches and the server names itself as the same one. The command is `vault server-moved`, which can also take a new address.
+- **Nothing in Vault could accept a new certificate.** Now the Server page says that something else answers at that address, and offers to compare. It's quiet, and the state stays "Offline", since the same thing happens on someone else's network. Vault goes on only if a person says that the fingerprint matches and the server names itself as the same one. If the new certificate is a public one, there's nothing to compare, and a network in between can have one too. Then Vault asks whether whoever runs the server said so. The command is `vault server-moved`, which can also take a new address.
 - **A server's name for itself proves nothing,** since it's no secret. The person's comparison is what counts. Someone who gets it wrong gives that machine nothing it can read, but it can hold changes back.
 - **The backup doesn't hold the server's certificate and key.** With them, whoever finds a backup could pose as the server. `server/README.md` says how to keep them apart.
 
@@ -609,7 +609,7 @@ An agent that hadn't seen the app tried 16 tasks on Linux and looked at the othe
 - **Delete alone deletes nothing,** because the keyboard is nearly always in the search field. It's Ctrl+Delete.
 - **After "Forgot your passphrase?" this computer is listed twice,** once with keys that nobody has. The question for removing that one now says so. It isn't removed by itself: a server that still counts on it might be connected later.
 - **On the iPhone, a password shown in large letters keeps its words whole.**
-- **An eye shows what's typed** on the lock screen and where a passphrase is chosen. The memory test uses it too. The other dialogs that ask for a passphrase don't have it yet.
+- **An eye shows what's typed** on the lock screen and where a passphrase is chosen. The memory test uses it too. Since Dec 28 every dialog that asks for a passphrase or a password has it.
 - **A card can't expire in month 13.** Only digits, a mark and digits are looked at. Anything else is the user's own way of writing it, and a date in the past is fine.
 - **The keyboard stays where it was** after Return or Escape in a field, and goes to the wrong field when saving is refused. It went nowhere before, and Tab and Return then pressed the first screen's **Start**, which showed that screen over an open vault. The vault wasn't at risk: Vault never makes one where a file already is.
 - **Without a printer, Vault says so** where it shows a code that's only shown once.
@@ -626,9 +626,37 @@ The spec wants reproducible builds, so that someone else can build a release and
 
 - **What differed before:** the folder's name, in our debug information. The core is now built without any, and the app's names a made-up folder.
 - **What has to be the same:** the compilers, GNUstep, Trellis and Cromatica, which this doesn't build again. It was only tried on one computer.
-- **Not looked at:** the AppImage, and the Windows, Mac and iPhone apps. A signature and its time differ by nature.
+- **The AppImage** (Dec 28) differed only by one date, in a report of gnustep-packager's. With a small change there it's the same byte for byte; that isn't in a version of theirs yet.
+- **The Windows installer isn't the same:** the packager gives each build new product and component codes.
+- **Not looked at:** the Mac and iPhone apps. A signature and its time differ by nature.
 - **GitHub's actions are pinned to commits,** because a tag can be moved.
 
 ## Without a mouse (Dec 27, 2026)
 
-`desktop/Tests/keys/keys.py` goes through 27 screens and dialogs on Linux with Tab, Shift-Tab, the arrows, Return and F10. On each it compares what Tab reaches with everything a mouse could use, and looks for the ring in pictures of the screen. Everything can be reached and seen. It doesn't try the screens that need a server: sharing, company recovery and letting in a computer.
+`desktop/Tests/keys/keys.py` goes through 27 screens and dialogs on Linux with Tab, Shift-Tab, the arrows, Return and F10. On each it compares what Tab reaches with everything a mouse could use, and looks for the ring in pictures of the screen. Everything can be reached and seen. Since Dec 28 it also goes through 29 that need a server, such as sharing, company recovery and letting in a computer. Letting someone in with two pieces of a company's key isn't among them.
+
+## Half the memory for 5,000 entries (Dec 28, 2026)
+
+The core used 47 MB for 5,000 entries and now uses 28, opened the way the filling extension does. Nothing is cached less: it no longer reads all summaries into one list first, holds an entry's one version once instead of twice, and doesn't reserve room that a normal entry never needs. The Linux app takes 112 MB with the same vault open.
+
+## Secrets are only opened when needed, and a test counts (Dec 28, 2026)
+
+`core/store/tests/opened.rs` counts how often sealed secrets are opened. Unlocking, lists, searching, syncing, saved copies and tidying open none. Showing, copying, editing or filling one opens that entry's. The exceptions open only the entry concerned: deleting it, because it's written again; one that two devices changed apart; and a person's own list of servers.
+
+## High contrast on Linux and Windows (Dec 28, 2026)
+
+Vault asks the system once, when it starts, and then uses Cromatica's stronger outlines. A change shows at the next start, because the theme reads its settings once. On Linux it asks GNOME's `gsettings`, and only from the system's own folders. Changing the system's colours made the rows' icons vanish, through GNUstep's `-[NSCell setFont:]`. Vault draws them again until Trellis has a version with its fix.
+
+## A second review, and a week of use (Dec 28, 2026)
+
+A fresh agent looked at everything since the first two reviews. It found no way to read, forge, hide or replace an entry. It isn't an outside review.
+
+- **"Compare…" took a public certificate in place of the server's own without a word.** See "When the server's machine is lost". Someone in between couldn't have read an entry, but could have seen who syncs when, and held changes back.
+- **A new machine lets in people who were disabled after the backup was made.** It can't know of them, so `restore` now says so.
+- **Vault could start a `gsettings` from the current folder,** if someone's `PATH` includes it.
+
+A scripted week with an app, two more computers and a server showed these:
+
+- **Computers with the same name couldn't be told apart,** just when one was lost. If two share a name, each now shows the start of its ID, in every app as in the command.
+- **A server in trouble is "offline", not a refusal.** What's waiting is sent once it's well.
+- **F10 didn't open the menu** while the vault picker had the keyboard.
