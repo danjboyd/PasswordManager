@@ -41,7 +41,7 @@ runs one.
 | MUST | State | Where |
 | --- | --- | --- |
 | Work accounts sign in again every 30 days, changeable | Test | `people_join_with_a_work_account_and_sign_in_again_each_month` |
-| A stranger gets the same reply as for a vault that isn't there | Test | `a_removed_computer_and_strangers_are_shut_out` compares status codes, and `a_removed_computer_and_strangers_are_shut_out` the times |
+| A stranger gets the same reply as for a vault that isn't there | Test | `a_removed_computer_and_strangers_are_shut_out` compares status codes and times |
 | A revision is added in one transaction under a lock | Test | `computers_that_write_at_the_same_moment_all_end_identical`, `a_server_stopped_at_any_step_leaves_whole_changes` |
 | Logs hold no bodies, tokens, codes or whole addresses | Test | `two_computers_and_the_real_server` reads the log for some of these |
 | Home installation is one command and under 10 minutes | Seen | On clean Debian 13 and Ubuntu 24.04 (`server/package/machine-test.sh`) |
