@@ -56,6 +56,8 @@ peak(void)
 
 /* Type this into a search field, a letter at a time. The slowest letter counts. */
 static BOOL again;
+/* The most that was used before the recorder below looked in, which adds its own. */
+static double mostBefore;
 
 static void
 typeInto(NSSearchField *f, id<NSControlTextEditingDelegate> d, NSWindow *w, NSString *text, NSString *who)
@@ -85,6 +87,8 @@ typeInto(NSSearchField *f, id<NSControlTextEditingDelegate> d, NSWindow *w, NSSt
   if (worst < 0.03 || again)
     return;
   /* Slow: what is it doing? */
+  if (mostBefore == 0)
+    mostBefore = peak();
   again = YES;
   {
     NSTask *s = [NSTask new];
@@ -96,6 +100,27 @@ typeInto(NSSearchField *f, id<NSControlTextEditingDelegate> d, NSWindow *w, NSSt
       typeInto(f, d, w, text, who);
   }
   again = NO;
+}
+
+/* Whether searching leaves something behind each time. Nothing records here. */
+static void
+searchOften(NSSearchField *f, id<NSControlTextEditingDelegate> d, NSWindow *w, NSString *text, NSString *who)
+{
+  double m[4];
+
+  again = YES;
+  for (int i = 0; i < 4; i++)
+    {
+      __block int turns = 100;          /* half a second for what the system puts off */
+
+      for (int k = 0; k < (i == 0 ? 1 : 33); k++)
+        typeInto(f, d, w, text, who);
+      until(^{ return (BOOL)(--turns < 0); });
+      m[i] = megabytes();
+    }
+  again = NO;
+  check(m[3] - m[1] < 8, [NSString stringWithFormat: @"%@, after 1, 34, 67 and 100 searches: %.1f, %.1f, %.1f, %.1f MB",
+    who, m[0], m[1], m[2], m[3]]);
 }
 
 static void
@@ -139,7 +164,9 @@ timeApp(VMApp *app, NSString *keyFile)
     [app.main copyMain: nil];
     check([app.main.card.key isEqual: r.key], @"but a command acts on what's chosen now");
   }
-  printf("      the app uses %.0f MB, and %.0f at most\n", megabytes(), peak());
+  printf("      the app uses %.0f MB, and %.0f at most%s\n", megabytes(), peak(),
+         mostBefore > 0 ? ", with a recording" : "");
+  searchOften(app.main.searchField, (id<NSControlTextEditingDelegate>)app.main, w, @"place 1234", @"the app");
 }
 
 static void
@@ -179,8 +206,13 @@ fill(NSString *path, NSString *keyFile)
   check([[given textForField: VKFieldPassword] isEqual: @"invented-4321"], @"and it gives the right password");
   /* The iPhone allows its extensions little; the Mac has no such limit, and
    * a window of AppKit's is most of this. */
-  check(peak() - before < 90, [NSString stringWithFormat:
-    @"it uses %.0f MB, at most %.0f, and %.0f of that was there before it began", megabytes(), peak(), before]);
+  {
+    double most = mostBefore > 0 ? mostBefore : peak();
+
+    check(most - before < 90, [NSString stringWithFormat:
+      @"it uses at most %.0f MB, and %.0f of that was there before it began", most, before]);
+  }
+  searchOften(c.searchField, c, w, @"place 4321", @"filling");
 }
 
 int
