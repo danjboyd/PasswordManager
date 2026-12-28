@@ -1387,7 +1387,15 @@ fn people_join_with_a_work_account_and_sign_in_again_each_month() {
         let u = format!("{at}/v1/sign-in?challenge=00&state=00&port=1");
         assert!(browser(&u, &none, true).contains("Start again"));
     }
-    let page = browser(SignIn::start(&at).unwrap().url(), &none, true);
+    // The server counts by the clock's ten minutes. If those ended meanwhile,
+    // it has started again.
+    let mut page = String::new();
+    for _ in 0..=100 {
+        page = browser(SignIn::start(&at).unwrap().url(), &none, true);
+        if page.contains("Too many tries") {
+            break;
+        }
+    }
     assert!(page.contains("Too many tries"), "{page}");
     let log = s.log();
     for word in [
