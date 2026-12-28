@@ -44,13 +44,13 @@ final class PhoneTests: XCTestCase {
         e.typeText(text)
     }
 
-    private func makeVault() {
+    private func makeVault(_ words: String = "invented passphrase") {
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
         // The simulator drops a letter now and then, and the two don't match.
         for _ in 0..<3 {
             app.buttons["Start"].tap()
-            type("invented passphrase", into: app.secureTextFields["secret-1"])
-            type("invented passphrase", into: app.secureTextFields["secret-2"])
+            type(words, into: app.secureTextFields["secret-1"])
+            type(words, into: app.secureTextFields["secret-2"])
             app.swipeDown()
             app.buttons["Make the vault"].tap()
             if !saying("don’t match").waitForExistence(timeout: 2) { break }
@@ -269,7 +269,7 @@ final class PhoneTests: XCTestCase {
 
     /// Ask the small server on the Mac (core/sync/examples/small-server.rs) to do
     /// something. Not with URLSession, which wants encryption.
-    private func lab(_ what: String, port: UInt16 = 17771) -> String {
+    private func lab(_ what: String, port: UInt16 = 17771, within: TimeInterval = 30) -> String {
         let c = NWConnection(host: "127.0.0.1", port: .init(rawValue: port)!, using: .tcp)
         let done = expectation(description: "the small server said something to \(what)")
         var got = Data()
@@ -282,7 +282,7 @@ final class PhoneTests: XCTestCase {
         c.start(queue: .global())
         c.send(content: Data("GET /lab/\(what) HTTP/1.1\r\nHost: x\r\n\r\n".utf8), completion: .idempotent)
         more()
-        wait(for: [done], timeout: 30)
+        wait(for: [done], timeout: within)
         c.cancel()
         let text = String(decoding: got, as: UTF8.self)
         XCTAssertTrue(text.hasPrefix("HTTP/1.1 200"), "\(what): \(text.prefix(200))")
@@ -641,6 +641,72 @@ final class PhoneTests: XCTestCase {
         XCTAssertLessThan(typing, 150, words)
         XCTAssertLessThan(fillTyping, 150, words)
         XCTAssertLessThan(filling[2], 120, words)
+    }
+
+    /// How often each planted word is in the app's memory. apple/Memory/look.py
+    /// looks from the Mac, and says who made what it finds.
+    private func left(_ when: String) -> [String: Int] {
+        let said = lab("look", port: 17773, within: 600)
+        let a = XCTAttachment(string: said)
+        a.name = "memory-\(when)"
+        a.lifetime = .keepAlways
+        add(a)
+        XCTAssertFalse(said.hasPrefix("FAIL"), said)
+        var n: [String: Int] = [:]
+        for l in said.components(separatedBy: "\n\n")[0].split(separator: "\n") {
+            let p = l.split(separator: " ", maxSplits: 1)
+            if p.count == 2, let k = Int(p[0]) { n[String(p[1])] = k }
+        }
+        XCTAssertEqual(n.count, 7, said)
+        return n
+    }
+
+    /// Uses the app as a person would, locks it, and looks for names, sites and
+    /// passwords in all of its memory.
+    func testNothingLeftInMemory() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VAULT_LOOKS"] != nil, "nobody looks here")
+        let pass = "Planted-Passphrase-golf"
+        // It writes down who asks for memory, for what's found.
+        start("memory", environment: ["MallocStackLogging": "lite"])
+        makeVault(pass)
+        app.buttons["New"].tap()
+        type("Planted Title Charlie", into: app.textFields["new-1"])
+        type("planted-user-delta", into: app.textFields["new-4"])
+        type("planted-echo.test", into: app.textFields["new-5"])
+        let field = app.textFields["new-20"]
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
+        field.typeText("Planted-Alpha-7731")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.buttons["Show password"].waitForExistence(timeout: 5))
+        app.buttons["Show password"].tap()
+        XCTAssertTrue(app.buttons["Hide password"].waitForExistence(timeout: 5))
+        picture("90-planted")
+        XCTAssertGreaterThan(left("shown")["Planted-Alpha-7731"] ?? 0, 0, "the password is found while it's shown")
+        app.buttons["Hide password"].tap()
+        app.buttons["Copy password"].tap()
+        app.buttons["field-4"].tap()
+        app.buttons["back"].tap()
+        XCTAssertTrue(app.buttons["row-Planted Title Charlie"].waitForExistence(timeout: 5))
+        tabs.health.tap()
+
+        var bad: [String] = []
+        func lockAndLook(_ when: String) {
+            tabs.settings.tap()
+            app.buttons["Lock now"].tap()
+            XCTAssertTrue(app.secureTextFields["secret-0"].waitForExistence(timeout: 5))
+            Thread.sleep(forTimeInterval: 3)
+            bad += left(when).filter { $0.value > 0 }.map { "\(when): \($0.key) \($0.value) times" }
+        }
+        lockAndLook("locked")
+        type(pass + "\n", into: app.secureTextFields["secret-0"])
+        XCTAssertTrue(tabs.settings.waitForExistence(timeout: 20))
+        lockAndLook("locked-again")
+        type("Planted-Mistyped-kilo\n", into: app.secureTextFields["secret-0"])
+        XCTAssertTrue(app.staticTexts["problem"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 3)
+        bad += left("refused").filter { $0.value > 0 }.map { "refused: \($0.key) \($0.value) times" }
+        XCTAssertEqual(bad.sorted(), [])
     }
 
     func testRightToLeft() {

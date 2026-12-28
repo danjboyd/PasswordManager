@@ -1,0 +1,89 @@
+/* look PID WORD...: how often each word is in the memory that another program
+ * can write to, as UTF-8 or UTF-16. An app in the iPhone simulator is an
+ * ordinary program on the Mac, so this looks at it from outside and leaves
+ * nothing in it. It needs root. look.py runs it. */
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { piece = 1 << 20, longest = 512 };
+
+int
+main(int argc, char **argv)
+{
+  static unsigned char buffer[piece];
+  mach_vm_address_t a = 0;
+  mach_vm_size_t size;
+  unsigned long total = 0, unread = 0;
+  int found[64] = { 0 };
+  task_t task;
+  kern_return_t e;
+
+  if (argc < 3 || argc > 64)
+    return 2;
+  if ((e = task_for_pid(mach_task_self(), atoi(argv[1]), &task)) != KERN_SUCCESS)
+    {
+      fprintf(stderr, "can't look at %s: %s\n", argv[1], mach_error_string(e));
+      return 1;
+    }
+  task_suspend(task);
+  for (;; a += size)
+    {
+      vm_region_submap_info_data_64_t info;
+      mach_msg_type_number_t n = VM_REGION_SUBMAP_INFO_COUNT_64;
+      natural_t depth = 99;
+
+      if (mach_vm_region_recurse(task, &a, &size, &depth, (vm_region_recurse_info_t)&info, &n) != KERN_SUCCESS)
+        break;
+      if ((info.protection & (VM_PROT_READ | VM_PROT_WRITE)) != (VM_PROT_READ | VM_PROT_WRITE))
+        continue;
+      /* Pieces overlap by the longest word, so none is cut in two. */
+      for (mach_vm_address_t p = a; p < a + size; p += piece - longest)
+        {
+          mach_vm_size_t want = a + size - p < piece ? a + size - p : piece, got = 0;
+          int last = a + size - p <= piece;
+
+          if (mach_vm_read_overwrite(task, p, want, (mach_vm_address_t)buffer, &got) != KERN_SUCCESS)
+            {
+              unread += want;
+              if (last)
+                break;
+              continue;
+            }
+          total += got;
+          for (size_t j = 0; j < (last ? got : piece - longest); j++)
+            for (int i = 2; i < argc; i++)
+              {
+                size_t len;
+
+                if (buffer[j] != (unsigned char)argv[i][0])
+                  continue;
+                len = strlen(argv[i]);
+                for (size_t wide = 1; wide <= 2; wide++)
+                  {
+                    size_t k = 0;
+
+                    if (j + len * wide > got)
+                      continue;
+                    while (k < len && buffer[j + k * wide] == (unsigned char)argv[i][k]
+                           && (wide == 1 || buffer[j + k * 2 + 1] == 0))
+                      k++;
+                    if (k < len)
+                      continue;
+                    found[i]++;
+                    printf("AT 0x%llx word %d %s region kind %u\n", (unsigned long long)(p + j), i - 2,
+                           wide == 2 ? "16 bits" : "8 bits", info.user_tag);
+                  }
+              }
+          if (last)
+            break;
+        }
+    }
+  task_resume(task);
+  for (int i = 2; i < argc; i++)
+    printf("COUNT %d %d\n", i - 2, found[i]);
+  printf("READ %lu MB, not readable %lu MB\n", total >> 20, unread >> 20);
+  return 0;
+}
