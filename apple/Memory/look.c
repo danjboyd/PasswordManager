@@ -10,6 +10,20 @@
 
 enum { piece = 1 << 20, longest = 512 };
 
+/* Apple's test library runs inside the app too. It writes what's on the screen
+ * as lines like: Button, 0x1182cda40, label: 'Mail' <AX element pid: 758, elementOrHash.elementID: 44.7>.
+ * Such a line around a word means that the test left it, and not the app. */
+static int
+from_the_test(const unsigned char *b, size_t from, size_t to)
+{
+  static const char mark[] = "<AX element pid: ";
+
+  for (; from + sizeof(mark) - 1 <= to; from++)
+    if (memcmp(b + from, mark, sizeof(mark) - 1) == 0)
+      return 1;
+  return 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -17,7 +31,7 @@ main(int argc, char **argv)
   mach_vm_address_t a = 0;
   mach_vm_size_t size;
   unsigned long total = 0, unread = 0;
-  int found[64] = { 0 };
+  int found[64] = { 0 }, tests = 0;
   task_t task;
   kern_return_t e;
 
@@ -72,6 +86,11 @@ main(int argc, char **argv)
                       k++;
                     if (k < len)
                       continue;
+                    if (wide == 1 && from_the_test(buffer, j > 200 ? j - 200 : 0, j + 300 < got ? j + 300 : got))
+                      {
+                        tests++;
+                        continue;
+                      }
                     found[i]++;
                     printf("AT 0x%llx word %d %s region kind %u: ", (unsigned long long)(p + j), i - 2,
                            wide == 2 ? "16 bits" : "8 bits", info.user_tag);
@@ -88,6 +107,6 @@ main(int argc, char **argv)
   task_resume(task);
   for (int i = 2; i < argc; i++)
     printf("COUNT %d %d\n", i - 2, found[i]);
-  printf("READ %lu MB, not readable %lu MB\n", total >> 20, unread >> 20);
+  printf("READ %lu MB, not readable %lu MB, %d more in what the test wrote\n", total >> 20, unread >> 20, tests);
   return 0;
 }

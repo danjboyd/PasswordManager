@@ -912,6 +912,14 @@ final class PhoneTests: XCTestCase {
             try check(round + "locked")
         }
         if looks { _ = lab("contrast-off", port: 17773) }
+        // Between the usual letters and the largest, rows change their shape.
+        for size in looks ? ["XL", "XXXL", "AccessibilityM"] : [] {
+            start("size", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"])
+            XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
+            makeVault()
+            tabs.settings.tap()
+            picture("96-settings-\(size)")
+        }
         let a = XCTAttachment(string: found.joined(separator: "\n"))
         a.name = "audit"
         a.lifetime = .keepAlways

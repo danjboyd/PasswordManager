@@ -677,3 +677,12 @@ A keyhole where two Cromatica colours, plum and petrol, meet at the curved seam.
 - **A row keeps its place while someone types, and only its words change.** Before, each letter took all rows away and made new ones. The slowest letter now takes 50 ms in the app and 48 in the filling extension's screen; it was 82 and 116. That's in Apple's simulator on GitHub's shared Macs, by the best of three tries for each letter. Single tries took up to 205 ms.
 - **The filling screen takes 90 MB in the simulator,** down from 107 to 110. There it runs inside the app, whose own share is counted too. On a Mac the extension takes 51 MB.
 - **Settings has "Allow…"** until iOS lets Vault fill passwords in. iOS then asks its own question. Suggestions are sent to Apple's list again after that, because iOS refuses them before.
+
+## What an iPhone keeps in memory after locking (Dec 28, 2026)
+
+We searched the simulator app's memory for planted words, and found two that Vault had left:
+
+- **A copied password.** iOS takes it off the clipboard after 30 seconds, but an app's own memory holds what it handed over until something else is copied. Vault now takes that back too, or when it's next in front. If something else was copied in the meantime, that stays.
+- **A passphrase that was refused.** The text field kept it, even once it was empty. A refusal now brings a new field.
+
+Apple's test library runs inside the app and writes down what's on the screen. Words inside such lines are counted apart. The same goes for the log: Apple's accessibility messages hold a title there, marked as sensitive, which only the simulator shows. In the test, a password that was copied just before a crash was still in a file of iOS's own clipboard.

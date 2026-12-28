@@ -18,13 +18,13 @@ runs one.
 | Both signatures verify | Test | `a_header_needs_both_signatures_and_its_label`: either half wrong is refused |
 | Every encryption binds its context | Test | `contents_open_only_where_they_belong`; the vectors, which the separate Python reader opens too |
 | Every signed message starts with a label | Test | `a_header_needs_both_signatures_and_its_label` for revisions. Labels are in `core/verify/src` |
-| Keys and opened secrets are in locked memory and wiped | Test | `nothing_planted_is_in_files_or_in_memory_after_locking`; for the apps, `desktop/Tests/memory`, `mac/Tests/leftovers.sh`. **Gap:** not looked at on an iPhone |
+| Keys and opened secrets are in locked memory and wiped | Test | `nothing_planted_is_in_files_or_in_memory_after_locking`; for the apps, `desktop/Tests/memory`, `mac/Tests/leftovers.sh`, and `testNothingLeftInMemory` in Apple's simulator. **Gap:** a real iPhone |
 | The pairing secret works once, lasts 10 minutes, and isn't sent to the server | Test | `a_pairing_code_works_once_and_not_after_ten_minutes`, `pairing_resists_the_server` |
 | The server needs no other header fields | Test | FORMAT.md section 5; the server is tested with sealed contents only |
 | Merging gives the same in any order, grouping and repetition | Test | `devices_end_identical_and_lose_nothing`: a million histories in every build, over 50 million so far |
 | Clocks decide nothing | Test | The simulator gives devices no common clock |
 | Dropping old contents keeps headers and current revisions | Test | `random_days_on_three_computers`, `two_computers_and_the_real_server` |
-| Nothing readable in files, journal, logs, titles or crash reports | Test | `nothing_planted_is_in_files_or_in_memory_after_locking`; crash reports are turned off where the system lets us (`protect_process`). On a Mac, the report and the system's log after two kinds of crash (`mac/Tests/leftovers.sh`). **Gap:** not finished on an iPhone |
+| Nothing readable in files, journal, logs, titles or crash reports | Test | `nothing_planted_is_in_files_or_in_memory_after_locking`; crash reports are turned off where the system lets us (`protect_process`). On a Mac, the report and the system's log after two kinds of crash (`mac/Tests/leftovers.sh`); in the iPhone simulator after one (`testNothingInACrashReport`). **Gap:** a real iPhone |
 | Killing the app at any moment leaves a vault that opens | Test | `stopping_at_any_step_leaves_a_vault_that_opens`, 375 steps |
 
 ## Unlocking and copying
@@ -65,7 +65,7 @@ runs one.
 | Accessible labels turn dark on saffron | By design | Cromatica's setting. Tried in Vault on Linux on December 28, with a picture |
 | Everything works by keyboard, with a visible ring | Test | `desktop/Tests/keys` on Linux, also the screens that need a server; in part on Windows by the walk |
 | No administrator rights to run | Test | The AppImage runs as anyone, and the MSI is per person (`windows/try.ps1`) |
-| The iPhone's swipes, taps on tabs, large text, dark and so on | Test, in part | `testWhatPhonesDo`, `testLargestLetters` in Apple's simulator. **Gap:** VoiceOver, Reduce Motion, Increase Contrast, real phones |
+| The iPhone's swipes, taps on tabs, large text, dark and so on | Test, in part | `testWhatPhonesDo`, `testLargestLetters`, `testAccessibility` (Apple's own check, and Increase Contrast) in Apple's simulator. **Gap:** VoiceOver itself, Reduce Motion, real phones |
 | The filling extension stays within its memory limit with 5,000 entries | **Gap** | The core's part is 28 MB on Linux. The whole extension takes 51 MB on a Mac (`mac/Tests/many.sh`). In Apple's simulator the same screen, run inside the app, takes 90 MB (`testManyEntries`). Apple publishes no limit. Not measured on a real iPhone |
 | The command takes no secrets as arguments | By design | There's no option for one (`cli/src/main.rs`) |
 | Import ends with a list of what it couldn't bring | Test | `csv_in_and_out`, `keepass_in_and_out_judged_by_keepassxc` |
