@@ -49,6 +49,8 @@ final class PhoneTests: XCTestCase {
         // The simulator drops a letter now and then, and the two don't match.
         for _ in 0..<3 {
             app.buttons["Start"].tap()
+            // Right after Apple's accessibility check, a tap can get lost.
+            if !app.secureTextFields["secret-1"].waitForExistence(timeout: 10) { app.buttons["Start"].tap() }
             type(words, into: app.secureTextFields["secret-1"])
             type(words, into: app.secureTextFields["secret-2"])
             app.swipeDown()
