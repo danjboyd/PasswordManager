@@ -18,6 +18,9 @@ WORDS = ["Planted-Alpha-7731", "Planted Title Charlie", "planted-user-delta", "p
          "Planted note foxtrot", "Planted-Passphrase-golf", "Planted-Mistyped-kilo"]
 
 
+DEVICES = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices")
+
+
 def run(*a, limit=90):
     try:
         return subprocess.run(a, capture_output=True, text=True, timeout=limit, errors="replace").stdout
@@ -29,17 +32,22 @@ def look(history=True):
     pids = run("pgrep", "-f", r"CoreSimulator.*/Vault\.app/Vault").split()
     if len(pids) != 1:
         return f"FAIL {len(pids)} Vaults are running\n"
+    clip = glob.glob(DEVICES + "/*/data/Library/Caches/com.apple.Pasteboard")
+    kept = [w for w in WORDS if clip and run("grep", "-rlaF", "--", w, *clip).strip()]
     said = run("sudo", sys.argv[2], pids[0], *WORDS)
     n = dict(re.findall(r"^COUNT (\d+) (\d+)$", said, re.M))
     if len(n) != len(WORDS):
         return "FAIL it couldn't look\n"
     out = "".join(f"{n[str(i)]} {w}\n" for i, w in enumerate(WORDS)) + said.splitlines()[-1] + "\n"
+    out += f"CLIPBOARD {len(kept)} of them are in the clipboard's own files\n"
     told = {}
     if not history:
         return out
     for at, word, what in re.findall(r"^AT (\S+) word (\d+) (.*)$", said, re.M):
         told.setdefault(word, []).append((at, what))
     for word, places in told.items():
+        for at, what in places[3:]:
+            out += f"\n--- {WORDS[int(word)]} at {at}, {what}\n"
         for at, what in places[:3]:
             out += f"\n=== {WORDS[int(word)]} at {at}, {what}\n"
             made = run("sudo", "malloc_history", pids[0], at)
@@ -48,12 +56,16 @@ def look(history=True):
     return out
 
 
-def from_the_test(line):
+def let_off(line):
     try:
         e = json.loads(line)
     except ValueError:
         return False
-    return e.get("subsystem", "").startswith("com.apple.dt.xctest") or "XCT" in e.get("senderImagePath", "")
+    if e.get("subsystem", "").startswith("com.apple.dt.xctest") or "XCT" in e.get("senderImagePath", ""):
+        return True
+    # A real iPhone's log hides what is marked like this. The simulator shows it.
+    # Only Apple's own messages are let off; Vault shouldn't log such a thing at all.
+    return bool(re.search(r"%\{[^}]*(sensitive|private)", e.get("formatString") or "")) and "/Vault.app/" not in e.get("senderImagePath", "")
 
 
 def crash():
@@ -76,7 +88,7 @@ def crash():
                        "--predicate", 'process == "Vault" OR process == "SpringBoard" OR process == "ReportCrash"',
                        limit=240)
     # Apple's test library runs inside the app, and writes down what it types and sees.
-    kept = [l for l in texts["log"].splitlines() if l.startswith("{") and not from_the_test(l)]
+    kept = [l for l in texts["log"].splitlines() if l.startswith("{") and not let_off(l)]
     if len(kept) < 50:
         return f"FAIL the log has {len(kept)} lines\n"
     texts["log"] = "\n".join(kept).encode()
@@ -86,10 +98,10 @@ def crash():
         out += "".join(f"BAD “{w}” is in the {name}\n" for w in WORDS if w.encode() in flat)
         for line in flat.splitlines():
             if any(w.encode() in line for w in WORDS):
-                out += "  " + line.decode(errors="replace")[:600] + "\n"
+                out += "  " + line.decode(errors="replace")[:3000] + "\n"
     # What was typed might also be kept, by the keyboard for one. The test's own
     # program has the words in it, and writes down what it types.
-    data = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices")
+    data = DEVICES
     for w in WORDS:
         for f in run("grep", "-rlaF", "--", w, data, limit=240).splitlines():
             out += f"FILE “{w}” is in {f[len(data):]}\n"

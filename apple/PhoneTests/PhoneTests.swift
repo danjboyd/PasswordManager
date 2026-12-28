@@ -763,6 +763,7 @@ final class PhoneTests: XCTestCase {
             if p.count == 2, let k = Int(p[0]) { n[String(p[1])] = k }
         }
         XCTAssertEqual(n.count, 7, said)
+        if how != "count" { XCTAssertTrue(said.contains("CLIPBOARD 0 "), "it left the clipboard's files too") }
         return n
     }
 
@@ -810,10 +811,13 @@ final class PhoneTests: XCTestCase {
         XCTAssertGreaterThan(left("shown", "count")["Planted-Alpha-7731"] ?? 0, 0, "the password is found while it's shown")
         app.buttons["Hide password"].tap()
         app.buttons["Copy password"].tap()
+        let copied = Date()
         app.buttons["field-4"].tap()
         app.buttons["back"].tap()
         XCTAssertTrue(app.buttons["row-Planted Title Charlie"].waitForExistence(timeout: 5))
         tabs.health.tap()
+        // It may stay on the clipboard for 30 seconds, but no longer.
+        Thread.sleep(forTimeInterval: max(0, 45 + copied.timeIntervalSinceNow))
 
         var bad: [String] = []
         func lockAndLook(_ when: String) {
@@ -869,9 +873,17 @@ final class PhoneTests: XCTestCase {
         var found: [String] = []
         func check(_ screen: String) throws {
             picture("95-\(screen)")
-            try app.performAccessibilityAudit { i in
-                found.append("\(screen): \(i.compactDescription) \(i.element.map { "\($0.elementType.rawValue) “\($0.label)” \($0.identifier) \($0.frame)" } ?? "")")
-                return true
+            // On a slow Mac the check itself can run out of time.
+            for go in 1...3 {
+                do {
+                    try app.performAccessibilityAudit { i in
+                        found.append("\(screen): \(i.compactDescription) \(i.element.map { "\($0.elementType.rawValue) “\($0.label)” \($0.identifier) \($0.frame)" } ?? "")")
+                        return true
+                    }
+                    return
+                } catch where go < 3 {
+                    found.append("\(screen): try \(go) wasn’t finished")
+                }
             }
         }
         let looks = ProcessInfo.processInfo.environment["VAULT_LOOKS"] != nil
@@ -907,7 +919,7 @@ final class PhoneTests: XCTestCase {
         // Kept to read only. It measures contrast in pictures, where satin and shadows
         // confuse it: DECISIONS.md has the calculated ones. And the bars stop growing
         // on purpose, or they'd cover the page.
-        let known = ["Contrast", "Dynamic Type"]
+        let known = ["Contrast", "Dynamic Type", "wasn’t finished"]
         XCTAssertEqual(found.filter { f in !known.contains { f.contains($0) } }, [])
     }
 

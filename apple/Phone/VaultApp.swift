@@ -179,6 +179,32 @@ private struct Cover: View {
     }
 }
 
+/// iOS takes a copied secret off the clipboard by itself, even when Vault isn't
+/// running. But Vault's own memory holds what it handed over until something else
+/// is copied, so Vault takes that back too.
+@MainActor
+enum Copied {
+    private static var until: Date?
+    private static var mark = 0
+
+    static func put(_ secret: String) {
+        let end = Date(timeIntervalSinceNow: 30)
+        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: secret]], options: [.localOnly: true, .expirationDate: end])
+        mark = UIPasteboard.general.changeCount
+        until = end
+    }
+
+    static func tick() {
+        // iOS lets only the app in front use the clipboard.
+        guard let end = until, end.timeIntervalSinceNow <= 0 || end.timeIntervalSinceNow > 60,
+              UIApplication.shared.applicationState == .active else { return }
+        until = nil
+        let p = UIPasteboard.general
+        // What someone copied since then stays. Neither question makes iOS ask.
+        if p.changeCount == mark || p.numberOfItems == 0 { p.items = [] }
+    }
+}
+
 /// The vault, and when the screens should look at it again.
 @MainActor
 final class Model: ObservableObject {
@@ -209,8 +235,7 @@ final class Model: ObservableObject {
         link = env["VAULT_LINK"].flatMap { URL(string: $0) }
         #endif
         vault = VKVault.phone(path: path, name: UIDevice.current.name) { secret in
-            UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: secret]],
-                options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 30)])
+            Copied.put(secret)
             return true
         }
         let center = NotificationCenter.default
@@ -225,7 +250,7 @@ final class Model: ObservableObject {
             MainActor.assumeIsolated { self?.vault.lock() }
         }
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.vault.tick() }
+            MainActor.assumeIsolated { self?.vault.tick(); Copied.tick() }
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t

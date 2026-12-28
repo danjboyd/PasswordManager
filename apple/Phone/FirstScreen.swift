@@ -15,6 +15,9 @@ struct FirstScreen: View {
     @State private var code = ""
     @State private var problem = ""
     @State private var busy = false
+    /// The text field keeps what was typed, even once it's empty. So a refusal
+    /// brings a new field.
+    @State private var tries = 0
     @State private var pairing: String?
     @State private var picks = false
     @State private var copyPath = ""
@@ -67,7 +70,7 @@ struct FirstScreen: View {
             // A plain content type, or the system offers to keep it for us.
             SecureField(label, text: text, prompt: Text("")).accessibilityLabel(label).textContentType(.init(rawValue: ""))
                 .focused($focus, equals: id).submitLabel(id == 0 ? .go : .next)
-                .croField(focused: focus == id).accessibilityIdentifier("secret-\(id)")
+                .croField(focused: focus == id).accessibilityIdentifier("secret-\(id)").id("\(id) \(tries)")
         }
     }
 
@@ -161,6 +164,7 @@ struct FirstScreen: View {
         let typed = pass
         vault.open(passphrase: typed) { p in
             pass = ""
+            if !p.isEmpty { tries += 1 }
             finish(p)
             // A new face or finger made the system drop the key. With the
             // passphrase typed, it may have another.

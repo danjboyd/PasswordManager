@@ -73,8 +73,12 @@ main(int argc, char **argv)
                     if (k < len)
                       continue;
                     found[i]++;
-                    printf("AT 0x%llx word %d %s region kind %u\n", (unsigned long long)(p + j), i - 2,
+                    printf("AT 0x%llx word %d %s region kind %u: ", (unsigned long long)(p + j), i - 2,
                            wide == 2 ? "16 bits" : "8 bits", info.user_tag);
+                    /* What's around it tells whose it is. */
+                    for (size_t c = j > 200 ? j - 200 : 0; c < j + 300 && c < got; c++)
+                      putchar(buffer[c] >= 32 && buffer[c] < 127 ? buffer[c] : '.');
+                    putchar('\n');
                   }
               }
           if (last)
