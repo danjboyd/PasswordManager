@@ -59,7 +59,10 @@ jobs:
       - name: The server
         run: |
           . "$HOME/env.sh"
+          rustup target add wasm32-unknown-unknown
+          make -C server page
           make -C server ARLEN="$HOME/Arlen"
+          cargo test --locked --manifest-path page/Cargo.toml
       - name: Its tests
         run: |
           . "$HOME/env.sh"

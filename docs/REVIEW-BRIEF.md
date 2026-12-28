@@ -142,7 +142,7 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 
 ## What isn't there yet
 
-- The page that receives a password works on a branch, and waits for a change in OpenVault.
+- The page that receives a password hasn't been tried in Safari.
 - The Mac and iPhone apps have run only on GitHub's Macs and in Apple's simulator. Touch ID
   and Face ID haven't been tried on real hardware, and neither has a physical TPM.
 - Windows Hello is built and off by default. It has met only a stand-in, not real hardware.

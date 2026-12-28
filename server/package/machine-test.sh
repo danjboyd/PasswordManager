@@ -99,6 +99,9 @@ case $step in
     connect
     works First
     ok "two computers in step after $((SECONDS - start)) s"
+    curl -ksf "https://$address/get" | grep -q page.js || no "the page for Send to computer"
+    [ "$(curl -ksf "https://$address/get/page.wasm" | head -c 4 | od -An -tx1)" = ' 00 61 73 6d' ] || no "the page's code"
+    ok "the page for Send to computer is there"
     sudo vaultserver backup . || no "backup into a closed folder"
     works Later
     sudo vaultserver restore ./*.vaultbackup --yes >/dev/null || no "restore from a closed folder"

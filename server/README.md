@@ -3,6 +3,7 @@
 Nothing is published yet, so build it first, on Debian 13:
 
     make -C server ARLEN=/path/to/Arlen
+    make -C server page          # needs: rustup target add wasm32-unknown-unknown
     server/package/debian/build.sh
 
 There are two ways to install it. Each takes under a minute, and neither touches the

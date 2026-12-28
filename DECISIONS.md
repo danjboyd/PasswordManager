@@ -254,7 +254,7 @@ each author's own. Nothing is built, and nothing needs it before M3.
   WireGuard and Tailscale. A router or container that hides where callers come from
   defeats that, so keep the server's name out of public DNS too. Home computers that reach
   the server by a public IPv6 address are refused, and need its IPv4 address.
-  Setup asks about this once the page is part of the package.
+  Setup asks about this. The page is part of the package since Dec 28.
 - **Tried on clean machines:** the Debian package on Debian 13, and it and the containers
   on Ubuntu 24.04. `server/package/test.sh` also runs setup in throwaway folders, with
   stand-ins for systemd and separate users.
@@ -290,13 +290,12 @@ Its WebAssembly is tested in an
 interpreter against a password sealed the way the apps do it, and its script with a
 stand-in for the browser.
 
-- **This branch needs an OpenVault change that isn't merged:** a second provider for
-  hashing and HKDF, since aws-lc-rs doesn't build for WebAssembly. Until then it takes
-  OpenVault from `../OpenVault`, branch `client-provider`, and can't go to `main`.
+- **OpenVault has a second provider for this,** for hashing and HKDF, since aws-lc-rs
+  doesn't build for WebAssembly. The apps and the server keep using aws-lc-rs.
 - **No bindings generator.** The page and its WebAssembly share a few plain functions, and
   the module can ask for nothing but random numbers.
 - **The page's memory can't be locked.** It's wiped, but a browser may copy a password it shows.
-- **`make -C server page`** builds the page. A server without it has no `/get`.
+- **`make -C server page`** builds the page. A server without it has no `/get`, and the package isn't made without it.
 - **Collecting is a `POST` with the page's own secret,** where the spec had `DELETE`, so
   that nobody who only photographs the code can take or spoil the message.
 - **The link's own domain isn't chosen.** The core reads only what follows `#`.

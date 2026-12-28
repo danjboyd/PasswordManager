@@ -52,7 +52,7 @@ runs one.
 | --- | --- | --- |
 | The phone checks the key against the hash | Test | `nothing_goes_to_another_key_or_opens_elsewhere` |
 | The app refuses servers the user hasn't added | Test | The send tests in `core/sync/tests/real_server.rs` (`send-elsewhere`) |
-| The page has no outside scripts, a strict policy, no caching, no storage | On a branch | `send-page`, waiting for a change in OpenVault. Not on `main` |
+| The page has no outside scripts, a strict policy, no caching, no storage | Done | `the_page_is_served_whole_and_can_reach_nothing_else` in `core/sync/tests/real_server.rs`. Tried by hand in Firefox and Chromium, not in Safari |
 | The explanation page asks for no password | **Gap** | There's no such page yet |
 
 ## The apps
