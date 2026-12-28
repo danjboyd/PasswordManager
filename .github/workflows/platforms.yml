@@ -28,7 +28,7 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q keepassxc
       # On Windows, OpenVault's memory locking can fail when threads need more
       # room at once. One at a time until its fix is merged and pinned.
-      - run: cargo test --workspace --locked --no-fail-fast -- ${{ runner.os == 'Windows' && '--test-threads=1' || '' }}
+      - run: cargo test --workspace --locked --no-fail-fast
   vaultkit-mac:
     runs-on: macos-26
     env:
