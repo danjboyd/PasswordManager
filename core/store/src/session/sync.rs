@@ -134,6 +134,13 @@ pub(crate) fn call(
         .and_then(|mut m| m.take(1).ok()?.as_text().map(str::to_owned))
         .filter(|c| c.len() <= 40 && c.chars().all(|c| c.is_ascii_lowercase() || c == '-'))
         .unwrap_or_else(|| format!("status-{}", reply.status));
+    // The server's own trouble isn't a no. What waits goes when it's well.
+    // That a person's space is full (507) is a no.
+    if matches!(reply.status, 500 | 502..=504) && code != "not-set-up" && code != "busy" {
+        return Err(Error::Offline(format!(
+            "it answers, but something is wrong there ({code})"
+        )));
+    }
     Err(Error::Refused(code))
 }
 
@@ -608,11 +615,25 @@ impl Session {
     /// another certificate, or to another address. A person must have compared
     /// `pin`, since a server's name for itself is no secret and proves nothing.
     ///
+    /// Without a `pin`, any certificate will do that this computer trusts, also
+    /// one that a network put in between. `public` says that a person agreed to
+    /// that for a server that had its own.
+    ///
     /// # Errors
     /// [`Error::NoServer`]. [`Error::Refused`] with `another-server` if it isn't
-    /// the one this vault uses, and then nothing changes. Or as any request.
-    pub fn server_moved(&mut self, wire: &mut dyn Wire, address: &str, pin: &[u8]) -> Result<()> {
+    /// the one this vault uses, or `own-certificate` if nobody agreed to do
+    /// without one, and then nothing changes. Or as any request.
+    pub fn server_moved(
+        &mut self,
+        wire: &mut dyn Wire,
+        address: &str,
+        pin: &[u8],
+        public: bool,
+    ) -> Result<()> {
         let old = self.link()?.ok_or(Error::NoServer)?;
+        if pin.is_empty() && !old.pin.is_empty() && !public {
+            return Err(Error::Refused("own-certificate".into()));
+        }
         let new = meet(wire, address, pin)?;
         if new.id != old.id {
             return Err(Error::Refused("another-server".into()));
@@ -1490,4 +1511,43 @@ fn batch(rows: Vec<crate::db::Row>) -> Vec<crate::db::Row> {
         out.push(row);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Says(u16, &'static str);
+
+    impl Wire for Says {
+        fn send(
+            &mut self,
+            _: &str,
+            _: &str,
+            _: Option<&[u8; 32]>,
+            _: Option<&Value>,
+        ) -> Result<Reply> {
+            let body = Value::Map([(1, Value::text(self.1))].into()).encode();
+            Ok(Reply {
+                status: self.0,
+                body,
+            })
+        }
+    }
+
+    #[test]
+    fn a_server_in_trouble_isnt_a_refusal() {
+        let ask = |status, code| call(&mut Says(status, code), "GET", "/", None, None);
+        assert!(matches!(ask(502, "bad-gateway"), Err(Error::Offline(_))));
+        assert!(matches!(ask(503, "unavailable"), Err(Error::Offline(_))));
+        assert!(matches!(ask(500, "Not Ours!"), Err(Error::Offline(_))));
+        for (status, code) in [
+            (507, "full"),
+            (503, "busy"),
+            (503, "not-set-up"),
+            (403, "auth"),
+        ] {
+            assert!(matches!(ask(status, code), Err(Error::Refused(c)) if c == code));
+        }
+    }
 }

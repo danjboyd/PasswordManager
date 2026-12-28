@@ -380,8 +380,12 @@ VaultStatus vault_server_join(const VaultServer *server, VaultBytes invitation);
 VaultStatus vault_meet(const char *address, VaultText **fingerprint);
 /* The server has another certificate, since it's on a new machine: go on with it
  * once a person has compared vault_meet's fingerprint. VAULT_REFUSED with
- * "another-server" if it isn't the one this vault uses. */
-VaultStatus vault_server_moved(const VaultServer *server, const char *fingerprint);
+ * "another-server" if it isn't the one this vault uses. An empty one means
+ * that this computer trusts the certificate. A network in between can have such
+ * a one, so after a certificate of its own that's refused with
+ * "own-certificate", unless `public_agreed` says that a person was asked. */
+VaultStatus vault_server_moved(const VaultServer *server, const char *fingerprint,
+                               bool public_agreed);
 /* Connect a vault again that was brought back with its recovery code. */
 VaultStatus vault_server_reconnect(const VaultServer *server,
                                    const char *address, const char *fingerprint,

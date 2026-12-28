@@ -134,6 +134,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) phFind: (NSString *)code done: (void (^)(VKAsking *_Nullable who, NSString *problem))done
   NS_SWIFT_NAME(find(code:done:));
 - (void) phTrust: (NSString *)print done: (void (^)(NSString *problem))done NS_SWIFT_NAME(trust(_:done:));
+- (void) phTrustPublic: (void (^)(NSString *problem))done NS_SWIFT_NAME(trustPublic(done:));
 - (void) phLetIn: (VKAsking *)who done: (void (^)(NSString *problem))done NS_SWIFT_NAME(letIn(_:done:));
 - (void) phRemove: (NSString *)device done: (void (^)(NSString *problem))done NS_SWIFT_NAME(remove(device:done:));
 - (void) phReconnect: (NSString *)address print: (NSString *)print code: (NSString *)code

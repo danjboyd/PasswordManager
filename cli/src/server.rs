@@ -374,14 +374,14 @@ pub fn recover(a: &Args, words: &[String]) -> Outcome {
         .devices()?
         .into_iter()
         .filter(|(d, _)| Some(d.id) != own && d.kind == DeviceType::App)
-        .map(|(_, name)| name)
+        .map(|(d, name)| format!("{}  {}", short(d.id), plain(&name)))
         .collect();
     if !others.is_empty() {
         println!("These can still open everything:");
         for name in &others {
-            println!("  {}", plain(name));
+            println!("  {name}");
         }
-        println!("Shut out what you lost, with: vault remove-device NAME");
+        println!("Shut out what you lost, with: vault remove-device, and its name or + code");
         println!("Then change your most important passwords.");
     }
     Ok(())
@@ -484,7 +484,15 @@ pub fn moved(t: &mut Together, a: &Args, words: &[String]) -> Outcome {
     let at = words.first().unwrap_or(&old.address);
     let (mut w, pin) = meet(at, a.yes)?;
     let at = w.address().to_owned();
-    t.server_moved(place, &mut w, &at, &pin)?;
+    let public = pin.is_empty() && !old.pin.is_empty();
+    if public {
+        eprintln!("Your server had a certificate of its own. What answers now has a public one.");
+        eprintln!("If whoever runs it didn't tell you so, someone may be in between.");
+        if !a.yes && !ask::yes("Did they tell you?")? {
+            return Err("nothing was changed".into());
+        }
+    }
+    t.server_moved(place, &mut w, &at, &pin, public)?;
     println!("This vault now trusts the server at {at}. Next: vault sync");
     Ok(())
 }

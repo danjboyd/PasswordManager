@@ -330,9 +330,10 @@ highContrast(void)
 
   return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof h, &h, 0) && (h.dwFlags & HCF_HIGHCONTRASTON) != 0;
 #else
-  /* Not with the libraries in our AppImage, which aren't for other programs. */
-  FILE *f = popen("env -u LD_LIBRARY_PATH -u LD_PRELOAD gsettings get org.gnome.desktop.a11y.interface"
-                  " high-contrast 2>/dev/null", "r");
+  /* Not with the libraries in our AppImage, which aren't for other programs.
+   * And only the system's own gsettings: PATH can name the current folder. */
+  FILE *f = popen("unset LD_LIBRARY_PATH LD_PRELOAD; PATH=/usr/local/bin:/usr/bin:/bin exec gsettings get"
+                  " org.gnome.desktop.a11y.interface high-contrast 2>/dev/null", "r");
   char said[16] = "";
 
   if (f == NULL)

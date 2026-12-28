@@ -17,7 +17,7 @@ struct More: View {
 }
 
 /// A row and what the list knows it by.
-struct Place: Identifiable {
+struct RowPlace: Identifiable {
     let id: String
     let row: VKRow
 }
@@ -25,8 +25,8 @@ struct Place: Identifiable {
 /// Normally a list knows each row by its entry. While someone searches it's known
 /// by its position (`fixed`): then a letter gives the rows on the screen other
 /// words, where it would otherwise take them all away and make new ones.
-func places(_ rows: some Sequence<VKRow>, fixed: Bool) -> [Place] {
-    rows.enumerated().map { Place(id: fixed ? "\($0.offset)" : $0.element.key, row: $0.element) }
+func places(_ rows: some Sequence<VKRow>, fixed: Bool) -> [RowPlace] {
+    rows.enumerated().map { RowPlace(id: fixed ? "\($0.offset)" : $0.element.key, row: $0.element) }
 }
 
 struct FillScreen: View {

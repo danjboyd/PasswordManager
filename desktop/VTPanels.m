@@ -497,6 +497,7 @@ take(NSTextField *f)
       }
     [self.fingerprint setText: [NSString stringWithFormat: @"Its certificate is its own, so"
       @" compare it. %@:\n\n%@", words, VTGrouped(print)]];
+    [[self.fingerprint.buttons lastObject] setTitle: @"It matches"];
     [self ask: self.fingerprint then: ^{ then(print); }];
   }];
 }
@@ -548,11 +549,20 @@ take(NSTextField *f)
 
   [self meet: server.address words: @"A new invitation from whoever runs it ends with this"
         then: ^(NSString *print) {
-    [server trust: print done: ^(NSError *error) {
+    VKDone done = ^(NSError *error) {
       if ([self check: error == nil error: error])
         [self->_vault say: @"Your server is trusted again."];
       [self rebuildLater];
-    }];
+    };
+
+    if ([print length] > 0)
+      {
+        [server trust: print done: done];
+        return;
+      }
+    [self.fingerprint setText: server.publicText];
+    [[self.fingerprint.buttons lastObject] setTitle: @"They told me"];
+    [self ask: self.fingerprint then: ^{ [server trustPublic: done]; }];
   }];
 }
 
@@ -692,7 +702,7 @@ take(NSTextField *f)
     ? @"The code on paper stops working. Make a new one if you have no other."
     : @"It gets nothing new from now on. It may still hold what it had, so if it’s lost,"
       @" change the passwords that matter."];
-  if (!d.isRecoveryCode && [d.name isEqual: [_vault deviceName]])
+  if (!d.isRecoveryCode && [d.name hasPrefix: [[_vault deviceName] stringByAppendingString: @" +"]])
     [self.removeComputer setText: @"It has the same name as this one. If you ever used “Forgot your passphrase?” here,"
       @" it’s this computer from before that, and you don’t need it any more."];
   if ([d.letIn count] > 0)

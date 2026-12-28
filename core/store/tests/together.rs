@@ -292,12 +292,12 @@ fn a_server_moves_to_a_new_machine() {
     let new = "https://new";
 
     // Another server doesn't get in, whatever certificate it has.
-    let e = t.server_moved(place, &mut home.line(), WORK, &[8; 32]);
+    let e = t.server_moved(place, &mut home.line(), WORK, &[8; 32], false);
     assert!(matches!(e, Err(Error::Refused(c)) if c == "another-server"));
     let link = |t: &Together, p| t.at(p).unwrap().link().unwrap().unwrap();
     assert_eq!(link(&t, place).pin, [7; 32]);
 
-    t.server_moved(place, &mut work.line(), new, &[8; 32])
+    t.server_moved(place, &mut work.line(), new, &[8; 32], false)
         .unwrap();
     let l = link(&t, place);
     assert_eq!((&*l.address, &l.pin[..]), (new, &[8; 32][..]));
@@ -310,12 +310,21 @@ fn a_server_moves_to_a_new_machine() {
     assert_eq!(known.len(), 1);
     assert_eq!((&*known[0].address, &known[0].pin[..]), (new, &[8; 32][..]));
 
+    // From its own certificate to whatever this computer trusts: only if a
+    // person said so, since a network in between can have such a one too.
+    let e = t.server_moved(place, &mut work.line(), new, &[], false);
+    assert!(matches!(e, Err(Error::Refused(c)) if c == "own-certificate"));
+    assert_eq!(link(&t, place).pin, [8; 32]);
+    t.server_moved(place, &mut work.line(), new, &[], true)
+        .unwrap();
+    assert!(link(&t, place).pin.is_empty());
+
     // The main one too, and a vault without a server says so.
-    t.server_moved(Place::MAIN, &mut home.line(), "https://home", &[])
+    t.server_moved(Place::MAIN, &mut home.line(), "https://home", &[], false)
         .unwrap();
     assert_eq!(link(&t, Place::MAIN).address, "https://home");
     let third = t.start("Third", "Computer A").unwrap();
-    let e = t.server_moved(third, &mut home.line(), new, &[]);
+    let e = t.server_moved(third, &mut home.line(), new, &[], false);
     assert!(matches!(e, Err(Error::NoServer)));
 }
 

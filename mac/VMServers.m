@@ -338,7 +338,13 @@
 - (void) compare: (VKServer *)s
 {
   [self meet: s.address words: @"A new invitation from whoever runs it ends with this" then: ^(NSString *print) {
-    [s trust: print done: ^(NSError *e) { [self told: e else: @"Your server is trusted again."]; }];
+    VKDone done = ^(NSError *e) { [self told: e else: @"Your server is trusted again."]; };
+
+    if ([print length] > 0)
+      [s trust: print done: done];
+    else
+      [self ask: @"Is this your server?" text: s.publicText go: @"They told me" destroys: NO
+           then: ^{ [s trustPublic: done]; }];
   }];
 }
 

@@ -207,12 +207,29 @@
     @" now, compare the certificate to go on.";
 }
 
+- (NSString *) publicText
+{
+  return @"Your server had a certificate of its own. What answers now has a public one. That’s fine if"
+    @" whoever runs the server told you so. If not, someone may be in between, such as the network"
+    @" you’re on: don’t go on, and ask them.";
+}
+
 - (void) trust: (NSString *)fingerprint done: (VKDone)done
+{
+  [self trust: fingerprint public: NO done: done];
+}
+
+- (void) trustPublic: (VKDone)done
+{
+  [self trust: @"" public: YES done: done];
+}
+
+- (void) trust: (NSString *)fingerprint public: (BOOL)agreed done: (VKDone)done
 {
   NSString *pin = [fingerprint copy];
 
   [self ask: ^(VaultServer *server) {
-    return vault_server_moved(server, [pin UTF8String]);
+    return vault_server_moved(server, [pin UTF8String], agreed);
   } done: ^(NSError *error) {
     if (error == nil)
       [self connected];

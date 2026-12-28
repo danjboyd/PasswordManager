@@ -423,6 +423,7 @@ telling(Told done)
 }
 
 - (void) phTrust: (NSString *)print done: (Told)done { [self trust: print done: telling(done)]; }
+- (void) phTrustPublic: (Told)done { [self trustPublic: telling(done)]; }
 - (void) phLetIn: (VKAsking *)who done: (Told)done { [self letIn: who done: telling(done)]; }
 - (void) phRemove: (NSString *)device done: (Told)done { [self removeDevice: device done: telling(done)]; }
 

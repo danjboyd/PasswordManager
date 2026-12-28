@@ -208,7 +208,9 @@ struct ServerScreen: View {
 
     private func compare(_ s: VKServer) {
         reach.meet(s.address ?? "", "A new invitation from whoever runs it ends with this") { p in
-            s.trust(p) { words = $0.isEmpty ? "Your server is trusted again." : $0; model.look() }
+            let done: (String) -> Void = { words = $0.isEmpty ? "Your server is trusted again." : $0; model.look() }
+            if !p.isEmpty { s.trust(p, done: done); return }
+            sure = Sure(title: "Is this your server?", text: s.publicText, go: "They told me") { s.trustPublic(done: done) }
         }
     }
 

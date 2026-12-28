@@ -11,7 +11,7 @@ use vault_store::session::relay::{Relay, Step};
 use vault_store::session::send::Waiting;
 use vault_store::session::sync::{Link, Reply, Synced, Wire};
 use vault_sync::{Https, Invitation, Notices};
-use vault_verify::DeviceType;
+use vault_verify::{Device, DeviceType};
 
 /// A second way to a session, for another thread. It doesn't keep the session
 /// open: once that's freed, everything here answers `VAULT_LOCKED`.
@@ -272,6 +272,7 @@ pub unsafe extern "C" fn vault_meet(
 pub unsafe extern "C" fn vault_server_moved(
     server: *const VaultServer,
     fingerprint: *const c_char,
+    public_agreed: bool,
 ) -> VaultStatus {
     call(|| {
         // SAFETY: vault.h's contract.
@@ -279,7 +280,7 @@ pub unsafe extern "C" fn vault_server_moved(
         let old = server.with(|s| s.link())??.ok_or(VaultStatus::NoServer)?;
         let mut w = server.patient(Https::new(&old.address, &pin)?);
         let mut s = server.session.open()?;
-        let r = s.server_moved(server.place, &mut w, &old.address, &pin);
+        let r = s.server_moved(server.place, &mut w, &old.address, &pin, public_agreed);
         drop(s);
         server.told(r)
     })
@@ -386,6 +387,17 @@ pub struct VaultDevice {
     name: VaultBytes,
 }
 
+/// The name, and if another has the same one, also the start of its ID as the
+/// command shows it. Someone who lost one has to see which to shut out.
+fn apart(id: DeviceId, name: &str, all: &[(&Device, String)]) -> String {
+    if all.iter().any(|(d, n)| d.id != id && n == name) {
+        let tag: String = id.0.iter().take(4).map(|b| format!("{b:02x}")).collect();
+        format!("{name} +{tag}")
+    } else {
+        name.to_owned()
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_devices(
     session: *const VaultSession,
@@ -398,14 +410,15 @@ pub unsafe extern "C" fn vault_devices(
             let all = object(session)?.0.open()?;
             let s = all.at(which(place))?;
             let own = s.device_id();
-            let all = s.devices()?.into_iter().map(|(d, name)| Row {
+            let all = s.devices()?;
+            let rows = all.iter().map(|(d, name)| Row {
                 id: d.id,
-                name,
+                name: apart(d.id, name, &all),
                 is_this: Some(d.id) == own,
                 is_code: d.kind == DeviceType::Recovery,
                 let_in: s.let_in_by(d.id),
             });
-            Ok(VaultDevices(all.collect()))
+            Ok(VaultDevices(rows.collect()))
         })
     })
 }
@@ -1096,6 +1109,27 @@ mod tests {
         });
         asked.recv_timeout(Duration::from_secs(5)).unwrap();
         (s, t)
+    }
+
+    #[test]
+    fn computers_of_one_name_are_told_apart() {
+        let device = |n: u8| Device {
+            id: DeviceId([n; 16]),
+            signing: Vec::new(),
+            opening: Vec::new(),
+            kind: DeviceType::App,
+            name: Vec::new(),
+            vouched: None,
+        };
+        let (a, b, c) = (device(1), device(2), device(3));
+        let all = [
+            (&a, "laptop".into()),
+            (&b, "laptop".into()),
+            (&c, "desk".into()),
+        ];
+        assert_eq!(apart(a.id, "laptop", &all), "laptop +01010101");
+        assert_eq!(apart(b.id, "laptop", &all), "laptop +02020202");
+        assert_eq!(apart(c.id, "desk", &all), "desk");
     }
 
     #[test]

@@ -709,6 +709,9 @@ restore(ALNPg *db)
         [db executeCommand: @"UPDATE server SET page = $1" parameters: @[ pageNow ] error: NULL];
       say(@"Put back %@.\nEach device now asks its owner to confirm, and sends again what the"
           @" backup lacks.\nInvitations made before don't work any more.", [file lastPathComponent]);
+      if (fresh)
+        say(@"Anyone disabled since that backup was made can come in again, since this machine can't know"
+            @" of it.\nLook at vaultserver users, and disable them again.");
       if (fresh && [now[@"pin"] length] > 0)
         say(@"This server has another certificate than the old one. Each device asks its owner"
             @" to compare it\nwith the end of a new invitation: make one with vaultserver invite.");

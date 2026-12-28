@@ -527,6 +527,27 @@ fn a_removed_computer_stays_out_after_an_older_backup() {
     a.sync(&mut w).unwrap();
 }
 
+/// A new machine can't know whom the lost one shut out after the backup, so
+/// whoever puts it back has to hear so.
+#[test]
+fn a_new_machine_says_whom_it_cant_know_of() {
+    let (Some(old), Some(new)) = (Server::start(), Server::start()) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    old.first(&dir.path().join("a"))
+        .sync(&mut old.line())
+        .unwrap();
+    old.must(&["invite", "Mallory"]);
+    old.must(&["backup"]);
+    let file = old.backups().pop().unwrap();
+    let said = new.must(&["restore", file.to_str().unwrap()]);
+    assert!(said.contains("disable them again"), "{said}");
+    // On the machine itself that's known, so it doesn't say it.
+    let said = old.must(&["restore", file.to_str().unwrap(), "--yes"]);
+    assert!(!said.contains("disable them again"), "{said}");
+}
+
 #[test]
 fn requests_that_swell_when_read_cost_the_server_nothing() {
     let Some(server) = Server::start() else {

@@ -197,6 +197,8 @@ VKServerError(VaultStatus s, NSString *reason)
   else if (s == VAULT_REFUSED && [reason isEqual: @"another-server"])
     say = @"That isn’t your server. If it’s a new machine in its place, whoever runs it has to put"
       @" back a backup there first.";
+  else if (s == VAULT_REFUSED && [reason isEqual: @"own-certificate"])
+    say = @"Your server had a certificate of its own, and what answers now has another kind.";
   else if (s == VAULT_REFUSED && [reason isEqual: @"busy"])
     say = @"The server has had too many tries. Wait a minute and try again.";
   else if (s == VAULT_OFFLINE)

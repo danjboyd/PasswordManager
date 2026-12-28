@@ -21,7 +21,8 @@ Before a release, try the package on a clean machine with `server/package/machin
 It backs up every night to `/var/lib/vaultserver/backups`. Keep copies on another computer.
 
 If the machine is lost, install the server on a new one, run `setup`, then `restore` with
-a copy. If it had its own certificate, the new one has another. Vault notices, and shows
+a copy. The new machine can't know whom you disabled after that copy was made, so disable them
+again. If it had its own certificate, the new one has another. Vault notices, and shows
 **Compare…** on its Server page. Read people the end of a new invitation: it must match. To
 spare them that, also keep a copy of `/etc/vaultserver/certificate.pem` and `key.pem`, and put
 both back before `setup`. Guard that copy: whoever has the key can pose as your server.

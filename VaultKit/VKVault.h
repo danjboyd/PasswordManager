@@ -254,6 +254,11 @@ typedef void (^VKDone)(NSError *_Nullable error);
 @property (readonly) BOOL isStrange;
 @property (readonly) NSString *strangeText;
 - (void) trust: (NSString *)fingerprint done: (VKDone)done;
+/* If the fingerprint is empty, there's nothing to compare. The server had its
+ * own certificate and now has one that anybody's could be, so ask -publicText
+ * first and then use this. -trust:done: refuses it. */
+@property (readonly) NSString *publicText;
+- (void) trustPublic: (VKDone)done;
 - (void) syncNow;
 /* An owner said that the server was put back from a backup. */
 - (void) confirmRestored;

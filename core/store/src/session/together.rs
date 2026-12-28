@@ -860,10 +860,11 @@ impl Together {
         wire: &mut dyn super::sync::Wire,
         address: &str,
         pin: &[u8],
+        public: bool,
     ) -> Result<()> {
         let s = self.at_mut(place)?;
         let old = s.link()?.ok_or(Error::NoServer)?;
-        s.server_moved(wire, address, pin)?;
+        s.server_moved(wire, address, pin, public)?;
         if place != Place::MAIN
             && let Some(link) = self.at(place)?.link()?
         {
