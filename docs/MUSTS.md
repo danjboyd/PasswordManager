@@ -12,7 +12,7 @@ runs one.
 | VaultKit uses Foundation only | Test | It builds without AppKit or UIKit on Linux, Windows, macOS and iOS (`VaultKit/GNUmakefile`, `apple.yml`) |
 | The apps claim no more than the threat table | Seen | Wording was checked by hand. No test can |
 | Changing the kind keeps hidden fields | Test | `changing_kind_keeps_hidden_fields_and_undoing_an_add_deletes_it` |
-| Secrets are opened only when shown, copied, edited, filled or checked | By design | Summaries and secrets are sealed apart (`core/store/src/seal.rs`). No test counts the openings |
+| Secrets are opened only when shown, copied, edited, filled or checked | Test | `core/store/tests/opened.rs` counts the openings: none for unlocking, lists, syncing or a saved copy; one entry for each use. Three exceptions open only the entry concerned: deleting writes it again, the list looks into one that two devices changed apart, and your own list of servers is kept as entries |
 | Unknown fields are kept and written back | Test | `what_a_newer_app_wrote_survives_an_older_one` |
 | An outside specialist reviews the protocol | **Gap** | This folder is for that |
 | Both signatures verify | Test | `a_header_needs_both_signatures_and_its_label`: either half wrong is refused |

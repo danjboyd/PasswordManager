@@ -147,6 +147,17 @@ pub fn open_summary(h: &Header, vault_key: &[u8], sealed: &[u8]) -> Result<Summa
     Ok(Summary::decode(&blob)?)
 }
 
+std::thread_local! {
+    static OPENED: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+}
+
+/// How many revisions had their secrets opened on this thread. For tests.
+#[doc(hidden)]
+#[must_use]
+pub fn opened() -> u64 {
+    OPENED.get()
+}
+
 /// Open a revision's secrets into locked memory. `seen` is from its summary.
 ///
 /// # Errors
@@ -155,6 +166,7 @@ pub fn open_secrets(h: &Header, vault_key: &[u8], seen: &Seen, sealed: &[u8]) ->
     if h.secrets.1 == 0 {
         return Ok(Secrets::default());
     }
+    OPENED.set(OPENED.get().wrapping_add(1));
     let key = part_key(vault_key, h, Part::Secrets)?;
     let plain = open(key.as_slice(), &part_aad(h, Part::Secrets), sealed)?;
     let len = pad::content_len(plain.as_slice())?;
