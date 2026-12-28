@@ -950,6 +950,30 @@ final class PhoneTests: XCTestCase {
         XCTAssertEqual(found.filter { f in !known.contains { f.contains($0) } }, [])
     }
 
+    /// A message at the bottom goes after 30 seconds, and the screen behind an
+    /// open form changes. What's typed must stay.
+    func testFormKeepsWhatWasTyped() {
+        for (name, extra) in [("usual", []), ("large", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])] {
+            start("keeps-" + name, extra: extra)
+            makeVault()
+            addLogin("Electric company", "anna@example.com")
+            let added = Date()
+            tabs.settings.tap()
+            XCTAssertTrue(saying("Added Electric").exists)
+            let use = app.buttons["Use it…"]
+            scroll(to: use)
+            use.tap()
+            let f = app.descendants(matching: .any)["form-0"].firstMatch
+            type("not-really-an-invitation", into: f)
+            var seen: [String] = []
+            while added.timeIntervalSinceNow > -40 {
+                seen.append("\(Int(-added.timeIntervalSinceNow)) s: \(f.value as? String ?? "nothing")")
+                Thread.sleep(forTimeInterval: 1)
+            }
+            XCTAssertEqual(f.value as? String, "not-really-an-invitation", "\(name): \(seen)")
+        }
+    }
+
     func testLargestLetters() {
         start("large", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
