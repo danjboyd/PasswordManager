@@ -699,6 +699,12 @@ VaultStatus vault_copy(const char *vault, VaultBytes secret);
 /* The text on the clipboard. With `selected`, on Linux, what's selected in some
  * window, for the middle button. VAULT_NO_CLIPBOARD if there's none. */
 VaultStatus vault_pasted(bool selected, VaultText **out);
+/* The picture on the clipboard: a PNG file on Linux, a BMP file on Windows.
+ * VAULT_NOT_FOUND without one, and always on Apple's systems. */
+VaultStatus vault_pasted_picture(VaultText **out);
+/* As vault_read_squares, from a BMP file. VAULT_UNREADABLE for one that isn't
+ * plain points. */
+VaultStatus vault_read_bitmap(VaultBytes file, VaultText **out);
 /* Copy a secret to OpenVault through its `vaultctl`, on a computer where that
  * is set up. Nothing is read back. VAULT_BAD_ARGUMENT if OpenVault doesn't take
  * such a name, VAULT_TOO_LARGE for a secret of no bytes or over 64 KB, and

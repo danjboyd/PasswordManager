@@ -3,6 +3,9 @@
 //! goes with it, and it still clears the clipboard if the app has crashed.
 
 pub mod openvault;
+mod picture;
+
+pub use picture::picture;
 
 use arboard::Clipboard;
 #[cfg(target_os = "macos")]

@@ -15,6 +15,9 @@ fuzz_target!(init: {
             return;
         };
         drop(codes::squares(grey, usize::from(*width)));
+        if let Some((grey, width)) = codes::bitmap(b) {
+            assert_eq!(grey.len() % width, 0);
+        }
     } else if let Ok(s) = std::str::from_utf8(b) {
         if kind % 3 == 1 {
             drop(codes::read(s));

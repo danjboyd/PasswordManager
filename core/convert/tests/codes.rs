@@ -238,6 +238,19 @@ fn a_picture_of_two_codes() {
     let mut read: Vec<&str> = read.lines().collect();
     read.sort_unstable();
     assert_eq!(read, [texts[1], texts[0]]);
+    // The same from a BMP file, whose rows start at the bottom.
+    let mut file = b"BM\0\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0".to_vec();
+    file.extend(u32::try_from(width).unwrap().to_le_bytes());
+    file.extend(u32::try_from(height).unwrap().to_le_bytes());
+    file.extend([1, 0, 24, 0]);
+    file.extend([0; 24]);
+    for row in grey.chunks(width).rev() {
+        file.extend(row.iter().flat_map(|p| [*p; 3]));
+    }
+    let (points, wide) = codes::bitmap(&file).unwrap();
+    assert!(points.as_slice() == grey && wide == width);
+    file.truncate(file.len() - 1);
+    assert!(codes::bitmap(&file).is_none());
     assert!(codes::squares(&[255; 10_000], 100).is_none());
     assert!(codes::squares(&[], 0).is_none() && codes::squares(&[0; 5], 9).is_none());
 }

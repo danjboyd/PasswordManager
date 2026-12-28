@@ -2491,6 +2491,8 @@ dependencies = [
  "clipboard-win",
  "objc2-app-kit",
  "rustix",
+ "wl-clipboard-rs",
+ "x11rb",
  "zeroize",
 ]
 

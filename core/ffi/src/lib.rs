@@ -1787,6 +1787,33 @@ fn pasted(_: bool) -> Result<VaultText, VaultStatus> {
     Err(VaultStatus::NoClipboard)
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_pasted_picture(out: *mut *mut VaultText) -> VaultStatus {
+    call(|| {
+        #[cfg(not(target_os = "ios"))]
+        let picture = vault_clip::picture();
+        #[cfg(target_os = "ios")]
+        let picture: Option<Zeroizing<Vec<u8>>> = None;
+        let picture = picture.ok_or(VaultStatus::NotFound)?;
+        // SAFETY: vault.h's contract.
+        unsafe { give(out, || Ok(VaultText(Blob::from(picture.to_vec())))) }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_read_bitmap(
+    file: VaultBytes,
+    out: *mut *mut VaultText,
+) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let (grey, width) = codes::bitmap(unsafe { file.get()? }).ok_or(VaultStatus::Unreadable)?;
+        let all = codes::squares(&grey, width).ok_or(VaultStatus::NotFound)?;
+        // SAFETY: vault.h's contract.
+        unsafe { give(out, || text_of(secret_text(&all)?)) }
+    })
+}
+
 #[cfg(not(target_os = "ios"))]
 fn copy(vault: &Path, secret: &[u8]) -> Result<(), VaultStatus> {
     vault_clip::copy(vault, secret).map_err(|_| VaultStatus::NoClipboard)

@@ -4,6 +4,7 @@
 
 use crate::{Builder, Error, Imported, Read, Result, count};
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use vault_crypto::mac::CodeHash;
 use vault_crypto::sha512_256;
 use vault_model::{EntryId, Kind, VaultId, field};
@@ -110,16 +111,58 @@ pub fn squares(grey: &[u8], width: usize) -> Option<Zeroizing<String>> {
         let i = y.saturating_mul(width).saturating_add(x);
         grey.get(i).copied().unwrap_or(255)
     };
-    let mut picture = rqrr::PreparedImage::prepare_from_greyscale(width, height, at);
+    // The library panics on some damaged pictures. What it read before that
+    // stays, and the damaged one is no code.
     let mut all = Zeroizing::new(String::new());
-    for grid in picture.detect_grids() {
-        if let Ok((_, text)) = grid.decode() {
-            let text = Zeroizing::new(text);
-            all.push_str(text.trim());
-            all.push('\n');
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let mut picture = rqrr::PreparedImage::prepare_from_greyscale(width, height, at);
+        for grid in picture.detect_grids() {
+            if let Ok(Ok((_, text))) = catch_unwind(AssertUnwindSafe(|| grid.decode())) {
+                let text = Zeroizing::new(text);
+                all.push_str(text.trim());
+                all.push('\n');
+            }
         }
-    }
+    }));
     (!all.is_empty()).then_some(all)
+}
+
+/// The points of a BMP file without compression, as [`squares`] takes them, and
+/// how wide it is. That's what Windows has on its clipboard.
+#[must_use]
+pub fn bitmap(file: &[u8]) -> Option<(Zeroizing<Vec<u8>>, usize)> {
+    let long = |at: usize| {
+        let b = file.get(at..at.checked_add(4)?)?.first_chunk()?;
+        Some(u32::from_le_bytes(*b))
+    };
+    let size = |at| usize::try_from(long(at)?).ok();
+    if !file.starts_with(b"BM") || long(30)? != 0 {
+        return None;
+    }
+    let (start, width) = (size(10)?, size(18)?);
+    // Below zero, its rows start at the top.
+    let height = i32::from_le_bytes(long(22)?.to_le_bytes());
+    let rows = usize::try_from(height.unsigned_abs()).ok()?;
+    let point = match file.get(28..30)? {
+        [24, 0] => 3,
+        [32, 0] => 4,
+        _ => return None,
+    };
+    let total = width.checked_mul(rows).filter(|n| *n <= PICTURE)?;
+    let line = width.checked_mul(point)?.checked_next_multiple_of(4)?;
+    if total == 0 || file.len() < start.checked_add(line.checked_mul(rows)?)? {
+        return None;
+    }
+    let mut grey = Zeroizing::new(Vec::with_capacity(total));
+    for y in 0..rows {
+        let y = if height > 0 { rows - 1 - y } else { y };
+        let row = file.get(start + y * line..)?.get(..width * point)?;
+        grey.extend(row.chunks_exact(point).map(|c| {
+            let at = |i: usize| c.get(i).copied().map_or(0, u32::from);
+            u8::try_from((at(0) + at(1) * 6 + at(2) * 3) / 10).unwrap_or(255)
+        }));
+    }
+    Some((grey, width))
 }
 
 fn fits(r: &Recipe) -> bool {
