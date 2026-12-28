@@ -12,6 +12,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# Reads the QR code in a picture, for one-time codes. Only from what the person picked.
+rqrr = { version = "0.11.0", default-features = false }
 vault-crypto = { workspace = true, features = ["device"] }
 vault-model.workspace = true
 vault-store.workspace = true
@@ -22,4 +24,5 @@ keepass = { version = "0.18.9", features = ["save_kdbx4"] }
 tempfile = "3"
 
 [dev-dependencies]
+qrcodegen = "1.8.0"
 sha2 = "0.11.3"

@@ -5,7 +5,7 @@ use crate::{Builder, Error, Read, Result, count, site};
 use std::collections::BTreeMap;
 use vault_crypto::sha512_256;
 use vault_model::{EntryId, Kind, Value, VaultId, field};
-use vault_store::{Entries, now};
+use vault_store::{Entries, now, onetime};
 use zeroize::Zeroizing;
 
 /// Column names other password managers use, in lower case.
@@ -221,7 +221,7 @@ pub fn write(session: &impl Entries) -> Result<Zeroizing<Vec<u8>>> {
             sites.first().copied().unwrap_or_default(),
             &both,
             s.text(field::CATEGORY),
-            secret(field::ONE_TIME_CODE),
+            &onetime::kept(&e.secrets),
             match s.kind() {
                 Kind::Login => "Login",
                 Kind::Wifi => "Wi-Fi",

@@ -224,6 +224,17 @@ VaultBytes vault_entry_site(const VaultEntry *entry, size_t index);
  * this version can't work out. */
 VaultStatus vault_entry_code(const VaultEntry *entry, uint64_t now,
                              VaultText **out, uint32_t *left);
+/* Which codes these are: 0 none, 1 with the time, 2 counting, so there's a new
+ * one for each use, 3 of a kind this version can't work out. */
+int32_t vault_entry_code_kind(const VaultEntry *entry);
+/* As vault_entry_code, for an entry that isn't open and stays that way. For a
+ * code that counts, `out` is empty and `left` 0, here and there. */
+VaultStatus vault_code_now(const VaultSession *session, const VaultID *id,
+                           uint64_t now, VaultText **out, uint32_t *left);
+/* The next code of an entry whose codes count. It's stored as used first, so
+ * no code is given twice. It can't be undone. */
+VaultStatus vault_next_code(VaultSession *session, const VaultID *id,
+                            VaultText **out);
 /* Values two devices set apart. 0 when there's nothing to choose. */
 size_t vault_entry_choice_count(const VaultEntry *entry, uint64_t field);
 VaultBytes vault_entry_choice(const VaultEntry *entry, uint64_t field,
@@ -280,10 +291,19 @@ void vault_report_free(VaultReport *report);
 
 /* Whether a file is a KeePass file, which needs a password. */
 bool vault_is_keepass(const char *path);
-/* Bring in a KeePass or CSV file. `key_file` may be NULL. */
+/* Bring in a KeePass or CSV file, or one of GNOME Authenticator's with an
+ * address for each one-time code. `key_file` may be NULL. */
 VaultStatus vault_import(VaultSession *session, const char *path,
                          VaultBytes password, const char *key_file,
                          VaultReport **out);
+/* Bring in one-time codes from what QR codes say: a site's, or those Google
+ * Authenticator shows to export. One on each line. */
+VaultStatus vault_import_codes(VaultSession *session, VaultBytes text,
+                               VaultReport **out);
+/* What the QR codes in a picture say, one on each line. A byte for each point,
+ * 0 black and 255 white, row by row from the top. VAULT_NOT_FOUND without any. */
+VaultStatus vault_read_squares(const uint8_t *grey, size_t width, size_t height,
+                               VaultText **out);
 /* These never write over a file. */
 /* Of one server's vault; see vault_places. */
 VaultStatus vault_write_copy(const VaultSession *session, const VaultID *place,

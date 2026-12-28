@@ -5,11 +5,12 @@
 //! The drafts made from it aren't locked either, only wiped: locking takes a page
 //! for each secret, and Linux allows a program 2,048 pages.
 
+pub mod codes;
 pub mod csv;
 pub mod keepass;
 
 use vault_model::{Blob, EntryId, Kind, Value, field};
-use vault_store::{Draft, Session};
+use vault_store::{Draft, Session, onetime::Recipe};
 
 /// Why a file couldn't be converted.
 #[derive(Debug)]
@@ -59,6 +60,8 @@ pub struct Imported {
 pub struct Read {
     /// The entries.
     pub drafts: Vec<Draft>,
+    /// One-time codes from an authenticator.
+    pub codes: Vec<Recipe>,
     /// What couldn't come along, or came along differently.
     pub notes: Vec<String>,
 }
@@ -69,6 +72,11 @@ impl Read {
     /// # Errors
     /// [`Error::Vault`].
     pub fn import(self, session: &mut Session) -> Result<Imported> {
+        if !self.codes.is_empty() {
+            let mut done = codes::import(session, self.codes)?;
+            done.notes.extend(self.notes);
+            return Ok(done);
+        }
         let vault = session.default_vault()?;
         let total = self.drafts.len();
         let added = session.import(vault, self.drafts)?.len();

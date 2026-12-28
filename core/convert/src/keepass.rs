@@ -12,7 +12,7 @@ use keepass::{Database, DatabaseKey};
 use std::collections::{BTreeMap, BTreeSet};
 use vault_crypto::sha512_256;
 use vault_model::{EntryId, Kind, Value, VaultId, field};
-use vault_store::Entries;
+use vault_store::{Entries, onetime};
 use zeroize::Zeroizing;
 
 /// Our own names for what KeePass has no field for. An export read back in
@@ -621,8 +621,9 @@ fn fill(out: &mut KpEntry, e: &vault_model::Entry, s: &vault_model::Summary) {
         Zeroizing::new(format!("{text}\n\n{notes}"))
     };
     out.set_unprotected(fields::NOTES, both.as_str());
-    if !secret(field::ONE_TIME_CODE).is_empty() {
-        out.set_protected(fields::OTP, secret(field::ONE_TIME_CODE));
+    let code = onetime::kept(&e.secrets);
+    if !code.is_empty() {
+        out.set_protected(fields::OTP, code.as_str());
     }
     let kind = s.kind();
     let mut ours = kind != Kind::Login;

@@ -11,6 +11,7 @@ pub mod together;
 use crate::copy::{Copy, CopyKey, CopyVault, PassphraseBox, seal_user_key};
 use crate::db::{Db, Reads, Tx};
 use crate::keyring::{self, Signed, VaultKeys};
+use crate::onetime::{self, Moves};
 use crate::{Error, Result, now, seal};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -937,6 +938,21 @@ impl Session {
             Some(e) => self.replace(id, &e).map(Some),
             None => Ok(None),
         }
+    }
+
+    /// The next code of an entry whose codes count. The count is stored before
+    /// the code is given, so none is given twice.
+    ///
+    /// # Errors
+    /// As [`Session::edit`], or [`Error::NotFound`] if it has no such code.
+    pub fn next_code(&mut self, id: EntryId) -> Result<zeroize::Zeroizing<String>> {
+        let r = onetime::recipe(&self.entry(id)?.secrets).ok_or(Error::NotFound)?;
+        let Moves::Count(n) = r.moves else {
+            return Err(Error::NotFound);
+        };
+        let next = Value::Uint(n.saturating_add(1));
+        self.edit(id, |e| e.set(field::CODE_COUNT, next))?;
+        Ok(r.code_at(n))
     }
 
     /// Move an entry to Recently deleted.

@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 use vault_advice::site::suits;
-use vault_convert::{csv, keepass, save};
+use vault_convert::{codes, csv, keepass, save};
 use vault_crypto::passphrase::Cost;
 use vault_model::entry::Editor;
 use vault_model::{Blob, Entry, EntryId, Kind, Summary, Value, field};
@@ -1096,7 +1096,7 @@ pub unsafe extern "C" fn vault_makes_codes(text: VaultBytes) -> bool {
     let mut makes = false;
     let _ = call(|| {
         // SAFETY: vault.h's contract.
-        makes = onetime::code(unsafe { text.text()? }, 0).is_some();
+        makes = onetime::Recipe::read(unsafe { text.text()? }).is_some();
         Ok(())
     });
     makes
@@ -1113,18 +1113,121 @@ pub unsafe extern "C" fn vault_entry_code(
     call(|| unsafe {
         let mut seconds = 0;
         give(out, || {
-            let e = &object(entry)?.0;
-            let from = e
-                .secrets
-                .get(field::ONE_TIME_CODE)
-                .and_then(Value::as_text)
-                .ok_or(VaultStatus::NotFound)?;
-            let c = onetime::code(from, now).ok_or(VaultStatus::Unreadable)?;
-            seconds = c.left;
-            text_of(secret_text(&c.digits)?)
+            let (digits, s) = code_now(&object(entry)?.0, now)?;
+            seconds = s;
+            text_of(secret_text(&digits)?)
         })?;
         put(left, seconds);
         Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_entry_code_kind(entry: *const VaultEntry) -> i32 {
+    // SAFETY: vault.h's contract.
+    unsafe {
+        read(entry, 0, |e| {
+            let has = e.secrets.get(field::ONE_TIME_CODE).is_some();
+            Some(match onetime::recipe(&e.secrets).map(|r| r.moves) {
+                Some(onetime::Moves::Time(_)) => 1,
+                Some(onetime::Moves::Count(_)) => 2,
+                None if has => 3,
+                None => 0,
+            })
+        })
+    }
+}
+
+/// An entry's code at a moment. No digits for one that counts.
+fn code_now(e: &Entry, now: u64) -> Outcome<(Zeroizing<String>, u32)> {
+    e.secrets
+        .get(field::ONE_TIME_CODE)
+        .and_then(Value::as_text)
+        .ok_or(VaultStatus::NotFound)?;
+    let r = onetime::recipe(&e.secrets).ok_or(VaultStatus::Unreadable)?;
+    Ok(r.code(now)
+        .map_or_else(Default::default, |c| (c.digits, c.left)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_code_now(
+    session: *const VaultSession,
+    id: *const VaultId,
+    now: u64,
+    out: *mut *mut VaultText,
+    left: *mut u32,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        let mut seconds = 0;
+        give(out, || {
+            let e = object(session)?
+                .0
+                .open()?
+                .entry(EntryId(object(id)?.bytes))?;
+            let (digits, s) = code_now(&e, now)?;
+            seconds = s;
+            text_of(secret_text(&digits)?)
+        })?;
+        put(left, seconds);
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_next_code(
+    session: *mut VaultSession,
+    id: *const VaultId,
+    out: *mut *mut VaultText,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let mut s = object(session)?.0.open()?;
+            let id = EntryId(object(id)?.bytes);
+            let code = s.with_mut(id)?.next_code(id)?;
+            text_of(secret_text(&code)?)
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_import_codes(
+    session: *mut VaultSession,
+    text: VaultBytes,
+    out: *mut *mut VaultReport,
+) -> VaultStatus {
+    // SAFETY: vault.h's contract.
+    call(|| unsafe {
+        give(out, || {
+            let read = codes::read(text.text()?)?;
+            let done = read.import(object(session)?.0.open()?.main_mut())?;
+            Ok(VaultReport {
+                added: done.added,
+                already: done.already,
+                lines: done.notes,
+            })
+        })
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_read_squares(
+    grey: *const u8,
+    width: usize,
+    height: usize,
+    out: *mut *mut VaultText,
+) -> VaultStatus {
+    call(|| {
+        let size = width
+            .checked_mul(height)
+            .filter(|n| *n <= codes::PICTURE && !grey.is_null())
+            .ok_or(VaultStatus::BadArgument)?;
+        // SAFETY: vault.h's contract: that many bytes, checked for NULL.
+        let grey = unsafe { core::slice::from_raw_parts(grey, size) };
+        let all = codes::squares(grey, width).ok_or(VaultStatus::NotFound)?;
+        // SAFETY: vault.h's contract.
+        unsafe { give(out, || text_of(secret_text(&all)?)) }
     })
 }
 
@@ -1482,6 +1585,9 @@ pub unsafe extern "C" fn vault_import(
                     Some(Zeroizing::new(std::fs::read(string(key_file)?)?))
                 };
                 keepass::read(&file, password.text()?, key.as_ref().map(|k| &k[..]), vault)?
+            } else if codes::is(&file) {
+                let text = str::from_utf8(&file).map_err(|_| VaultStatus::Unreadable)?;
+                codes::read(text)?
             } else {
                 csv::read(&file, vault)?
             };

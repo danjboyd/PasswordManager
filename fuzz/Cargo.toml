@@ -57,3 +57,9 @@ name = "send"
 path = "fuzz_targets/send.rs"
 test = false
 bench = false
+
+[[bin]]
+name = "codes"
+path = "fuzz_targets/codes.rs"
+test = false
+bench = false

@@ -87,6 +87,7 @@ Times are seconds since 1970 and are only for display. Null means cleared.
 | 27 Card security code | Secrets | Text |
 | 28 Passkeys | Secrets | Reserved |
 | 29 Text of a note | Secrets | Text |
+| 30 Codes used | Secrets | How often a code that counts (`otpauth://hotp/`) was used, if field 21 says less. While devices disagree, the highest holds. Setting field 21 clears it. It has no history. |
 
 Each part is padded with `0x80` and then zeros to 256, 512, 1,024 or 2,048 bytes,
 or else to a multiple of 4,096. Together they may not exceed 65,536 bytes.
