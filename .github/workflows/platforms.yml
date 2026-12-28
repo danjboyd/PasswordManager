@@ -26,8 +26,6 @@ jobs:
         uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q keepassxc
-      # On Windows, OpenVault's memory locking can fail when threads need more
-      # room at once. One at a time until its fix is merged and pinned.
       - run: cargo test --workspace --locked --no-fail-fast
   vaultkit-mac:
     runs-on: macos-26
