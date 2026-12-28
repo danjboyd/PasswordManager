@@ -73,6 +73,7 @@
 			PRODUCT_NAME = "Vault";
 			PRODUCT_BUNDLE_IDENTIFIER = "io.github.danjboyd.Vault";
 			INFOPLIST_FILE = "Phone-Info.plist";
+			ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 			SWIFT_OBJC_BRIDGING_HEADER = "Shared/Bridging.h";
 			CODE_SIGN_ENTITLEMENTS = "Phone.entitlements";
 			HEADER_SEARCH_PATHS = ("$(SRCROOT)/../VaultKit", "$(SRCROOT)/../core/ffi/include");
@@ -89,6 +90,7 @@
 			PRODUCT_NAME = "Vault";
 			PRODUCT_BUNDLE_IDENTIFIER = "io.github.danjboyd.Vault";
 			INFOPLIST_FILE = "Phone-Info.plist";
+			ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
 			SWIFT_OBJC_BRIDGING_HEADER = "Shared/Bridging.h";
 			CODE_SIGN_ENTITLEMENTS = "Phone.entitlements";
 			HEADER_SEARCH_PATHS = ("$(SRCROOT)/../VaultKit", "$(SRCROOT)/../core/ffi/include");

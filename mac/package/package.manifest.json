@@ -31,6 +31,7 @@
       "kind": "staged-layout",
       "requiredPaths": [
         "app/Vault.app/Contents/Info.plist",
+        "app/Vault.app/Contents/Resources/Vault.icns",
         "app/Vault.app/Contents/Helpers/vault",
         "app/Vault.app/Contents/PlugIns/VaultFill.appex/Contents/MacOS/VaultFill"
       ],

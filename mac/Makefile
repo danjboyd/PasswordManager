@@ -25,7 +25,7 @@ all: build/Vault.app
 rust:
 	cd $(ROOT) && cargo build --locked --release -p vault-ffi -p vault
 
-build/Vault.app: rust $(APP) $(FILL) main.m $(KIT) $(wildcard *.h $(ROOT)/VaultKit/*.h) Info.plist $(wildcard Fill/* *.entitlements)
+build/Vault.app: rust $(APP) $(FILL) main.m $(KIT) $(wildcard *.h $(ROOT)/VaultKit/*.h) Info.plist Vault.icns $(wildcard Fill/* *.entitlements)
 	rm -rf $@
 	mkdir -p $(OUT)/MacOS $(OUT)/Helpers $(OUT)/Resources/Fonts $(EXT)/Contents/MacOS $(EXT)/Contents/Resources
 	clang $(FLAGS) main.m $(APP) $(KIT) $(LIBS) -o $(OUT)/MacOS/Vault
@@ -33,6 +33,7 @@ build/Vault.app: rust $(APP) $(FILL) main.m $(KIT) $(wildcard *.h $(ROOT)/VaultK
 	cp Fill/Info.plist $(EXT)/Contents/
 	cp -R $(ROOT)/apple/Fonts $(EXT)/Contents/Resources/
 	cp Info.plist $(OUT)/
+	cp Vault.icns $(OUT)/Resources/
 	cp $(RUST)/vault $(OUT)/Helpers/
 	cp $(ROOT)/apple/Fonts/* $(OUT)/Resources/Fonts/
 	codesign -s "$(SIGN)" -f -o runtime --entitlements Helper.entitlements $(OUT)/Helpers/vault

@@ -667,3 +667,7 @@ A scripted week with an app, two more computers and a server showed these:
 - **Small grey words on a darker band had 4.33:1,** just under the 4.5:1 that small text should have. The grey is a shade darker than the design kit's now, and has 4.8:1.
 - **The check also reports most buttons,** because it measures contrast in a picture, with satin and shadows. Calculated for the tone behind the letters, buttons with light letters have at least 5.1:1 and saffron 4.8:1.
 - **The bars at the top and bottom stop growing** at large letter sizes on purpose, or they'd cover the page.
+
+## The icon (Dec 28, 2026)
+
+A keyhole where two Cromatica colours, plum and petrol, meet at the curved seam. The owner picked it from three drafts. `design/icons.sh` makes every size from two drawings: one with Cromatica's own outline for Linux and Windows, and a full one for Apple's systems.
