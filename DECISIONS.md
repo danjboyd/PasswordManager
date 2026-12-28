@@ -671,3 +671,9 @@ A scripted week with an app, two more computers and a server showed these:
 ## The icon (Dec 28, 2026)
 
 A keyhole where two Cromatica colours, plum and petrol, meet at the curved seam. The owner picked it from three drafts. `design/icons.sh` makes every size from two drawings: one with Cromatica's own outline for Linux and Windows, and a full one for Apple's systems.
+
+## Searching and filling with 5,000 entries on an iPhone (Dec 28, 2026)
+
+- **A row keeps its place while someone types, and only its words change.** Before, each letter took all rows away and made new ones. The slowest letter now takes 50 ms in the app and 48 in the filling extension's screen; it was 82 and 116. That's in Apple's simulator on GitHub's shared Macs, by the best of three tries for each letter. Single tries took up to 205 ms.
+- **The filling screen takes 90 MB in the simulator,** down from 107 to 110. There it runs inside the app, whose own share is counted too. On a Mac the extension takes 51 MB.
+- **Settings has "Allow…"** until iOS lets Vault fill passwords in. iOS then asks its own question. Suggestions are sent to Apple's list again after that, because iOS refuses them before.

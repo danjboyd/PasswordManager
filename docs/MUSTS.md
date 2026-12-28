@@ -66,7 +66,7 @@ runs one.
 | Everything works by keyboard, with a visible ring | Test | `desktop/Tests/keys` on Linux, also the screens that need a server; in part on Windows by the walk |
 | No administrator rights to run | Test | The AppImage runs as anyone, and the MSI is per person (`windows/try.ps1`) |
 | The iPhone's swipes, taps on tabs, large text, dark and so on | Test, in part | `testWhatPhonesDo`, `testLargestLetters` in Apple's simulator. **Gap:** VoiceOver, Reduce Motion, Increase Contrast, real phones |
-| The filling extension stays within its memory limit with 5,000 entries | **Gap** | 55 MB measured on Linux. Not measured on an iPhone |
+| The filling extension stays within its memory limit with 5,000 entries | **Gap** | The core's part is 28 MB on Linux. The whole extension takes 51 MB on a Mac (`mac/Tests/many.sh`). In Apple's simulator the same screen, run inside the app, takes 90 MB (`testManyEntries`). Apple publishes no limit. Not measured on a real iPhone |
 | The command takes no secrets as arguments | By design | There's no option for one (`cli/src/main.rs`) |
 | Import ends with a list of what it couldn't bring | Test | `csv_in_and_out`, `keepass_in_and_out_judged_by_keepassxc` |
 | Importing twice makes no duplicates | Test | `csv_in_and_out` |
