@@ -909,6 +909,13 @@ main(int argc, char **argv)
       CHECK([[v entryForKey: mail].earlier count] == 1);
       SAME([v undo: NULL], mail);
       SAME([[v entryForKey: mail] textForField: VKFieldPassword], made);
+      /* The one that's back isn't listed as an earlier one too. */
+      {
+        VKEntry *back = [v entryForKey: mail];
+
+        CHECK([back.earlier count] == 1);
+        SAME([back earlierPassword: [(VKEarlier *)back.earlier[0] index]], @"typed");
+      }
       e = nil;
       CHECK(![v setText: @"  " forField: VKFieldTitle ofKey: mail error: &e] && e != nil);
       CHECK([v setText: @"Post" forField: VKFieldTitle ofKey: mail error: NULL]);

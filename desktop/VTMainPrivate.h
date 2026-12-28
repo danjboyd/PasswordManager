@@ -70,6 +70,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) TRDialog *makeVaultDialog, *myCode, *addSomeone, *renameDialog, *namePersonDialog;
 @property (nonatomic, strong) TRDialog *removeDialog, *moveDialog, *openVaultDialog, *workAddress, *browserDialog, *serverName, *pairCode, *removeServerDialog, *pinDialog, *helloDialog;
 @property (nonatomic, strong) NSTextField *helloPassField, *pinPassField, *pinField, *pinAgainField;
+/* Their other halves, for the eye beside them: whichever is hidden. */
+@property (nonatomic, strong) NSTextField *filePasswordPlain, *exportPasswordPlain, *exportAgainPlain;
+@property (nonatomic, strong) NSTextField *currentPlain, *changedPlain, *changedAgainPlain;
+@property (nonatomic, strong) NSTextField *helloPassPlain, *pinPassPlain, *pinPlain, *pinAgainPlain;
 @property (nonatomic, strong) NSTextField *vaultNameField, *myCodeText, *theirCodeField, *theirNameField;
 @property (nonatomic, strong) NSTextField *renameField, *personNameField, *workAddressField, *openVaultField, *serverNameField, *pairCodeText;
 @property (nonatomic, strong) NSSegmentedControl *theirRole;

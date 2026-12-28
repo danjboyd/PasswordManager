@@ -6,9 +6,10 @@
 
 On every screen it presses Tab until it's round, and checks that this reaches
 each button, field and line that a mouse could use, that nothing hidden gets the
-keyboard, and that one sees where the keyboard is. Invented data only. It takes a
-minute and a half, and doesn't try what needs a server. Build the app first, and
-source GNUstep.sh.
+keyboard, and that one sees where the keyboard is. Invented data only. It takes
+two and a half minutes. Build the app first, and source GNUstep.sh. With
+$SMALL_SERVER (core/sync/examples/small-server.rs) it also goes through what
+needs a server.
 """
 import json
 import os
@@ -16,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DESKTOP = os.path.join(HERE, "..", "..")
@@ -275,6 +278,26 @@ def walk():
     menu("Show", "All passwords")
     menu("Settings", "New recovery code…")
     dialog("ask for a new code")
+    menu("Settings", "Locking and passphrase")
+    tab_to("changePassphrase:")
+    keys("Return")
+    time.sleep(0.5)
+    write(PASS)
+    if PASS in look()["words"]:
+        fail("changing the passphrase", "it shows what's typed")
+    tab_to("Show what you type")
+    keys("space")
+    time.sleep(0.3)
+    if PASS not in look()["words"]:
+        fail("changing the passphrase", "the eye doesn't show what's typed")
+    dialog("change the passphrase, shown")
+    keys("Return")
+    time.sleep(0.5)
+    write(PASS)
+    if PASS in look()["words"]:
+        fail("changing the passphrase", "the next time it shows what's typed")
+    keys("Escape")
+    time.sleep(0.3)
     menu("Passwords", "Export to KeePass…")
     dialog("export to KeePass")
     menu("Passwords", "Export to CSV…")
@@ -291,7 +314,135 @@ def walk():
     write(PASS)
     keys("Return")
     until("unlocking", "Invented Card")
+    if os.environ.get("SMALL_SERVER"):
+        with_server()
     print("ok   everything can be done without a mouse" if bad == 0 else f"{bad} things to fix")
+
+
+def press(button, wait=0.5):
+    tab_to(button)
+    keys("Return")
+    time.sleep(wait)
+
+
+def with_server():
+    """Connecting, sharing, people, company recovery and moving entries."""
+    server = subprocess.Popen([os.environ["SMALL_SERVER"], "17776"], stdout=subprocess.DEVNULL)
+    running.append(server)
+
+    def lab(what):
+        for _ in range(50):
+            try:
+                with urllib.request.urlopen("http://127.0.0.1:17776/lab/" + what, timeout=20) as r:
+                    return r.read().decode()
+            except urllib.error.URLError:
+                time.sleep(0.1)
+        sys.exit("FAIL the small server doesn't answer")
+
+    menu("Settings", "Server and computers")
+    time.sleep(0.4)
+    for button, name in (("connectWork:", "sign in at work"), ("connectAgain:", "connect again")):
+        press(button)
+        dialog(name)
+    press("useInvitation:")
+    around("an invitation")
+    tab_to("Invitation")
+    write(lab("invitation"))
+    keys("Return")
+    until("connecting", "Synced", 20)
+    time.sleep(0.5)
+    around("a server")
+    press("letInComputer:")
+    dialog("let in a computer")
+    press("addServer:")
+    dialog("another server")
+    press("showCompany:")
+    around("company recovery")
+    press("startCompany:")
+    around("set up company recovery")
+    keys("Escape")
+    time.sleep(0.3)
+
+    menu("Show", "Vaults")
+    time.sleep(0.4)
+    around("vaults")
+    press("showMyCode:")
+    dialog("your code")
+    press("makeVault:")
+    around("a new vault's name")
+    tab_to("Name")
+    write("Invented family")
+    keys("Return")
+    until("a shared vault", "Made Invented family.", 20)
+    press("renameVault:")
+    dialog("rename a vault")
+    press("letSomeoneIn:")
+    around("add someone")
+    tab_to("Their code")
+    write(lab("person"))
+    keys("Tab")
+    write("Bo Invented")
+    keys("Return")
+    until("adding someone", "Bo Invented can now use Invented family.", 20)
+    around("people in a vault")
+
+    # The company's key in three pieces, and a vault that allows it.
+    menu("Settings", "Server and computers")
+    time.sleep(0.4)
+    press("showCompany:")
+    press("startCompany:")
+    tab_to("Invitation")
+    write(lab("invitation"))
+    keys("Return")
+    said = until("a company's key", "Piece 1 of 3", 20)["words"]
+    code = said[said.index("Code") + 1]
+    around("a piece")
+    keys("Return")
+    until("the next piece", "Piece 2 of 3")
+    keys("Return")
+    until("the last piece", "Piece 3 of 3")
+    keys("Return")
+    until("the company's code", "The code on every piece")
+    around("the company's code")
+    keys("Escape")
+    time.sleep(0.3)
+    press("allowCompany:")
+    around("allow company recovery")
+    tab_to("The code on the pieces")
+    write(code)
+    keys("Return")
+    until("allowing it", "Your company can recover Invented family now.", 20)
+    press("useCompany:")
+    dialog("use the company's key")
+
+    # Into the vault, by the menu.
+    menu("Show", "All passwords")
+    keys("ctrl+f")
+    write("Card")
+    time.sleep(0.4)
+    # The list still shows the new vault only.
+    around("nothing in this vault")
+    press("doNext:")
+    around("found in another vault")
+    menu("Passwords", "Move to another vault…")
+    time.sleep(0.5)
+    around("move an entry")
+    keys("Return")
+    until("moving", "Moved Invented Card", 20)
+    around("a shared entry")
+    menu("Show", "Vaults")
+    time.sleep(0.4)
+    around("vaults, one shared")
+    press("showPeople:")
+    press("removePerson:")
+    around("remove someone")
+    tab_to("Remove Bo Invented")
+    keys("Return")
+    if not look()["dialog"]:
+        fail("remove someone", "Return is enough to do it")
+    keys("space")
+    until("removing someone", "Bo Invented could see", 20)
+    around("what they could see")
 
 
 if __name__ == "__main__":

@@ -50,7 +50,13 @@ for time in first second; do
   type "${words[5]}"; xdotool key Tab space; sleep 0.5; xdotool key Return; sleep 3
 done
 # A wrong passphrase is often the right one with a slip in it, or that of something else.
-xdotool key ctrl+l; sleep 2; turn "$slip" >"$T/scan.words"
+turn "$slip" >"$T/scan.words"
+# Settings, Locking and passphrase, Change: typed there, shown with the eye, and given up.
+xdotool key F10; sleep 0.5; xdotool key Left Down Down Down Right Down Return; sleep 0.8; c 924 250
+type "$slip"; xdotool key Tab; type "$slip"; xdotool key Tab; type "$slip"; xdotool key Tab space; sleep 0.5
+look | grep -q '^word 0 ' || { echo "FAIL a passphrase isn't found while it's being changed"; bad=1; }
+xdotool key Escape; sleep 0.5; xdotool key ctrl+l; sleep 2
+if look; then echo "FAIL a passphrase is left from the dialog that changes it"; bad=1; else echo "ok   a passphrase is gone from the dialog that changes it"; fi
 for eye in shown "shown and hidden" hidden; do
   type "$slip"
   case $eye in shown) xdotool key Tab space;; *and*) xdotool key Tab space; sleep 0.5; xdotool key Tab space;; esac; sleep 0.5

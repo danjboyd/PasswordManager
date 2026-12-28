@@ -93,31 +93,12 @@
   _passphrasePlain = _againPlain = nil;
 }
 
-/* Trade a field for its other half: one shows dots, one shows what's typed. */
-static void
-trade(NSTextField *__strong *shown, NSTextField *__strong *hidden)
-{
-  NSTextField *was = *shown, *now = *hidden;
-  TRBoxView *box = (TRBoxView *)[was superview];
-
-  if (was == nil || now == nil)
-    return;
-  [now setStringValue: [was stringValue]];
-  [was setStringValue: @""];
-  [now setDelegate: [was delegate]];
-  [now tr_setAccessibilityLabel: [was tr_accessibilityLabel]];
-  [box setHidden: YES forSubview: was];
-  [box setHidden: NO forSubview: now];
-  *shown = now;
-  *hidden = was;
-}
-
 - (IBAction) peek: (id)sender
 {
   /* What's being typed isn't in the field until it loses the keyboard. */
   [_window makeFirstResponder: nil];
-  trade(&_passphraseField, &_passphrasePlain);
-  trade(&_againField, &_againPlain);
+  VTTrade(&_passphraseField, &_passphrasePlain);
+  VTTrade(&_againField, &_againPlain);
   [(TRBoxView *)[_passphraseField superview] layoutTrellisIfNeeded];
   [sender tr_setAccessibilityLabel: [_passphraseField isKindOfClass: [NSSecureTextField class]]
     ? @"Show what you type" : @"Hide what you type"];

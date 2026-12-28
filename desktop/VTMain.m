@@ -941,7 +941,10 @@ sameStop(NSView *a, NSView *b)
       VTHide(f, @"copyBar", ![e hasField: VKMainSecretOfKind(e.kind)]
            || [[e choicesForField: VKMainSecretOfKind(e.kind)] count] > 1);
       if (e.kind != VKKindLogin && e.kind != VKKindWiFi)
-        [copy setLabel: e.kind == VKKindCard ? @"Copy number" : @"Copy note" forSegment: 0];
+        {
+          [copy setLabel: e.kind == VKKindCard ? @"Copy number" : @"Copy note" forSegment: 0];
+          [copy tr_setAccessibilityLabel: [copy labelForSegment: 0]];
+        }
     }
   [foot addSubview: f];
 }
@@ -1002,6 +1005,13 @@ inFours(NSString *number)
     }
   [lines addSubview: l];
   if (field == VKFieldOneTimeCode)
+    [self refreshCode];
+}
+
+/* Also while something else on the card is being changed. */
+- (void) secondPassed
+{
+  if ([_window screenOwner] == self && [_vault isUnlocked] && ![_vault isWorking] && [_window isVisible])
     [self refreshCode];
 }
 
@@ -1111,7 +1121,8 @@ inFours(NSString *number)
 - (NSView *) barFor: (NSArray *)fields
 {
   NSMutableString *m = [NSMutableString stringWithString: @"<column style=\"align-items: flex-start;"
-    @" padding: 14px 0 0 0\"><action-bar id=\"bar\" no-outlet=\"yes\" style=\"height: 30px\">"];
+    @" padding: 14px 0 0 0\"><action-bar id=\"bar\" no-outlet=\"yes\""
+    @" a11y-label=\"Add more\" style=\"height: 30px\">"];
   NSError *error = nil;
   TRMarkupDocument *d;
   TRBoxView *b;
@@ -1874,9 +1885,58 @@ textIn(id input)
 }
 
 /* Show a question, and act if it isn't cancelled. */
+/* The dialogs' secret fields, trading places with their other halves: all that
+ * are in the window w, or all that show what was typed. */
+- (void) tradeFieldsIn: (NSWindow *)w
+{
+  for (NSString *name in @[@"filePassword", @"exportPassword", @"exportAgain", @"current", @"changed", @"changedAgain",
+                           @"helloPass", @"pinPass", @"pin", @"pinAgain"])
+    {
+      NSString *field = [name stringByAppendingString: @"Field"], *plain = [name stringByAppendingString: @"Plain"];
+      NSTextField *shown = [self valueForKey: field], *hidden = [self valueForKey: plain];
+      BOOL dots = [shown isKindOfClass: [NSSecureTextField class]];
+
+      if (shown == nil || (w != nil ? [shown window] != w : dots))
+        continue;
+      VTTrade(&shown, &hidden);
+      [self setValue: shown forKey: field];
+      [self setValue: hidden forKey: plain];
+      for (NSButton *b in [[shown superview] subviews])
+        if ([b isKindOfClass: [NSButton class]])
+          [b tr_setAccessibilityLabel: dots ? @"Hide what you type" : @"Show what you type"];
+      [(TRBoxView *)[shown superview] layoutTrellisIfNeeded];
+    }
+}
+
+- (IBAction) peek: (id)sender
+{
+  NSWindow *w = [sender window];
+  NSString *typing = nil;
+  NSTextField *f;
+
+  for (NSString *name in @[@"filePasswordField", @"exportPasswordField", @"exportAgainField", @"currentField",
+                           @"changedField", @"changedAgainField", @"helloPassField", @"pinPassField", @"pinField",
+                           @"pinAgainField"])
+    {
+      f = [self valueForKey: name];
+      if ([f window] == w && ([f currentEditor] != nil || typing == nil))
+        typing = name;
+    }
+  /* What's being typed isn't in the field until it loses the keyboard. */
+  [w makeFirstResponder: nil];
+  [self tradeFieldsIn: w];
+  if (typing == nil)
+    return;
+  /* They go on typing, and don't start over. */
+  f = [self valueForKey: typing];
+  [w makeFirstResponder: f];
+  [[f currentEditor] setSelectedRange: NSMakeRange([[f stringValue] length], 0)];
+}
+
 - (void) ask: (TRDialog *)d then: (void (^)(void))act
 {
   [d beginForWindow: _window completion: ^(NSButton *pressed) {
+    [self tradeFieldsIn: nil];
     /* The vault may have locked itself meanwhile. */
     if (pressed != nil && pressed != [self cancelOf: d])
       [self soon: act];

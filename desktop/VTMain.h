@@ -13,6 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
 /* nil if this copy doesn't update itself. */
 @property (nonatomic, strong, nullable) VTUpdate *update;
 - (void) bringInFile: (NSString *)path;
+/* The app's clock, once a second. */
+- (void) secondPassed;
 
 /* The app menu's commands. */
 /* Keep what's being typed on the card. */

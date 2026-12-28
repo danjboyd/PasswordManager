@@ -191,6 +191,7 @@ group(NSMenu *menu, NSString *title)
 - (void) tick: (NSTimer *)t
 {
   [_vault tick];
+  [_main secondPassed];
 }
 
 /* Text that is copied from a field can be a password, so it goes the same way
@@ -319,6 +320,30 @@ desktopScale(void)
 #endif
 }
 
+/* Whether the desktop is set to high contrast. Cromatica reads its own setting
+ * once, so a change shows at Vault's next start. */
+static BOOL
+highContrast(void)
+{
+#ifdef _WIN32
+  HIGHCONTRASTW h = { .cbSize = sizeof h };
+
+  return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof h, &h, 0) && (h.dwFlags & HCF_HIGHCONTRASTON) != 0;
+#else
+  /* Not with the libraries in our AppImage, which aren't for other programs. */
+  FILE *f = popen("env -u LD_LIBRARY_PATH -u LD_PRELOAD gsettings get org.gnome.desktop.a11y.interface"
+                  " high-contrast 2>/dev/null", "r");
+  char said[16] = "";
+
+  if (f == NULL)
+    return NO;
+  if (fgets(said, sizeof said, f) == NULL)
+    said[0] = 0;
+  pclose(f);
+  return strncmp(said, "true", 4) == 0;
+#endif
+}
+
 int
 main(int argc, const char **argv)
 {
@@ -342,7 +367,8 @@ main(int argc, const char **argv)
         /* GNUstep takes the left Ctrl for a Mac's Command there. */
         @"GSFirstControlKey": @"Control_L",
 #endif
-        @"GSTheme": @"Cromatica", @"GSScaleFactor": [NSString stringWithFormat: @"%g", desktopScale()]
+        @"GSTheme": @"Cromatica", @"CromaticaContrast": highContrast() ? @"high" : @"normal",
+        @"GSScaleFactor": [NSString stringWithFormat: @"%g", desktopScale()]
       }];
       [NSApplication sharedApplication];
       app = [[VTApp alloc] init];

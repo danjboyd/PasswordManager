@@ -31,9 +31,42 @@ VTFreePart(NSScreen *screen)
 - (id) initWithContentRect: (NSRect)r styleMask: (NSUInteger)style backing: (NSBackingStoreType)b defer: (BOOL)wait
 {
   if ((self = [super initWithContentRect: r styleMask: style backing: b defer: wait]) != nil)
-    [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(dialogWillShow:)
-                                                 name: TRDialogWillShowNotification object: self];
+    {
+      NSNotificationCenter *c = [NSNotificationCenter defaultCenter];
+
+      [c addObserver: self selector: @selector(dialogWillShow:) name: TRDialogWillShowNotification object: self];
+      [c addObserver: self selector: @selector(coloursChanged:) name: NSSystemColorsDidChangeNotification object: nil];
+    }
   return self;
+}
+
+/* A new size makes an icon draw itself anew. */
+static void
+redrawIcons(NSView *v)
+{
+  if ([v isKindOfClass: [NSImageView class]] && [(NSImageView *)v image] == nil)
+    {
+      NSSize size = [v frame].size;
+
+      [v setFrameSize: NSMakeSize(size.width + 2, size.height + 2)];
+      [v setFrameSize: size];
+    }
+  for (NSView *s in [v subviews])
+    redrawIcons(s);
+}
+
+/* Dark or light, or high contrast on Windows. Trellis then sets every font
+ * again, on icons too, and GNUstep drops the picture of a view that gets one. */
+- (void) coloursChanged: (NSNotification *)n
+{
+  [self performSelector: @selector(redrawAllIcons) withObject: nil afterDelay: 0];
+}
+
+- (void) redrawAllIcons
+{
+  redrawIcons([[self contentView] superview] ?: [self contentView]);
+  if (_dialog != nil)
+    redrawIcons([_dialog contentView]);
 }
 
 - (void) dialogWillShow: (NSNotification *)n
@@ -310,4 +343,23 @@ VTPrintText(NSString *text, void (^done)(BOOL))
     done(NO);
   else
     VTRun(t, text, done);
+}
+
+/* Trade a field for its other half: one shows dots, one shows what's typed. */
+void
+VTTrade(NSTextField *__strong *shown, NSTextField *__strong *hidden)
+{
+  NSTextField *was = *shown, *now = *hidden;
+  TRBoxView *box = (TRBoxView *)[was superview];
+
+  if (was == nil || now == nil)
+    return;
+  [now setStringValue: [was stringValue]];
+  [was setStringValue: @""];
+  [now setDelegate: [was delegate]];
+  [now tr_setAccessibilityLabel: [was tr_accessibilityLabel]];
+  [box setHidden: YES forSubview: was];
+  [box setHidden: NO forSubview: now];
+  *shown = now;
+  *hidden = was;
 }

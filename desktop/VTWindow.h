@@ -44,6 +44,8 @@ NSRect VTFreePart(NSScreen *screen);
 id _Nullable VTFind(NSView *root, NSString *name);
 /* Put the button, field or action bar inside a template copy to work. */
 void VTAim(NSView *root, id target, NSInteger tag);
+/* Trade a field for its other half: one shows dots, one shows what's typed. */
+void VTTrade(NSTextField *_Nullable __strong *_Nonnull shown, NSTextField *_Nullable __strong *_Nonnull hidden);
 /* In fours, to compare by eye. */
 NSString *VTGrouped(NSString *s);
 /* Ask for a file, in the system's own window where it has one. nil if the user

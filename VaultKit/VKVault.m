@@ -283,17 +283,31 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
     _changedBy == nil ? @"" : [@" by " stringByAppendingString: _changedBy]];
 }
 
+static BOOL
+same(VaultBytes a, VaultBytes b)
+{
+  return a.length == b.length && (a.length == 0 || memcmp(a.data, b.data, a.length) == 0);
+}
+
 - (NSArray *) earlier
 {
   NSMutableArray *all = [NSMutableArray array];
   NSDate *now = [NSDate date];
+  VaultBytes current = vault_entry_text(_entry, VAULT_PASSWORD);
 
   for (size_t i = 0; i < vault_entry_earlier_count(_entry, VAULT_PASSWORD); i++)
     {
-      VKEarlier *e = [VKEarlier new];
+      VKEarlier *e;
       uint64_t t = 0;
+      VaultBytes b = vault_entry_earlier(_entry, VAULT_PASSWORD, i, &t);
+      BOOL again = same(b, current);
 
-      (void)vault_entry_earlier(_entry, VAULT_PASSWORD, i, &t);
+      /* Undo and Restore bring one back, and it's still in the history. */
+      for (size_t j = 0; j < i && !again; j++)
+        again = same(b, vault_entry_earlier(_entry, VAULT_PASSWORD, j, NULL));
+      if (again)
+        continue;
+      e = [VKEarlier new];
       e.index = (NSInteger)i;
       e.when = VKAgo((NSTimeInterval)t, now);
       [all addObject: e];
