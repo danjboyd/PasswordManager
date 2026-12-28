@@ -1007,8 +1007,7 @@ impl Session {
         };
         let old = fields(&before);
         for (f, sets) in fields(&current) {
-            let own = [field::CHANGED, field::DELETED, field::PASSWORD_CHANGED].contains(&f);
-            if own || sets.first().is_none_or(|s| s.dot != dot) {
+            if field::own(f) || sets.first().is_none_or(|s| s.dot != dot) {
                 continue;
             }
             let was = old.get(&f).and_then(|r| r.first());

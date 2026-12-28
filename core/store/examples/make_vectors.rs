@@ -151,7 +151,7 @@ fn saved_copy() -> (Vec<u8>, Json) {
         let e = s.entry(l.id).unwrap();
         let mut fields = serde_json::Map::new();
         for (f, r) in e.summary.fields.iter().chain(&e.secrets.fields) {
-            if *f != field::CHANGED && *f != field::DELETED && *f != field::PASSWORD_CHANGED {
+            if !field::own(*f) {
                 fields.insert(f.to_string(), field_json(&r[0].value));
             }
         }

@@ -706,7 +706,7 @@ Apple's test library runs inside the app and writes down what's on the screen. W
 - **A form forgot what was typed** when a message at the bottom ran out, 30 seconds after the last change. iOS then said again that the form appears, and it started afresh. The text now belongs to the question and not to its view.
 - **Turning on Face ID tries it once.** iOS asks whether an app may use Face ID the first time it does. So the question comes where people expect it, and not over Safari.
 - **Filling from Safari failed at Face ID.** Vault asked for the face before iOS had brought its screen to the front, and iOS refuses that. It now asks once the screen is there, and tries again for up to 5 seconds if iOS says it's too early. In the simulator Safari's page then got the name and the password.
-- **One-time codes don't fill in from Safari yet.** iOS offers a code only from apps that listed which logins have one. Vault's list of entries doesn't say that, and opening every secret to find out would break a rule of the spec. The entry's outline needs a mark for it.
+- **An entry's outline says whether it has a one-time code** (field 10). iOS and macOS offer a code only from an app that listed which logins have one, and opening every secret to find out would break a rule of the spec. The server can't read the mark: the outline is sealed like the rest. An entry from before gets it at its next change.
 - **Two rows in Settings that Apple's check calls clipped aren't.** We looked at them in three sizes of letters, and every word is whole.
 
 ## The page in real browsers (Dec 24, 2026)

@@ -66,6 +66,7 @@ extern NSString *const VKVaultDidChangeNotification;
 @property (readonly) NSString *vaultKey;     /* which vault it's in */
 @property (readonly) NSString *vaultName;    /* empty for the main private one */
 @property (readonly) BOOL needsChoice;
+@property (readonly) BOOL hasCode;           /* there's a one-time code */
 @property (readonly) BOOL isDraft;           /* the unsaved "New password" */
 @end
 
@@ -361,7 +362,7 @@ typedef void (^VKDone)(NSError *_Nullable error);
 /* The logins that belong to a web page's owner, the page's own host first. */
 - (NSArray<VKRow *> *) rowsForPage: (NSString *)page;
 /* Every login with a site and a sign-in name, whatever the list shows now. Only
- * those two and the key are filled in. */
+ * those two, the key and hasCode are filled in. */
 - (NSArray<VKRow *> *) loginsToSuggest;
 /* Another number whenever the list was read anew. A search doesn't change it. */
 @property (readonly) NSUInteger listNumber;

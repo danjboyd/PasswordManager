@@ -119,7 +119,7 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 @interface VKRow ()
 @property (readwrite) NSString *key, *title, *username, *category, *network, *site;
 @property (readwrite) VKKind kind;
-@property (readwrite) BOOL needsChoice, isDraft;
+@property (readwrite) BOOL needsChoice, isDraft, hasCode;
 @property (readwrite) NSString *vaultKey, *vaultName;
 @property NSString *foldedTitle;
 @end
@@ -1090,6 +1090,7 @@ static const NSUInteger undoMost = 50;
         row.kind = VKKindLogin;
         row.site = VKText(r.site);
         row.username = VKText(r.username);
+        row.hasCode = r.has_code;
         [rows addObject: row];
       }
   vault_list_free(list);
@@ -1345,6 +1346,7 @@ static const NSUInteger undoMost = 50;
           row.network = VKText(r.network);
           row.site = VKText(r.site);
           row.needsChoice = r.needs_choice;
+          row.hasCode = r.has_code;
           row.foldedTitle = VKFolded(row.title);
           [row fold: @[row.title, row.username, row.site, row.category, row.network]];
           if ([row.category length] > 0)

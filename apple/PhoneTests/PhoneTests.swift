@@ -361,7 +361,9 @@ final class PhoneTests: XCTestCase {
         note("46-safari", safari)
         /// Vault's suggestion, or else the key beside it, then Vault, then the entry.
         func choose(_ n: Int, suggested: Bool) {
-            let ours = safari.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '— Vault'")).firstMatch
+            // Over the code's box, a suggested password is the wrong one.
+            let ours = safari.descendants(matching: .any).matching(NSPredicate(
+                format: n == 47 ? "label CONTAINS '— Vault'" : "label CONTAINS '— Vault' AND NOT label BEGINSWITH 'password'")).firstMatch
             // Some days iOS offers it in a sheet of its own instead.
             let sheet = safari.buttons["FillPasswordButton"].firstMatch
             if suggested && sheet.exists {
@@ -389,7 +391,7 @@ final class PhoneTests: XCTestCase {
         safari.webViews.textFields["Code"].tap()
         Thread.sleep(forTimeInterval: 4)
         note("49-code", safari)
-        choose(50, suggested: false)
+        choose(50, suggested: true)
         let code = safari.webViews.staticTexts.matching(
             NSPredicate(format: "label MATCHES %@", #"got anna@example.com\|Invented-Fill-Word-3\|\d{6}"#)).firstMatch
         let coded = code.waitForExistence(timeout: 15)

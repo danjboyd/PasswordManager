@@ -914,6 +914,7 @@ pub struct VaultRow {
     category: VaultBytes,
     network: VaultBytes,
     site: VaultBytes,
+    has_code: bool,
 }
 
 #[unsafe(no_mangle)]
@@ -1007,6 +1008,7 @@ pub unsafe extern "C" fn vault_list_row(
                 .sites()
                 .first()
                 .map_or(VaultBytes::NONE, |t| VaultBytes::of(t.as_bytes())),
+            has_code: s.has_code(),
         };
         // SAFETY: vault.h's contract.
         unsafe { put(out, row) };

@@ -70,7 +70,7 @@ class SavedCopy(unittest.TestCase):
     def check(self, entries):
         got = {}
         for i, e in entries:
-            fields = {str(f): s[0][2] for f, s in e.fields.items() if f not in (7, 8, 9)}
+            fields = {str(f): s[0][2] for f, s in e.fields.items() if f not in (7, 8, 9, 10)}
             earlier = sorted((c, v[1]) for (f, c), v in e.history.items() if f == 20)
             got[i.hex()] = (r.is_deleted(e), fields, [v for _, v in reversed(earlier)])
         want = {e["id"]: (e["deleted"], e["fields"], e["earlier_passwords"]) for e in self.want["entries"]}

@@ -478,11 +478,10 @@ impl Session {
         let entry = self.entry(id)?;
         // Another person's program may have written fields this one doesn't
         // know, so all are carried over but those the editor sets itself.
-        let own = [field::CHANGED, field::DELETED, field::PASSWORD_CHANGED];
         let all = entry.summary.fields.iter().chain(&entry.secrets.fields);
         Ok(Taken {
             fields: all
-                .filter(|(f, _)| !own.contains(f))
+                .filter(|(f, _)| !field::own(**f))
                 .filter_map(|(f, sets)| sets.first().map(|s| (*f, s.time, s.value.clone())))
                 .collect(),
             was_seen: self.is_shared(from) || self.read_seen().contains_key(&id),

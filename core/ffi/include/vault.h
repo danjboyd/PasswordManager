@@ -193,6 +193,7 @@ typedef struct VaultRow {
   bool needs_choice;        /* two devices set a value apart */
   uint64_t changed;         /* seconds since 1970, or 0 */
   VaultBytes title, username, category, network, site;
+  bool has_code;            /* there's a one-time code */
 } VaultRow;
 
 /* Every entry, sorted by title, or every deleted one. */

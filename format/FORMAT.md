@@ -76,6 +76,7 @@ Times are seconds since 1970 and are only for display. Null means cleared.
 | 7 Changed | Summary | `true`. Set by every change except deleting. Required. |
 | 8 Deleted | Summary | The Seen list of the deleting device, including the delete itself |
 | 9 Password changed | Summary | `true`. Set whenever field 20 is. |
+| 10 Has a one-time code | Summary | `true` or `false`. Set whenever field 21 is. Entries from before December 28, 2026 may lack it. |
 | 20 Password | Secrets | Text |
 | 21 One-time code | Secrets | An `otpauth://` address |
 | 22 Notes | Secrets | Text |

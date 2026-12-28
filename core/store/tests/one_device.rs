@@ -138,6 +138,36 @@ fn changing_kind_keeps_hidden_fields_and_undoing_an_add_deletes_it() {
 }
 
 #[test]
+fn the_outline_says_whether_there_is_a_one_time_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = new(dir.path());
+    let shop = add(&mut s, "Shop", "First-Pass-1");
+    let has = |s: &Session| s.summary(shop).unwrap().has_code();
+    assert!(!has(&s));
+    let code = "otpauth://totp/Shop?secret=GEZDGNBVGY3TQOJQ";
+    let added = s
+        .edit(shop, |e| {
+            e.set(field::ONE_TIME_CODE, secret_text(code).unwrap())
+        })
+        .unwrap()
+        .unwrap();
+    assert!(has(&s));
+    s.edit(shop, |e| e.set_text(field::CATEGORY, "Money"))
+        .unwrap();
+    assert!(has(&s));
+    s.undo(&added).unwrap();
+    assert!(!has(&s));
+    s.edit(shop, |e| {
+        e.set(field::ONE_TIME_CODE, secret_text(code).unwrap())
+    })
+    .unwrap();
+    s.edit(shop, |e| e.set(field::ONE_TIME_CODE, Value::Null))
+        .unwrap();
+    assert!(!has(&s));
+    assert_sound(&s);
+}
+
+#[test]
 fn one_program_at_a_time_and_only_vault_files() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v.vault");

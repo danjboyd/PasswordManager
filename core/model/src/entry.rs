@@ -24,6 +24,9 @@ pub mod field {
     pub const DELETED: u64 = 8;
     /// Set with [`PASSWORD`], so the time shows without opening the secrets.
     pub const PASSWORD_CHANGED: u64 = 9;
+    /// Whether [`ONE_TIME_CODE`] holds one, so that shows without opening the
+    /// secrets. Set with it.
+    pub const HAS_CODE: u64 = 10;
 
     /// The first field number that belongs in the secrets.
     pub const FIRST_SECRET: u64 = 20;
@@ -47,6 +50,12 @@ pub mod field {
     pub const PASSKEYS: u64 = 28;
     /// A note's text.
     pub const TEXT: u64 = 29;
+
+    /// Whether the editor sets this field itself.
+    #[must_use]
+    pub fn own(field: u64) -> bool {
+        matches!(field, CHANGED | DELETED | PASSWORD_CHANGED | HAS_CODE)
+    }
 
     /// Two values of these set apart are both kept until the user picks one.
     #[must_use]
@@ -353,6 +362,14 @@ impl Summary {
             .collect()
     }
 
+    /// Whether it has a one-time code. While devices disagree, one is enough.
+    #[must_use]
+    pub fn has_code(&self) -> bool {
+        self.fields
+            .get(&field::HAS_CODE)
+            .is_some_and(|r| r.iter().any(|s| s.value == Value::Bool(true)))
+    }
+
     /// When a field was last set, in seconds since 1970.
     #[must_use]
     pub fn time(&self, f: u64) -> Option<u64> {
@@ -591,11 +608,7 @@ impl Entry {
             for (f, r) in summary.fields.iter_mut().chain(&mut secrets.fields) {
                 let shown = r.first().map(|s| s.value.clone());
                 for lost in r.drain(1.min(r.len())..) {
-                    let own = matches!(
-                        *f,
-                        field::DELETED | field::CHANGED | field::PASSWORD_CHANGED
-                    );
-                    if !own && Some(&lost.value) != shown.as_ref() {
+                    if !field::own(*f) && Some(&lost.value) != shown.as_ref() {
                         secrets.history.push(Past {
                             field: *f,
                             set: lost,
@@ -619,11 +632,7 @@ impl Entry {
         // Fields that don't ask keep the higher change; the other goes to history.
         let Self { summary, secrets } = &mut self;
         for (f, r) in summary.fields.iter_mut().chain(secrets.fields.iter_mut()) {
-            let keeps = field::asks(*f)
-                || matches!(
-                    *f,
-                    field::DELETED | field::CHANGED | field::PASSWORD_CHANGED
-                );
+            let keeps = field::asks(*f) || field::own(*f);
             if !keeps && r.len() > 1 {
                 let winner = r.first().map(|s| s.value.clone());
                 for lost in r.split_off(1) {
@@ -735,6 +744,9 @@ impl Editor {
                 .fields
                 .insert(field::PASSWORD_CHANGED, vec![mark]);
         }
+        if f == field::ONE_TIME_CODE {
+            self.mark_code(set.value != Value::Null);
+        }
         let fields = if secret {
             &mut self.entry.secrets.fields
         } else {
@@ -742,6 +754,18 @@ impl Editor {
         };
         fields.insert(f, vec![set]);
         self.changed = true;
+    }
+
+    fn mark_code(&mut self, has: bool) {
+        let mark = Set {
+            dot: self.dot,
+            time: self.time,
+            value: Value::Bool(has),
+        };
+        self.entry
+            .summary
+            .fields
+            .insert(field::HAS_CODE, vec![mark]);
     }
 
     /// Set a text field. Empty text clears it.
@@ -835,6 +859,13 @@ impl Editor {
             }
         }
         if edited {
+            // An entry from before the mark was thought of.
+            let code = self.entry.secrets.fields.get(&field::ONE_TIME_CODE);
+            if !self.entry.summary.fields.contains_key(&field::HAS_CODE)
+                && code.is_some_and(|r| r.iter().any(|s| s.value != Value::Null))
+            {
+                self.mark_code(true);
+            }
             // Editing an entry in Recently deleted brings it back.
             if self.entry.summary.is_deleted() {
                 self.set(field::DELETED, Value::Null);
