@@ -88,10 +88,25 @@ ANSWERS = {"/lab/look": look, "/lab/crash": crash,
            "/lab/contrast-on": contrast("enabled"), "/lab/contrast-off": contrast("disabled")}
 
 
+# A sign-in page for the filling extension. It shows what it was given, which
+# tells the test that the right words arrived.
+PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title>Sign in</title>
+<style>input{display:block;font-size:20px;margin:12px;width:80%}</style><h1>Sign in</h1>
+<form onsubmit="return false"><input id=u name=username autocomplete=username placeholder="Name" aria-label="Name">
+<input id=p type=password name=password autocomplete=current-password placeholder="Password" aria-label="Password">
+<input id=c name=code inputmode=numeric autocomplete=one-time-code placeholder="Code" aria-label="Code"></form>
+<p id=got>nothing yet</p>
+<script>const e=i=>document.getElementById(i);setInterval(()=>{const g=e("u").value+"|"+e("p").value+"|"+e("c").value;
+if(g!="||")e("got").textContent="got "+g},300)</script>"""
+
+
 class Asked(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         body = ANSWERS.get(self.path, lambda: "?")().encode()
         self.send_response(200)
+        if self.path == "/login":
+            body = PAGE.encode()
+            self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")
         self.end_headers()

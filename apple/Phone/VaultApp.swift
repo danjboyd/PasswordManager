@@ -203,7 +203,7 @@ final class Model: ObservableObject {
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
         // For the tests: begin with nothing.
-        if env["VAULT_FRESH"] != nil, env["VAULT_FILE"] != nil {
+        if env["VAULT_FRESH"] == "shared" || (env["VAULT_FRESH"] != nil && env["VAULT_FILE"] != nil) {
             try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent)
         }
         link = env["VAULT_LINK"].flatMap { URL(string: $0) }

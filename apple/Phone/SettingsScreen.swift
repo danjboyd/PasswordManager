@@ -17,6 +17,9 @@ struct SettingsScreen: View {
     @State private var form: Typing?
     @State private var sure: Sure?
     @State private var busy = false
+    /// Whether the iPhone lets Vault fill in. Nil until it has said so.
+    @State private var fills: Bool?
+    @Environment(\.scenePhase) private var phase
 
     enum Asking: Identifiable {
         case passphrase, file, face
@@ -59,6 +62,8 @@ struct SettingsScreen: View {
             .safeAreaInset(edge: .top, spacing: 0) { Header(title: "Settings") { EmptyView() } }
         }
         .asks($form, $sure, $words)
+        // Again when they come back, perhaps from the iPhone's settings.
+        .task(id: phase) { fills = await Suggestions.areAllowed() }
         .sheet(isPresented: Binding(get: { code != nil }, set: { if !$0 { code = nil } })) { CodeSheet(code: code ?? "") { code = nil } }
         .sheet(item: $asks, onDismiss: { typed = ""; second = ""; third = "" }) { sheet($0) }
         .fileImporter(isPresented: $picks, allowedContentTypes: [.data, .commaSeparatedText]) { r in
@@ -88,6 +93,18 @@ struct SettingsScreen: View {
                     do { try vault.letGoOfKey(); Keeper.drop() } catch { words = error.localizedDescription }
                     model.look()
                 } else { asks = .face }
+            }
+            if vault.isHeld, fills == false {
+                FactRow(title: "Fill in passwords in apps and on websites", under: "This iPhone has to allow it once") {
+                    Button("Allow…") {
+                        Task {
+                            fills = await Suggestions.allow()
+                            if fills == false { words = "You can also turn it on in the iPhone’s Settings, under General, then AutoFill & Passwords." }
+                            model.look()
+                        }
+                    }
+                    .buttonStyle(CroButton(family: .petrol))
+                }
             }
             if vault.isHeld {
                 tap("Suggestions above the keyboard",

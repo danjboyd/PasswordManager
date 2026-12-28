@@ -13,6 +13,16 @@ enum Suggestions {
         set { UserDefaults.standard.set(!newValue, forKey: off); last = nil; seen = nil }
     }
 
+    /// Whether the person lets Vault fill in, in the iPhone's own settings.
+    static func areAllowed() async -> Bool { await ASCredentialIdentityStore.shared.state().isEnabled }
+
+    /// Has the iPhone ask for that. It waits a while before it asks again.
+    static func allow() async -> Bool {
+        let yes = await ASSettingsHelper.requestToTurnOnCredentialProviderExtension()
+        last = nil; seen = nil
+        return yes
+    }
+
     /// Make Apple's list like ours. It stays when the vault locks.
     static func follow(_ vault: VKVault) {
         guard vault.isUnlocked else { return }

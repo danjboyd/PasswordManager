@@ -267,6 +267,89 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["given"].label.contains("anna@example.com"))
     }
 
+    /// Whoever shows it: the app, the home screen's program, or the extension.
+    private func tapFirst(_ names: [String], in apps: [XCUIApplication], within: TimeInterval) -> Bool {
+        let end = Date(timeIntervalSinceNow: within)
+        while Date() < end {
+            for a in apps {
+                for n in names {
+                    let b = a.buttons[n].firstMatch
+                    if b.exists, b.isHittable { b.tap(); return true }
+                }
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return false
+    }
+
+    /// What's on the screen, for whoever has to find out why this failed.
+    private func note(_ name: String, _ a: XCUIApplication) {
+        let t = XCTAttachment(string: a.debugDescription)
+        t.name = name
+        t.lifetime = .keepAlways
+        add(t)
+        picture(name)
+    }
+
+    /// The real thing: Safari asks iOS, and iOS starts our extension.
+    func testSafariFillsIn() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VAULT_LOOKS"] != nil, "no sign-in page here")
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        app = XCUIApplication()
+        app.launchEnvironment["VAULT_FRESH"] = "shared"
+        app.launch()
+        makeVault()
+        app.buttons["New"].tap()
+        type("Invented shop", into: app.textFields["new-1"])
+        type("anna@example.com", into: app.textFields["new-4"])
+        type("localhost", into: app.textFields["new-5"])
+        let field = app.textFields["new-20"]
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
+        field.typeText("Invented-Fill-Word-3")
+        app.buttons["Save"].tap()
+        app.buttons["back"].tap()
+        tabs.settings.tap()
+        let face = starting("Face ID")
+        try XCTSkipUnless(face.waitForExistence(timeout: 5), "this simulator has no face")
+        app.swipeUp()
+        face.tap()
+        type("invented passphrase", into: app.secureTextFields["ask-0"])
+        app.buttons["Turn on"].tap()
+        XCTAssertTrue(app.buttons["Allow…"].waitForExistence(timeout: 20))
+        picture("43-allow")
+        app.buttons["Allow…"].tap()
+        Thread.sleep(forTimeInterval: 3)
+        note("44-allow-asks", board)
+        XCTAssertTrue(tapFirst(["Turn On", "Turn On AutoFill", "Allow", "Continue", "OK"], in: [app, board], within: 10))
+        Thread.sleep(forTimeInterval: 3)
+        note("45-allowed", app)
+        XCTAssertFalse(app.buttons["Allow…"].exists)
+
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.launch()
+        _ = tapFirst(["Continue", "Not Now"], in: [safari], within: 4)
+        let bar = safari.textFields.firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 20))
+        bar.tap()
+        safari.typeText("http://localhost:17773/login\n")
+        let name = safari.webViews.textFields["Name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 30))
+        name.tap()
+        Thread.sleep(forTimeInterval: 4)
+        note("46-safari", safari)
+        XCTAssertTrue(tapFirst(["anna@example.com", "AutoFill anna@example.com", "Passwords", "AutoFill Password", "Vault…", "Vault"],
+                               in: [safari, board], within: 10))
+        Thread.sleep(forTimeInterval: 6)
+        note("47-filling", safari)
+        let row = safari.buttons["fill-Invented shop"]
+        if row.waitForExistence(timeout: 5) { row.tap() }
+        let got = safari.webViews.staticTexts["got anna@example.com|Invented-Fill-Word-3|"]
+        let filled = got.waitForExistence(timeout: 15)
+        note("48-filled", safari)
+        XCTAssertTrue(filled)
+    }
+
     /// Ask the small server on the Mac (core/sync/examples/small-server.rs) to do
     /// something. Not with URLSession, which wants encryption.
     private func lab(_ what: String, port: UInt16 = 17771, within: TimeInterval = 30) -> String {
