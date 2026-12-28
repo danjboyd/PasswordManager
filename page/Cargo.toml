@@ -1,0 +1,38 @@
+# The encryption for the server's /get page (Send to computer), compiled to
+# WebAssembly. Its own workspace: it has another target and another provider.
+[package]
+name = "vault-page"
+version = "0.0.1"
+edition = "2024"
+license = "ISC"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+
+[dependencies]
+getrandom = "0.4"
+qrcodegen = "1.8"
+vault-crypto = { path = "../core/crypto-use", default-features = false, features = ["page"] }
+vault-model = { path = "../core/model" }
+vault-send = { path = "../core/send" }
+zeroize = "1.9.2"
+
+# A browser can't lock memory. What's held here is about to be shown anyway.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+memlock = { package = "openvault-memlock", git = "https://github.com/danjboyd/OpenVault", rev = "e1a5863a44015b81abf9ba28ec9047d22b854762", features = ["unlocked-browser"] }
+
+[dev-dependencies]
+vault-send = { path = "../core/send" }
+# With this the test seals as the apps do, with aws-lc-rs.
+vault-crypto = { path = "../core/crypto-use", features = ["device"] }
+wasmi = "2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+overflow-checks = true

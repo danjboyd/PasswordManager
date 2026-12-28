@@ -37,7 +37,7 @@ hello-stand-in = ["vault-pin/hello-stand-in"]
 qrcodegen = "1.8.0"
 vault-advice.workspace = true
 vault-convert.workspace = true
-vault-crypto.workspace = true
+vault-crypto = { workspace = true, features = ["device"] }
 vault-model.workspace = true
 vault-pin.workspace = true
 vault-send.workspace = true

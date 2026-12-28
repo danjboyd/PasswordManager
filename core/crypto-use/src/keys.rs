@@ -1,6 +1,8 @@
 //! Device, recovery and user keys, and sealing a key to someone.
 
-use crate::{DualSigningKey, LockedBuf, Result, derive};
+#[cfg(feature = "device")]
+use crate::{DualSigningKey, derive};
+use crate::{LockedBuf, Result};
 use crypto::e2e::{self, AgentKemSecret};
 
 /// Length of an X-Wing public key.
@@ -70,6 +72,7 @@ pub fn check_public(public: &[u8]) -> Result<()> {
 }
 
 /// One device's private keys: signing and opening.
+#[cfg(feature = "device")]
 #[derive(Debug)]
 pub struct DeviceKeys {
     /// Signs revisions and statements.
@@ -79,8 +82,10 @@ pub struct DeviceKeys {
 }
 
 /// Length of [`DeviceKeys::to_seeds`].
+#[cfg(feature = "device")]
 pub const DEVICE_SEEDS_LEN: usize = 96;
 
+#[cfg(feature = "device")]
 impl DeviceKeys {
     /// Fresh keys for a new device.
     ///

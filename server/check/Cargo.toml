@@ -27,6 +27,6 @@ undocumented_unsafe_blocks = "deny"
 [dependencies]
 # Invitations as QR codes. No dependencies of its own.
 qrcodegen = "1.8.0"
-vault-crypto.workspace = true
+vault-crypto = { workspace = true, features = ["device"] }
 vault-model.workspace = true
 vault-verify.workspace = true

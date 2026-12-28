@@ -5,6 +5,7 @@ set -eu
 umask 022
 here=$(cd "$(dirname "$0")/.." && pwd)
 server=$(dirname "$here")
+[ -f "$server/get/page.wasm" ] || { echo "build.sh: make -C server page first" >&2; exit 1; }
 out=$(mkdir -p "${1:-$server/build}" && cd "${1:-$server/build}" && pwd)
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$server/../Cargo.toml" | head -1)
 version=${VERSION:-$version~git$(git -C "$server" show -s --format=%cd --date=format:%Y%m%d%H%M).$(git -C "$server" rev-parse --short HEAD)}
@@ -22,7 +23,7 @@ mkdir -p "$lib/lib" "$lib/config" "$root/usr/bin" "$root/usr/lib/systemd/system"
 strip --strip-debug -o "$lib/vaultserver" "$server/build/vaultserver"
 cp -r "$server/db" "$lib/"
 cp "$server/config/app.plist" "$lib/config/"
-[ ! -d "$server/get" ] || cp -r "$server/get" "$lib/"
+cp -r "$server/get" "$lib/"
 install -m 755 "$here/vaultserver.sh" "$root/usr/bin/vaultserver"
 install -m 640 "$here/environment" "$root/etc/vaultserver/environment"
 cp "$here"/systemd/* "$root/usr/lib/systemd/system/"

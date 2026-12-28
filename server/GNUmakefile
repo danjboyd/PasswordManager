@@ -29,8 +29,14 @@ build/vaultserver: $(OBJECTS) $(CHECK) $(FRAMEWORK)
 	@echo "  $@"
 	@$(CC) $(OBJECTS) $(FRAMEWORK) $(CHECK) $(shell gnustep-config --base-libs) -lssl -lcrypto -ldispatch -lcurl -ldl -lm -Wl,-rpath,'$$ORIGIN/lib' -o $@
 
+# The page for Send to computer. Needs Rust's wasm32-unknown-unknown.
+page:
+	$(ROOT)/page/build.sh
+	mkdir -p get
+	cp $(ROOT)/page/web/* get/
+
 clean:
-	rm -rf build
+	rm -rf build get
 
 FORCE:
-.PHONY: all clean FORCE
+.PHONY: all clean page FORCE

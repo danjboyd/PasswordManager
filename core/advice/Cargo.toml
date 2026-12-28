@@ -13,7 +13,7 @@ workspace = true
 
 [dependencies]
 psl = { version = "2.1.284", default-features = false }
-vault-crypto.workspace = true
+vault-crypto = { workspace = true, features = ["device"] }
 vault-model.workspace = true
 vault-store.workspace = true
 zxcvbn = { version = "3.1", default-features = false }

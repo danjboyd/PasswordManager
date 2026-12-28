@@ -1,0 +1,31 @@
+@font-face { font-family: Cromatica; src: url(regular.ttf); font-weight: 400 }
+@font-face { font-family: Cromatica; src: url(medium.ttf); font-weight: 500 }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+html { height: 100% }
+body { margin: 0; min-height: 100%; display: flex; flex-direction: column; color: #172C30;
+  font: 18px/1.4 Cromatica, sans-serif; background: linear-gradient(#F8F7F2, #EFEBDF) fixed }
+header { background: linear-gradient(#EFEADF, #E8DFD1); border-bottom: 1px solid rgba(23,44,48,.16) }
+header div { width: 220px; padding: 8px 20px 9px; color: #FFFDF6; line-height: 1.2;
+  background: linear-gradient(#6D4565, #53324A); clip-path: polygon(0 0, 100% 0, 84% 100%, 0 100%) }
+header b { display: block; font-size: 23px; font-weight: 500 }
+header span { font-size: 14px }
+main { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center;
+  padding: 30px 20px }
+h1 { margin: 0 0 8px; font-size: 33px; font-weight: 500; line-height: 1.1 }
+p { margin: 0 auto 24px; max-width: 42ch; color: rgba(23,44,48,.85) }
+canvas { display: block; margin: 0 auto 14px; width: 230px; height: 230px; background: #fff;
+  border-radius: 5px; box-shadow: 0 0 0 1px rgba(23,44,48,.14), 0 2px 6px rgba(40,30,20,.08);
+  image-rendering: pixelated }
+#words { margin-bottom: 14px; font-size: 24px; font-weight: 500; color: #172C30 }
+dl { width: min(440px, 100%); margin: 0 auto 20px; padding: 6px 16px; text-align: left;
+  background: #fff; border-radius: 7px; box-shadow: 0 0 0 1px rgba(23,44,48,.14) }
+dl div { display: flex; align-items: center; gap: 8px; padding: 10px 0 }
+dl div + div { border-top: 1px solid rgba(23,44,48,.11) }
+dt { width: 7em; flex: none; font-size: 16px; color: rgba(23,44,48,.75) }
+dd { flex: 1; margin: 0; min-width: 0; overflow-wrap: anywhere }
+button { font: 500 16px/1.2 Cromatica, sans-serif; color: #172C30; padding: 8px 12px; cursor: pointer;
+  background: #F7F4EE; border: 1px solid rgba(23,44,48,.3); border-radius: 5px }
+button.main { padding: 10px 22px; font-size: 18px; color: #FFFDF6; background: #195D6C; border-color: #124955 }
+button.quiet { background: none; border-color: transparent; text-decoration: underline }
+button:focus-visible { outline: 3px solid #163E45; outline-offset: 3px }

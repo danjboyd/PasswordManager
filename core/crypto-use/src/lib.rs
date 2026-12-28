@@ -5,13 +5,16 @@
 //! wait here until OpenVault's crate has them (see `DECISIONS.md`).
 
 pub mod keys;
+#[cfg(feature = "device")]
 pub mod mac;
+#[cfg(feature = "device")]
 pub mod passphrase;
 
 pub use crypto::aead::{NONCE_LEN, TAG_LEN};
 pub use crypto::hash::{Hash, sha512_256};
 pub use crypto::keys::Key32;
 pub use crypto::shamir;
+#[cfg(feature = "device")]
 pub use crypto::sign::{
     DUAL_PUBLIC_LEN, DUAL_SIG_LEN, DualPublicKey, DualSignature, DualSigningKey, verify,
 };

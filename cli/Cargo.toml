@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 vault-clip.workspace = true
 vault-convert.workspace = true
-vault-crypto.workspace = true
+vault-crypto = { workspace = true, features = ["device"] }
 vault-model.workspace = true
 vault-send.workspace = true
 vault-store.workspace = true

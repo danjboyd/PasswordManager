@@ -285,12 +285,18 @@ provider so far.
 
 ## Send to computer (Dec 24, 2026)
 
-The server's relay, the sealing (`core/send`) and `vault send` are built and tested. **The
-page itself isn't**, so nobody can use this yet. In the tests, a program stands in for it.
+The server's relay, the sealing (`core/send`), `vault send` and the page (`page/`) are built.
+Its WebAssembly is tested in an
+interpreter against a password sealed the way the apps do it, and its script with a
+stand-in for the browser.
 
-- **The page waits for OpenVault.** Its encryption must be the core's, compiled to
-  WebAssembly. OpenVault's crypto crate uses aws-lc-rs for HKDF and hashing, which
-  doesn't build for WebAssembly. A second provider there is agreed but not written.
+- **This branch needs an OpenVault change that isn't merged:** a second provider for
+  hashing and HKDF, since aws-lc-rs doesn't build for WebAssembly. Until then it takes
+  OpenVault from `../OpenVault`, branch `client-provider`, and can't go to `main`.
+- **No bindings generator.** The page and its WebAssembly share a few plain functions, and
+  the module can ask for nothing but random numbers.
+- **The page's memory can't be locked.** It's wiped, but a browser may copy a password it shows.
+- **`make -C server page`** builds the page. A server without it has no `/get`.
 - **Collecting is a `POST` with the page's own secret,** where the spec had `DELETE`, so
   that nobody who only photographs the code can take or spoil the message.
 - **The link's own domain isn't chosen.** The core reads only what follows `#`.
@@ -701,3 +707,7 @@ Apple's test library runs inside the app and writes down what's on the screen. W
 - **A form forgot what was typed** when a message at the bottom ran out, 30 seconds after the last change. iOS then said again that the form appears, and it started afresh. The text now belongs to the question and not to its view.
 - **Turning on Face ID tries it once.** iOS asks whether an app may use Face ID the first time it does. That question can't come up over Safari, so filling there would have failed.
 - **Two rows in Settings that Apple's check calls clipped aren't.** We looked at them in three sizes of letters, and every word is whole.
+
+## The page in real browsers (Dec 24, 2026)
+
+Tried in Firefox 153 and Chromium 156 on Debian 13, with the code read from a picture of the screen and the password sent by the command. It arrived, and Show, Copy and Done work. After Done, a minute, or leaving and pressing Back, the password is gone, and a code can't be used twice. Not tried: Safari, Windows, a phone's camera, or a real certificate (it was `http://localhost`).
