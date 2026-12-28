@@ -54,13 +54,11 @@ struct ListScreen: View {
         .onAppear { search = vault.search }
     }
 
-    private func list(_ sections: [Bunch], edge: String?) -> some View {
+    private func list(_ sections: [VKBunch], edge: String?) -> some View {
         List {
-            ForEach(sections, id: \.name) { s in
-                if !s.name.isEmpty {
-                    SectionLabel(words: s.name, count: s.count, kind: s.kind)
-                        .plainRow(Look.canvas).listRowSeparator(.hidden)
-                }
+            ForEach(sections, id: \.key) { s in
+                SectionLabel(words: heading(s), count: s.count, kind: s.isKind ? s.kind : nil)
+                    .plainRow(Look.canvas).listRowSeparator(.hidden)
                 ForEach(s.rows, id: \.key) { r in
                     row(r).onAppear { if r.key == edge { room *= 2 } }
                 }
@@ -101,11 +99,11 @@ struct ListScreen: View {
     private var field: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Look.quiet).accessibilityHidden(true)
-            TextField("Search the vault", text: $search)
+            TextField("Search the vault", text: Binding(get: { search }, set: find))
                 .focused($typing).secretTyping().submitLabel(.search)
                 .accessibilityIdentifier("search")
             if !search.isEmpty {
-                Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Look.quiet) }
+                Button { find("") } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Look.quiet) }
                     .buttonStyle(.plain).accessibilityLabel("Clear")
             }
         }
@@ -114,7 +112,6 @@ struct ListScreen: View {
         .overlay { Rectangle().stroke(typing ? Look.focus : Look.rule, lineWidth: typing ? 2 : 1) }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .background(Look.band)
-        .onChange(of: search) { _, now in room = Self.page; vault.search = now; vault.userIsHere() }
     }
 
     private var nothing: some View {
@@ -124,47 +121,26 @@ struct ListScreen: View {
             .plainRow(Look.canvas).listRowSeparator(.hidden)
     }
 
-    private struct Bunch {
-        let name: String, kind: VKKind?, rows: [VKRow], count: Int
-        init(name: String, kind: VKKind?, rows: [VKRow], count: Int? = nil) {
-            (self.name, self.kind, self.rows, self.count) = (name, kind, rows, count ?? rows.count)
-        }
-    }
-
     /// As much of the list as there's room for, and the row that asks for more:
     /// one well before the end. Nil if this is all.
-    private func start() -> ([Bunch], String?) {
-        var left = room, out: [Bunch] = [], more = false
-        for b in grouped() {
-            if left > 0 { out.append(Bunch(name: b.name, kind: b.kind, rows: Array(b.rows.prefix(left)), count: b.count)) }
-            more = more || b.rows.count > left
-            left -= min(left, b.rows.count)
-        }
-        var back = Self.page / 2
-        for b in out.reversed() where more {
-            if b.rows.count >= back { return (out, b.rows[b.rows.count - back].key) }
-            back -= b.rows.count
-        }
-        return (out, nil)
+    private func start() -> ([VKBunch], String?) {
+        let out = vault.bunches(most: room)
+        let rows = out.flatMap(\.rows)
+        // Fewer than there was room for: that's all of them.
+        return (out, rows.count < room ? nil : rows[max(0, rows.count - Self.page / 2)].key)
     }
 
-    /// By category if there are any, and by kind if not.
-    private func grouped() -> [Bunch] {
-        let rows = vault.rows.filter { !$0.isDraft }
-        if vault.hasCategories {
-            // Ends where the category changes. Rows are never copied one by one.
-            var out: [Bunch] = [], from = 0
-            for i in rows.indices where i + 1 == rows.count || rows[i + 1].category != rows[i].category {
-                let c = rows[i].category
-                out.append(Bunch(name: c.isEmpty ? "Others" : c, kind: nil, rows: Array(rows[from...i])))
-                from = i + 1
-            }
-            return out
-        }
-        return [VKKind.login, .wiFi, .card, .note].compactMap { k in
-            let some = rows.filter { $0.kind == k }
-            return some.isEmpty ? nil : Bunch(name: k.plural, kind: k, rows: some)
-        }
+    private func heading(_ b: VKBunch) -> String {
+        b.isKind ? b.kind.plural : b.name.isEmpty ? "Others" : b.name
+    }
+
+    /// Searching changes the list and nothing else, so no other screen looks again.
+    private func find(_ words: String) {
+        guard words != search else { return }
+        search = words
+        room = Self.page
+        model.quietly { vault.search = words }
+        vault.userIsHere()
     }
 
     private func row(_ r: VKRow) -> some View {

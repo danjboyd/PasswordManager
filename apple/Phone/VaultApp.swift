@@ -189,6 +189,7 @@ final class Model: ObservableObject {
     @Published var link: URL?
     @Published var sending: Sending?
     private var timer: Timer?
+    private var isQuiet = false
 
     init() {
         Hiding.shared.follow()
@@ -224,7 +225,15 @@ final class Model: ObservableObject {
         timer = t
     }
 
+    /// For what only the screen that's asking shows.
+    func quietly(_ act: () -> Void) {
+        isQuiet = true
+        act()
+        isQuiet = false
+    }
+
     func look() {
+        if isQuiet { return }
         changes += 1
         if isOpen != vault.isUnlocked { isOpen = vault.isUnlocked }
         if !isOpen, sending != nil { sending = nil }

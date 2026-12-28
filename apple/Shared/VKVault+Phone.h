@@ -4,7 +4,20 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/* A part of the list under one heading: a category, or a kind if there are none. */
+@interface VKBunch : NSObject
+@property (nonatomic, copy, readonly) NSString *name;    /* the category */
+@property (nonatomic, copy, readonly) NSString *key;     /* its own, also when a search shows a category twice */
+@property (nonatomic, readonly) BOOL isKind;
+@property (nonatomic, readonly) VKKind kind;
+@property (nonatomic, copy, readonly) NSArray<VKRow *> *rows;   /* the first of them */
+@property (nonatomic, readonly) NSInteger count;                /* all of them */
+@end
+
 @interface VKVault (Phone)
+/* The list in its parts, with this many rows in all. Here and not in Swift, which
+ * takes much longer to look at thousands of rows. */
+- (NSArray<VKBunch *> *) phBunches: (NSInteger)most NS_SWIFT_NAME(bunches(most:));
 + (instancetype) phoneVault: (NSString *)path name: (NSString *)name
                      copier: (BOOL (^)(NSString *))copier NS_SWIFT_NAME(phone(path:name:copier:));
 - (void) phCreate: (NSString *)passphrase done: (void (^)(NSString *problem))done

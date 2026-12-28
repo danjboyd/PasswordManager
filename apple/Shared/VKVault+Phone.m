@@ -8,7 +8,67 @@ telling(Told done)
   return ^(NSError *e) { done(e == nil ? @"" : [e localizedDescription] ?: @"That didn’t work."); };
 }
 
+@implementation VKBunch
+- (instancetype) initWithName: (NSString *)name key: (NSString *)key kind: (VKKind)kind isKind: (BOOL)isKind
+                         rows: (NSArray *)rows most: (NSInteger)most
+{
+  if ((self = [super init]) != nil)
+    {
+      _name = [name copy];
+      _key = [key copy];
+      _kind = kind;
+      _isKind = isKind;
+      _count = (NSInteger)[rows count];
+      _rows = most < _count ? [rows subarrayWithRange: NSMakeRange(0, (NSUInteger)most)] : [rows copy];
+    }
+  return self;
+}
+@end
+
 @implementation VKVault (Phone)
+
+- (NSArray *) phBunches: (NSInteger)most
+{
+  const VKKind kinds[] = { VKKindLogin, VKKindWiFi, VKKindCard, VKKindNote };
+  NSMutableArray *names = [NSMutableArray array], *parts = [NSMutableArray array], *all = [NSMutableArray array];
+  BOOL byKind = !self.hasCategories;
+
+  if (byKind)
+    for (int i = 0; i < 4; i++)
+      [parts addObject: [NSMutableArray array]];
+  for (VKRow *r in self.rows)
+    {
+      if (r.isDraft)
+        continue;
+      if (byKind)
+        {
+          for (int i = 0; i < 4; i++)
+            if (r.kind == kinds[i])
+              [parts[(NSUInteger)i] addObject: r];
+          continue;
+        }
+      /* Begins where the category changes. */
+      if ([names count] == 0 || ![[names lastObject] isEqual: r.category])
+        {
+          [names addObject: r.category];
+          [parts addObject: [NSMutableArray array]];
+        }
+      [[parts lastObject] addObject: r];
+    }
+  for (NSUInteger i = 0; i < [parts count] && most > 0; i++)
+    if ([parts[i] count] > 0)
+      {
+        NSString *name = byKind ? @"" : names[i];
+        NSUInteger before = byKind ? i : [[names subarrayWithRange: NSMakeRange(0, i)] indexesOfObjectsPassingTest:
+          ^(NSString *n, NSUInteger j, BOOL *stop) { (void)j; (void)stop; return [n isEqual: name]; }].count;
+        VKBunch *b = [[VKBunch alloc] initWithName: name key: [NSString stringWithFormat: @"%lu %@", (unsigned long)before, name]
+                                              kind: kinds[byKind ? i : 0] isKind: byKind rows: parts[i] most: most];
+
+        [all addObject: b];
+        most -= (NSInteger)[b.rows count];
+      }
+  return all;
+}
 
 + (instancetype) phoneVault: (NSString *)path name: (NSString *)name copier: (BOOL (^)(NSString *))copier
 {

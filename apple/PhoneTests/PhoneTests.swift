@@ -373,6 +373,8 @@ final class PhoneTests: XCTestCase {
         try draw("https://example.com", at: seen)
         app.buttons["Add someone…"].tap()
         app.buttons["Scan it"].tap()
+        // The keyboard comes up as the form opens, and a tap can miss.
+        if !saying("That isn’t somebody’s code.").waitForExistence(timeout: 10) { app.buttons["Scan it"].tap() }
         sees("That isn’t somebody’s code.")
         try draw(lab("person"), at: seen)
         app.buttons["Scan it"].tap()
@@ -568,13 +570,14 @@ final class PhoneTests: XCTestCase {
 
     /// The longest time without a new picture (ms) while the app typed into the
     /// field by itself. Nothing here may ask the app anything until that's over.
+    private var letters: [String] = []
     private func whileTyping() -> Int {
         Thread.sleep(forTimeInterval: 9)
         for _ in 0 ..< 20 {
             let said = app.staticTexts["typed"].label
             // The longest, then for each letter how long until the next picture
             // and how much of that was the letter itself.
-            if let n = said.split(separator: " ").first.flatMap({ Int($0) }) { print("TIMES by letter: " + said); return n }
+            if let n = said.split(separator: " ").first.flatMap({ Int($0) }) { letters.append(said); return n }
             Thread.sleep(forTimeInterval: 1)
         }
         XCTFail("it never typed")
@@ -626,7 +629,7 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(app.buttons["fill-Place 4321"].waitForExistence(timeout: 10))
         let filling = stalls()
         picture("81-many-fill")
-        let words = "opening \(opening), searching \(typing), filling \(filling), searching there \(fillTyping)"
+        let words = "opening \(opening), searching \(typing), filling \(filling), searching there \(fillTyping), by letter \(letters)"
         let a = XCTAttachment(string: words)
         a.name = "82-times"
         a.lifetime = .keepAlways
