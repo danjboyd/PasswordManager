@@ -61,6 +61,9 @@ enum Keeper {
 
     static func drop() { SecItemDelete(item as CFDictionary) }
 
+    /// Why the last question gave nothing, for the simulator's tests.
+    nonisolated(unsafe) private(set) static var refused = ""
+
     /// Shows the system's own question, and gives the key or nothing. The
     /// caller asks for the passphrase then.
     static func take(_ why: String) async -> NSMutableData? {
@@ -68,8 +71,12 @@ enum Keeper {
         context.localizedFallbackTitle = ""   // the passphrase is on our own screen
         context.localizedReason = why
         #if targetEnvironment(simulator)
-        guard (try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
-                                                 localizedReason: why)) == true else { return nil }
+        do {
+            guard try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: why) else { return nil }
+        } catch {
+            refused = "\(error)"
+            return nil
+        }
         #endif
         var ask = item
         ask[kSecReturnData] = true
@@ -77,7 +84,8 @@ enum Keeper {
         let query = ask as CFDictionary
         return await Task.detached {
             var found: CFTypeRef?
-            guard SecItemCopyMatching(query, &found) == errSecSuccess, let d = found as? Data else { return nil }
+            let status = SecItemCopyMatching(query, &found)
+            guard status == errSecSuccess, let d = found as? Data else { refused = "keychain \(status)"; return nil }
             return NSMutableData(data: d)
         }.value
     }

@@ -141,6 +141,9 @@ struct FillScreen: View {
         }
         guard let key = await Keeper.take("Fill in a password") else {
             problem = "That didn’t work. If you added a face or a fingerprint, open Vault and type your passphrase once."
+            #if targetEnvironment(simulator)
+            problem += " (\(Keeper.refused))"
+            #endif
             return
         }
         guard !isOver(), !Task.isCancelled else {

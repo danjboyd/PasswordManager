@@ -235,8 +235,10 @@ struct SettingsScreen: View {
                     if !Keeper.keep(key) {
                         try? vault.letGoOfKey()
                         words = "This iPhone didn’t keep the key. Does it have a passcode?"
+                        model.look()
+                        return
                     }
-                    model.look()
+                    Task { await tryFace() }
                 }
             }
         case .file:
@@ -246,6 +248,20 @@ struct SettingsScreen: View {
                 bringIn(p)
             }
         }
+    }
+
+    /// Once right away: iOS asks here whether Vault may use a face. In the
+    /// filling extension, over another app, that question can't come up.
+    private func tryFace() async {
+        let name = Keeper.name ?? "Face ID"
+        if let key = await Keeper.take("Try \(name) once") {
+            key.resetBytes(in: NSRange(location: 0, length: key.length))
+        } else {
+            try? vault.letGoOfKey()
+            Keeper.drop()
+            words = "\(name) didn’t work, so it’s off. If the iPhone doesn’t let Vault use it, you can change that in the iPhone’s settings, under Vault."
+        }
+        model.look()
     }
 
     private func bringIn(_ password: String) {
