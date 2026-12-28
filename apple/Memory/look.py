@@ -101,6 +101,8 @@ if(g!="||")e("got").textContent="got "+g},300)</script>"""
 
 
 class Asked(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def do_GET(self):
         body = ANSWERS.get(self.path, lambda: "?")().encode()
         self.send_response(200)

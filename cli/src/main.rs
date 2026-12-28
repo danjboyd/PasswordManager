@@ -378,7 +378,10 @@ fn list(s: &Together, a: &Args, words: &[String]) -> Outcome {
     }
     let unreadable: usize = s.all().map(|(_, s)| s.unreadable().len()).sum();
     if unreadable > 0 {
-        eprintln!("{unreadable} entries need a newer version of Vault.");
+        eprintln!(
+            "A newer version of Vault is needed for {}.",
+            entries(unreadable)
+        );
     }
     shared::warn(s);
     Ok(())
@@ -498,6 +501,11 @@ fn apply(a: &Args, e: &mut Editor, secrets: Vec<(u64, Value)>) {
     for (f, v) in secrets {
         e.set(f, v);
     }
+}
+
+/// "1 entry", "2 entries".
+pub(crate) fn entries(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "entry" } else { "entries" })
 }
 
 fn add(s: &mut Together, mut a: Args) -> Outcome {
@@ -622,8 +630,10 @@ fn check(all: &Together) -> Outcome {
         r.problems.extend(one.problems);
     }
     println!(
-        "Checked {} entries, {} changes and {} statements.",
-        r.entries, r.revisions, r.statements
+        "Checked {}, {} changes and {} statements.",
+        entries(r.entries),
+        r.revisions,
+        r.statements
     );
     if r.problems.is_empty() {
         println!("Everything is as it was signed.");
@@ -687,8 +697,8 @@ fn start(a: &Args) -> Outcome {
         let cost = Cost::calibrate()?;
         let s = Session::restore_copy(&path, &file, code.as_slice(), p.as_slice(), name, cost)?;
         println!(
-            "Brought back {} entries to {}.",
-            s.list().len(),
+            "Brought back {} to {}.",
+            entries(s.list().len()),
             path.display()
         );
         println!("If they were on a server, connect to it again with: vault reconnect ADDRESS");

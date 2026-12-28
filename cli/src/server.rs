@@ -368,7 +368,7 @@ pub fn recover(a: &Args, words: &[String]) -> Outcome {
     let made = recover_to(&to, a, at);
     let t = to.done(made)?;
     let s = newest(&t)?;
-    println!("This computer has {} entries.", s.list().len());
+    println!("This computer has {}.", crate::entries(s.list().len()));
     let own = s.device_id();
     let others: Vec<String> = s
         .devices()?
@@ -522,7 +522,10 @@ pub fn pair(a: &Args, words: &[String]) -> Outcome {
     let to = Target::choose(a)?;
     let made = pair_to(&to, at);
     let t = to.done(made)?;
-    println!("This computer has {} entries.", newest(&t)?.list().len());
+    println!(
+        "This computer has {}.",
+        crate::entries(newest(&t)?.list().len())
+    );
     let away = t.elsewhere();
     if !away.is_empty() {
         println!("Your other computers use other servers too. See: vault servers");
