@@ -342,20 +342,29 @@ final class PhoneTests: XCTestCase {
         safari.typeText("http://localhost:17773/login\n")
         let name = safari.webViews.textFields["Name"]
         XCTAssertTrue(name.waitForExistence(timeout: 30))
+        // Safari's own tip about its buttons.
+        _ = tapFirst(["Close"], in: [safari], within: 6)
         name.tap()
         Thread.sleep(forTimeInterval: 4)
         note("46-safari", safari)
-        /// Where from, then Vault, then the entry. A suggestion leaves some of it out.
-        func choose(_ n: Int) {
-            let first = ["anna@example.com", "AutoFill anna@example.com", "Passwords", "AutoFill Password", "AutoFill"]
-            XCTAssertTrue(tapFirst(first, in: [safari, board], within: 10))
-            _ = tapFirst(["Vault", "Vault…"], in: [safari, board], within: 5)
+        /// Vault's suggestion, or else the key beside it, then Vault, then the entry.
+        func choose(_ n: Int, suggested: Bool) {
+            let ours = safari.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '— Vault'")).firstMatch
+            if suggested {
+                XCTAssertTrue(ours.waitForExistence(timeout: 10), "Safari suggests Vault's entry")
+                ours.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            } else {
+                XCTAssertTrue(tapFirst(["Password Auto-fill", "Passwords", "AutoFill Password", "AutoFill"], in: [safari, board], within: 10))
+                Thread.sleep(forTimeInterval: 2)
+                note("\(n)-key", safari)
+                _ = tapFirst(["Vault", "Vault…"], in: [safari, board], within: 5)
+            }
             Thread.sleep(forTimeInterval: 6)
             note("\(n)-filling", safari)
             allowFaces()
             _ = tapFirst(["fill-Invented shop"], in: [safari, board], within: 8)
         }
-        choose(47)
+        choose(47, suggested: true)
         let got = safari.webViews.staticTexts["got anna@example.com|Invented-Fill-Word-3|"]
         let filled = got.waitForExistence(timeout: 15)
         note("48-filled", safari)
@@ -364,7 +373,7 @@ final class PhoneTests: XCTestCase {
         safari.webViews.textFields["Code"].tap()
         Thread.sleep(forTimeInterval: 4)
         note("49-code", safari)
-        choose(50)
+        choose(50, suggested: false)
         let code = safari.webViews.staticTexts.matching(
             NSPredicate(format: "label MATCHES %@", #"got anna@example.com\|Invented-Fill-Word-3\|\d{6}"#)).firstMatch
         let coded = code.waitForExistence(timeout: 15)
