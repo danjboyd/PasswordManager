@@ -103,6 +103,10 @@ impl core::fmt::Display for Error {
                 "that isn't the server this vault uses. If it's a new machine in its place, its \
                  administrator has to put back a backup there first",
             ),
+            Self::Refused(code) if code == "auth" => f.write_str(
+                "the server doesn't let this computer in. Perhaps it was removed on another of \
+                 yours, or an administrator disabled you",
+            ),
             Self::Refused(code) if code == "own-certificate" => f.write_str(
                 "your server had a certificate of its own, and what answers now has another kind",
             ),

@@ -424,6 +424,7 @@ def with_server():
     around("nothing in this vault")
     press("doNext:")
     around("found in another vault")
+    tab_to("pickVault:")   # F10 works there too
     menu("Passwords", "Move to another vault…")
     time.sleep(0.5)
     around("move an entry")

@@ -220,7 +220,8 @@ validFrom(NSView *v, BOOL back)
     }
   if ((c == '\t' || c == NSBackTabCharacter) && mods == 0 && !area)
     return [self tab: c == NSBackTabCharacter || ([e modifierFlags] & NSShiftKeyMask) != 0 from: r];
-  if ([r isKindOfClass: [VTChooser class]] && mods == 0 && c != '\t' && c != NSBackTabCharacter)
+  if ([r isKindOfClass: [VTChooser class]] && mods == 0 && c != '\t' && c != NSBackTabCharacter
+      && c != NSF10FunctionKey)       /* the menu, from anywhere */
     {
       [r keyDown: e];
       return YES;
