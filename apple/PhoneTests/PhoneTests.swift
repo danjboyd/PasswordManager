@@ -375,7 +375,7 @@ final class PhoneTests: XCTestCase {
                 note("\(n)-key", safari)
                 _ = tapFirst(["Vault", "Vault…"], in: [safari, board], within: 5)
             }
-            Thread.sleep(forTimeInterval: 6)
+            Thread.sleep(forTimeInterval: 8)
             note("\(n)-filling", safari)
             allowFaces()
             _ = tapFirst(["fill-Invented shop"], in: [safari, board], within: 8)
@@ -682,6 +682,8 @@ final class PhoneTests: XCTestCase {
         // A guest's phone reads the network from the screen.
         app.buttons["New"].tap()
         app.buttons["Wi-Fi"].tap()
+        // A tap can get lost while the form is still opening.
+        if !app.textFields["new-6"].waitForExistence(timeout: 3) { app.buttons["Wi-Fi"].tap() }
         type("Home Wi-Fi", into: app.textFields["new-1"])
         type("Lindenweg 4", into: app.textFields["new-6"])
         type("Invented-Guest-Word-7", into: app.textFields["new-20"])

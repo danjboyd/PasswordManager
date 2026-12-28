@@ -38,7 +38,15 @@ final class FillController: ASCredentialProviderViewController {
         all.filter { $0.type == .domain || $0.type == .URL }.map(\.identifier)
     }
 
-    private func show(_ screen: FillScreen) {
+    private var waiting: FillScreen?
+
+    /// Only once it's in front: it asks for the face as soon as it's there.
+    private func show(_ screen: FillScreen) { waiting = screen }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard let screen = waiting else { return }
+        waiting = nil
         let host = UIHostingController(rootView: screen)
         addChild(host)
         host.view.frame = view.bounds

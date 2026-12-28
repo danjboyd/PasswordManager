@@ -66,16 +66,33 @@ enum Keeper {
 
     /// Shows the system's own question, and gives the key or nothing. The
     /// caller asks for the passphrase then.
+    ///
+    /// iOS refuses to ask for a screen that isn't in front yet, and Safari
+    /// starts the filling screen before it is. So this waits a little for that.
     static func take(_ why: String) async -> NSMutableData? {
+        for _ in 0..<25 {
+            switch await ask(why) {
+            case .got(let key): return key
+            case .no: return nil
+            case .early: try? await Task.sleep(for: .milliseconds(200))
+            }
+            if Task.isCancelled { return nil }
+        }
+        return nil
+    }
+
+    private enum Reply: @unchecked Sendable { case got(NSMutableData), no, early }
+
+    private static func ask(_ why: String) async -> Reply {
         let context = LAContext()
         context.localizedFallbackTitle = ""   // the passphrase is on our own screen
         context.localizedReason = why
         #if targetEnvironment(simulator)
         do {
-            guard try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: why) else { return nil }
+            guard try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: why) else { return .no }
         } catch {
             refused = "\(error)"
-            return nil
+            return (error as? LAError)?.code == .notInteractive ? .early : .no
         }
         #endif
         var ask = item
@@ -85,8 +102,11 @@ enum Keeper {
         return await Task.detached {
             var found: CFTypeRef?
             let status = SecItemCopyMatching(query, &found)
-            guard status == errSecSuccess, let d = found as? Data else { refused = "keychain \(status)"; return nil }
-            return NSMutableData(data: d)
+            guard status == errSecSuccess, let d = found as? Data else {
+                refused = "keychain \(status)"
+                return status == errSecInteractionNotAllowed ? .early : .no
+            }
+            return .got(NSMutableData(data: d))
         }.value
     }
 }

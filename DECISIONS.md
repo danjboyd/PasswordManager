@@ -704,7 +704,8 @@ Apple's test library runs inside the app and writes down what's on the screen. W
 ## What the iPhone's own tests found (Dec 28, 2026)
 
 - **A form forgot what was typed** when a message at the bottom ran out, 30 seconds after the last change. iOS then said again that the form appears, and it started afresh. The text now belongs to the question and not to its view.
-- **Turning on Face ID tries it once.** iOS asks whether an app may use Face ID the first time it does. That question can't come up over Safari, so filling there would have failed.
+- **Turning on Face ID tries it once.** iOS asks whether an app may use Face ID the first time it does. So the question comes where people expect it, and not over Safari.
+- **Filling from Safari failed at Face ID.** Vault asked for the face before iOS had brought its screen to the front, and iOS refuses that. It now asks once the screen is there, and tries again for up to 5 seconds if iOS says it's too early.
 - **Two rows in Settings that Apple's check calls clipped aren't.** We looked at them in three sizes of letters, and every word is whole.
 
 ## The page in real browsers (Dec 24, 2026)
