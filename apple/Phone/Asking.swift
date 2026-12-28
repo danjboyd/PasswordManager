@@ -11,12 +11,20 @@ struct Typing: Identifiable {
         var scans = false
     }
     let id = UUID()
+    /// What's typed belongs to the question. The sheet can be made anew when the
+    /// screen behind it changes, and would forget it.
+    let typed = Typed()
     var title: String, text = ""
     var fields: [Field]
     /// Two choices, with the first one chosen.
     var either: [String] = []
     var go: String
     var action: ([String], Int) -> Void
+}
+
+final class Typed: ObservableObject {
+    @Published var texts: [String] = []
+    @Published var choice = 0
 }
 
 /// Something to say yes to.
@@ -56,22 +64,27 @@ extension View {
 
 private struct FormSheet: View {
     let form: Typing, close: ((() -> Void)?) -> Void
-    @State private var texts: [String] = []
-    @State private var choice = 0
+    @ObservedObject private var typed: Typed
     @State private var camera: Int?
     @State private var problem = ""
     @FocusState private var focus: Int?
+
+    init(form: Typing, close: @escaping ((() -> Void)?) -> Void) {
+        self.form = form
+        self.close = close
+        typed = form.typed
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(form.title).font(Look.text(22, .medium, .title3)).accessibilityAddTraits(.isHeader)
                 if !form.text.isEmpty { Text(form.text).font(Look.text(16)).foregroundStyle(Look.quiet) }
-                if texts.count == form.fields.count {
+                if typed.texts.count == form.fields.count {
                     ForEach(form.fields.indices, id: \.self) { field($0) }
                 }
                 if !form.either.isEmpty {
-                    Picker("Which", selection: $choice) {
+                    Picker("Which", selection: $typed.choice) {
                         ForEach(form.either.indices, id: \.self) { Text(form.either[$0]).tag($0) }
                     }
                     .pickerStyle(.segmented)
@@ -81,9 +94,9 @@ private struct FormSheet: View {
                     Spacer()
                     Button(form.go) {
                         // What was typed is trimmed, unless it's a secret.
-                        let all = zip(form.fields, texts).map { $0.secret ? $1 : $1.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        let all = zip(form.fields, typed.texts).map { $0.secret ? $1 : $1.trimmingCharacters(in: .whitespacesAndNewlines) }
                         if let empty = all.firstIndex(of: "") { focus = empty; return }
-                        let (act, which) = (form.action, choice)
+                        let (act, which) = (form.action, typed.choice)
                         close { act(all, which) }
                     }
                     .buttonStyle(CroButton(family: .petrol)).accessibilityIdentifier("form-go")
@@ -95,7 +108,7 @@ private struct FormSheet: View {
         .presentationDetents([.medium, .large])
         .onAppear {
             // iOS can say this again, and by then something may be typed.
-            if texts.isEmpty { texts = form.fields.map(\.text); focus = 0 }
+            if typed.texts.isEmpty { typed.texts = form.fields.map(\.text); focus = 0 }
         }
     }
 
@@ -118,10 +131,10 @@ private struct FormSheet: View {
             if camera == i {
                 Scanner { scanned($0, i) }.frame(height: 220).clipShape(RoundedRectangle(cornerRadius: 10))
             } else if f.secret {
-                SecureField(f.label, text: $texts[i], prompt: Text("")).accessibilityLabel(f.label)
+                SecureField(f.label, text: $typed.texts[i], prompt: Text("")).accessibilityLabel(f.label)
                     .accessibilityIdentifier("form-\(i)").focused($focus, equals: i).croField(focused: focus == i)
             } else {
-                TextField(f.label, text: $texts[i], prompt: Text(""), axis: .vertical).accessibilityLabel(f.label)
+                TextField(f.label, text: $typed.texts[i], prompt: Text(""), axis: .vertical).accessibilityLabel(f.label)
                     .autocorrectionDisabled().textInputAutocapitalization(f.capitals ? .words : .never)
                     .accessibilityIdentifier("form-\(i)").focused($focus, equals: i).croField(focused: focus == i)
             }
@@ -134,7 +147,7 @@ private struct FormSheet: View {
     private func scanned(_ text: String, _ i: Int) {
         camera = nil
         if text.range(of: "^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$", options: .regularExpression) != nil {
-            texts[i] = text
+            typed.texts[i] = text
             focus = i + 1 < form.fields.count ? i + 1 : nil
         } else {
             problem = "That isn’t somebody’s code. They find theirs under Vaults."
