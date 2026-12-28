@@ -1427,7 +1427,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 [[package]]
 name = "openvault-crypto"
 version = "0.0.1"
-source = "git+https://github.com/danjboyd/OpenVault?rev=83af9b74204693ece874d1d817b804d12accaf88#83af9b74204693ece874d1d817b804d12accaf88"
+source = "git+https://github.com/danjboyd/OpenVault?rev=e1a5863a44015b81abf9ba28ec9047d22b854762#e1a5863a44015b81abf9ba28ec9047d22b854762"
 dependencies = [
  "aes",
  "aws-lc-rs",
@@ -1445,7 +1445,7 @@ dependencies = [
 [[package]]
 name = "openvault-memlock"
 version = "0.0.1"
-source = "git+https://github.com/danjboyd/OpenVault?rev=83af9b74204693ece874d1d817b804d12accaf88#83af9b74204693ece874d1d817b804d12accaf88"
+source = "git+https://github.com/danjboyd/OpenVault?rev=e1a5863a44015b81abf9ba28ec9047d22b854762#e1a5863a44015b81abf9ba28ec9047d22b854762"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",

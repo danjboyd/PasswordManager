@@ -13,8 +13,8 @@ publish = false
 
 [workspace.dependencies]
 # OpenVault's crates, pinned to one commit (spec, Architecture).
-crypto = { package = "openvault-crypto", git = "https://github.com/danjboyd/OpenVault", rev = "83af9b74204693ece874d1d817b804d12accaf88" }
-memlock = { package = "openvault-memlock", git = "https://github.com/danjboyd/OpenVault", rev = "83af9b74204693ece874d1d817b804d12accaf88" }
+crypto = { package = "openvault-crypto", git = "https://github.com/danjboyd/OpenVault", rev = "e1a5863a44015b81abf9ba28ec9047d22b854762" }
+memlock = { package = "openvault-memlock", git = "https://github.com/danjboyd/OpenVault", rev = "e1a5863a44015b81abf9ba28ec9047d22b854762" }
 vault-crypto = { path = "core/crypto-use" }
 vault-hello = { path = "core/hello" }
 vault-model = { path = "core/model" }

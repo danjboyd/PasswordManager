@@ -91,7 +91,7 @@ decides. The numbers match the spec's Open table.
 
 | Assumption | Result |
 | --- | --- |
-| `crypto` builds for Linux | **Yes.** OpenVault 83af9b7 with Rust 1.98.1 on Debian 13: `crypto` and `memlock` build and pass their tests. |
+| `crypto` builds for Linux | **Yes.** OpenVault 83af9b7 (now e1a5863) with Rust 1.98.1 on Debian 13: `crypto` and `memlock` build and pass their tests. |
 | Its needed parts build for WebAssembly | **Not as it stands.** `aws-lc-rs` needs a C library that `wasm32-unknown-unknown` doesn't have. X-Wing, XChaCha20-Poly1305, HKDF-SHA-512 and SHA-512/256 do compile there from the RustCrypto crates (compiled only, not run). Fallback: the spec's second provider, asked of OpenVault, needed by M4. |
 | `crypto` builds for iOS | **Not known.** `aws-lc-sys` needs Apple's `xcrun`, so this waits for a Mac. |
 | The other M0 proofs | Not run yet. They need Windows, a Mac, an iPhone or a server. |

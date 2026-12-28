@@ -1008,7 +1008,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 [[package]]
 name = "openvault-crypto"
 version = "0.0.1"
-source = "git+https://github.com/danjboyd/OpenVault?rev=83af9b74204693ece874d1d817b804d12accaf88#83af9b74204693ece874d1d817b804d12accaf88"
+source = "git+https://github.com/danjboyd/OpenVault?rev=e1a5863a44015b81abf9ba28ec9047d22b854762#e1a5863a44015b81abf9ba28ec9047d22b854762"
 dependencies = [
  "aes",
  "aws-lc-rs",
@@ -1026,7 +1026,7 @@ dependencies = [
 [[package]]
 name = "openvault-memlock"
 version = "0.0.1"
-source = "git+https://github.com/danjboyd/OpenVault?rev=83af9b74204693ece874d1d817b804d12accaf88#83af9b74204693ece874d1d817b804d12accaf88"
+source = "git+https://github.com/danjboyd/OpenVault?rev=e1a5863a44015b81abf9ba28ec9047d22b854762#e1a5863a44015b81abf9ba28ec9047d22b854762"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -1547,6 +1547,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyvec"
+version = "1.13.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
 name = "twofish"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1566,6 +1572,31 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
+name = "unicode-script"
+version = "0.5.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa04c955db05429d464c74d495c1ee677e1866e783a4c3747f9c0cef7756cabf"
+
+[[package]]
+name = "unicode-security"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d77c56c18e64402692271d77b6cd686a24aa9d3f66eaf185ca507858cae42d7d"
+dependencies = [
+ "unicode-normalization",
+ "unicode-script",
+]
 
 [[package]]
 name = "universal-hash"
@@ -1714,6 +1745,8 @@ name = "vault-store"
 version = "0.0.1"
 dependencies = [
  "rusqlite",
+ "unicode-normalization",
+ "unicode-security",
  "vault-crypto",
  "vault-model",
  "vault-send",
