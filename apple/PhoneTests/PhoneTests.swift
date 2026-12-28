@@ -362,7 +362,11 @@ final class PhoneTests: XCTestCase {
         /// Vault's suggestion, or else the key beside it, then Vault, then the entry.
         func choose(_ n: Int, suggested: Bool) {
             let ours = safari.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '— Vault'")).firstMatch
-            if suggested {
+            // Some days iOS offers it in a sheet of its own instead.
+            let sheet = safari.buttons["FillPasswordButton"].firstMatch
+            if suggested && sheet.exists {
+                sheet.tap()
+            } else if suggested {
                 XCTAssertTrue(ours.waitForExistence(timeout: 10), "Safari suggests Vault's entry")
                 ours.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             } else {
