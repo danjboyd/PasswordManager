@@ -14,6 +14,8 @@ struct ListScreen: View {
     private static let page = 60
 
     private var vault: VKVault { model.vault }
+    /// From before the first letter, so that no letter pays for the change.
+    private var fixed: Bool { typing || !search.isEmpty }
 
     var body: some View {
         let (some, edge) = start()
@@ -26,7 +28,9 @@ struct ListScreen: View {
                 if y > 60, searches, search.isEmpty, !typing { searches = false }
             }
             .onChange(of: top) {
-                if let first = some.first?.rows.first { withAnimation { reader.scrollTo(first.key, anchor: .bottom) } }
+                if let first = places(some.first?.rows ?? [], fixed: fixed).first {
+                    withAnimation { reader.scrollTo(first.id, anchor: .bottom) }
+                }
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
@@ -59,8 +63,8 @@ struct ListScreen: View {
             ForEach(sections, id: \.key) { s in
                 SectionLabel(words: heading(s), count: s.count, kind: s.isKind ? s.kind : nil)
                     .plainRow(Look.canvas).listRowSeparator(.hidden)
-                ForEach(s.rows, id: \.key) { r in
-                    row(r).onAppear { if r.key == edge { room *= 2 } }
+                ForEach(places(s.rows, fixed: fixed)) { p in
+                    row(p.row).onAppear { if p.row.key == edge { room *= 2 } }
                 }
             }
             if sections.isEmpty { nothing }

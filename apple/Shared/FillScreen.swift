@@ -16,6 +16,19 @@ struct More: View {
     }
 }
 
+/// A row and what the list knows it by.
+struct Place: Identifiable {
+    let id: String
+    let row: VKRow
+}
+
+/// Normally a list knows each row by its entry. While someone searches it's known
+/// by its position (`fixed`): then a letter gives the rows on the screen other
+/// words, where it would otherwise take them all away and make new ones.
+func places(_ rows: some Sequence<VKRow>, fixed: Bool) -> [Place] {
+    rows.enumerated().map { Place(id: fixed ? "\($0.offset)" : $0.element.key, row: $0.element) }
+}
+
 struct FillScreen: View {
     let vault: VKVault
     let pages: [String]
@@ -77,7 +90,7 @@ struct FillScreen: View {
                 .focused($typing).secretTyping().croField(focused: typing).padding(14)
                 .accessibilityIdentifier("fill-search").plainRow(Look.canvas).listRowSeparator(.hidden)
             if !search.isEmpty {
-                ForEach(found.prefix(More.most), id: \.key, content: row)
+                ForEach(places(found.prefix(More.most), fixed: true)) { row($0.row) }
                 if found.count > More.most { More(count: found.count - More.most) }
             } else if best.isEmpty {
                 Text("Nothing is saved for \(pages.first.map(host) ?? "this app"). Search if you know what you want.")
