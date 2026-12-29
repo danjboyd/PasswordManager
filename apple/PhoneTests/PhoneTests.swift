@@ -48,8 +48,8 @@ final class PhoneTests: XCTestCase {
     private func ready(_ e: XCUIElement) {
         XCTAssertTrue(e.waitForExistence(timeout: 20), "\(e)")
         for turn in 0..<6 {
-            // At its end, so that deleting reaches everything in it.
-            e.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+            // First at its end, so that deleting reaches everything in it.
+            if turn == 0 { e.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap() } else { e.tap() }
             if e.wait(for: \.isTyped, toEqual: true, timeout: 8) {
                 Thread.sleep(forTimeInterval: 0.3)
                 if e.isTyped { return }
@@ -201,6 +201,11 @@ final class PhoneTests: XCTestCase {
 
         // Swiping the sheet away asks about what was typed, and it comes back.
         app.buttons["New"].tap()
+        // The whole box takes a tap, also in its corner.
+        let box = app.textFields["new-4"]
+        XCTAssertTrue(box.waitForExistence(timeout: 10))
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.985, dy: 0.1)).tap()
+        XCTAssertTrue(box.wait(for: \.isTyped, toEqual: true, timeout: 20), "a tap in a field's corner")
         type("Gym", into: app.textFields["new-1"])
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["Go on typing"].waitForExistence(timeout: 5), "Cancel asks first")
