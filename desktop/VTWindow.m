@@ -43,7 +43,50 @@ VTFreePart(NSScreen *screen)
 {
   _dialog = [[n userInfo] objectForKey: TRDialogPanelKey];
   if (_dialog != nil)
-    VTBelongs(_dialog, self);
+    {
+      VTBelongs(_dialog, self);
+      /* Once it's there: the keyboard goes to its last button, if to nothing. */
+      [self performSelector: @selector(startDialog:) withObject: _dialog afterDelay: 0
+                    inModes: @[NSDefaultRunLoopMode, NSModalPanelRunLoopMode]];
+    }
+}
+
+- (void) startDialog: (NSWindow *)dialog
+{
+  TRDialog *d = [TRDialog shownDialogForWindow: self];
+  id has = [dialog firstResponder];
+
+  if (d == nil || dialog != _dialog || ![dialog isVisible])
+    return;
+  if (has == nil || has == dialog || has == [dialog contentView])
+    [dialog makeFirstResponder: [d.buttons lastObject]];
+}
+
+/* The box around a long text shows that it has the keyboard, as a field does. */
+- (void) ring: (id)view on: (BOOL)on
+{
+  NSView *v = [view isKindOfClass: [NSTextView class]] && ![view isFieldEditor] ? [view superview] : nil;
+
+  while (v != nil && ![v isKindOfClass: [TRBoxView class]])
+    v = [v superview];
+  if (v == nil || [((TRBoxView *)v).node hasTrellisState: @"typing"] == on)
+    return;
+  [((TRBoxView *)v).node setTrellisState: @"typing" active: on];
+  [(TRBoxView *)v setNeedsTrellisLayout];
+  [v setNeedsDisplay: YES];
+}
+
+- (BOOL) makeFirstResponder: (NSResponder *)r
+{
+  id before = [self firstResponder];
+  BOOL ok = [super makeFirstResponder: r];
+
+  if ([self firstResponder] != before)
+    {
+      [self ring: before on: NO];
+      [self ring: [self firstResponder] on: YES];
+    }
+  return ok;
 }
 
 /* GNUstep's own fills the whole screen, taskbar too, and doesn't come back. On

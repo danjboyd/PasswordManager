@@ -5,6 +5,10 @@
 use crate::{Builder, Error, Imported, Read, Result, count};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::sync_channel;
+use std::thread;
+use std::time::Duration;
 use vault_crypto::mac::CodeHash;
 use vault_crypto::sha512_256;
 use vault_model::{EntryId, Kind, VaultId, field};
@@ -99,14 +103,39 @@ pub fn read(text: &str) -> Result<Read> {
 /// The largest picture that's looked at, in points.
 pub const PICTURE: usize = 100_000_000;
 
-/// What the QR codes in a picture say, one on each line. None without any. It
-/// takes a byte for each point, 0 black and 255 white, row by row.
+/// Nobody waits longer than this for a picture. An ordinary one takes a tenth
+/// of a second, but one that's full of false corners takes hours.
+const PATIENCE: Duration = Duration::from_secs(4);
+/// Readers that nobody waits for any more. They can't be stopped.
+static LATE: AtomicUsize = AtomicUsize::new(0);
+
+/// What the QR codes in a picture say, one on each line. None without any, or
+/// if it takes too long. It takes a byte for each point, 0 black and 255 white,
+/// row by row.
 #[must_use]
 pub fn squares(grey: &[u8], width: usize) -> Option<Zeroizing<String>> {
     let height = grey.len().checked_div(width)?;
-    if height == 0 || grey.len() > PICTURE {
+    if height == 0 || grey.len() > PICTURE || LATE.load(Ordering::Relaxed) >= 3 {
         return None;
     }
+    let grey = Zeroizing::new(grey.to_vec());
+    let (say, hear) = sync_channel(0);
+    LATE.fetch_add(1, Ordering::Relaxed);
+    let started = thread::Builder::new().stack_size(8 << 20).spawn(move || {
+        let found = look(&grey, width, height);
+        drop(grey);
+        LATE.fetch_sub(1, Ordering::Relaxed);
+        // Nobody may be listening by now. Then the text is wiped here.
+        drop(say.send(found));
+    });
+    if started.is_err() {
+        LATE.fetch_sub(1, Ordering::Relaxed);
+        return None;
+    }
+    hear.recv_timeout(PATIENCE).ok().flatten()
+}
+
+fn look(grey: &[u8], width: usize, height: usize) -> Option<Zeroizing<String>> {
     let at = |x: usize, y: usize| {
         let i = y.saturating_mul(width).saturating_add(x);
         grey.get(i).copied().unwrap_or(255)

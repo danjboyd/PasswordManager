@@ -1566,6 +1566,8 @@ taken(VaultText *t)
       return [VKFolded(a.category) compare: VKFolded(b.category)];
     }];
   [first addObjectsFromArray: rest];
+  if ([want count] > 0 && _hasCategories)
+    [self gather: first];
   if (_draft != nil && !_showsDeleted)
     {
       VKRow *d = [VKRow new];
@@ -1581,6 +1583,29 @@ taken(VaultText *t)
       [first insertObject: d atIndex: 0];
     }
   _shown = first;
+}
+
+/* What a search found, with each category in one place. The best match stays
+ * first, so its category does too. */
+- (void) gather: (NSMutableArray *)rows
+{
+  NSMutableDictionary *parts = [NSMutableDictionary dictionary];
+  NSMutableArray *order = [NSMutableArray array];
+
+  for (VKRow *r in rows)
+    {
+      NSString *c = r.category ?: @"";
+
+      if (parts[c] == nil)
+        {
+          parts[c] = [NSMutableArray array];
+          [order addObject: c];
+        }
+      [parts[c] addObject: r];
+    }
+  [rows removeAllObjects];
+  for (NSString *c in order)
+    [rows addObjectsFromArray: parts[c]];
 }
 
 - (NSArray *) rows
@@ -2973,7 +2998,7 @@ knownAs(NSString *vault, NSString *person)
           p.role = (VKRole)m.role;
           p.isMe = m.is_this;
           p.hasName = m.name.length > 0;
-          p.name = p.isMe ? @"You" : p.hasName ? VKText(m.name) : @"Not named yet";
+          p.name = p.isMe ? @"You" : p.hasName ? VKText(m.name) : @"Someone you haven’t named";
           p.wasRecovered = m.was_recovered;
           if (p.role == VKRoleRecovery)
             {

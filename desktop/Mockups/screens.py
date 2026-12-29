@@ -181,7 +181,7 @@ SCREENS = {
   </dialog>"""),
     "09-recovery-used": screen(side("Engineering", only="Engineering"), card("Engineering", "3 passwords · 5 people", [
         notice("Your company used recovery today to let someone into this vault. If you don’t know why, ask your administrator.", small("I know why")),
-        person("Not named yet", "Owner, let in by recovery today", small("Name…"), small("Remove…")),
+        person("Someone you haven’t named", "Owner, let in by recovery today", small("Name…"), small("Remove…")),
     ] + ENGINEERING_LINES[:5], big("Rename…"), SPACE, big("Add someone…", "primary")),
         status="Recovery was used on Engineering.", button="See who"),
     "10-connect": screen(side(alone=True), card("Server", "Not connected", [

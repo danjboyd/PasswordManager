@@ -184,7 +184,7 @@ typedef NS_ENUM(NSInteger, VKRole) {
 
 @interface VKPerson : NSObject
 @property (readonly) NSString *code;         /* 20 letters; it isn't secret */
-@property (readonly) NSString *name;         /* "You", or "Not named yet" */
+@property (readonly) NSString *name;         /* "You", or "Someone you haven’t named" */
 @property (readonly) VKRole role;
 @property (readonly) BOOL isMe;
 @property (readonly) BOOL hasName;

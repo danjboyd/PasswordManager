@@ -458,7 +458,7 @@ withPeople(NSString *dir, NSString *tool)
   CHECK(until(^{ return [passwordOf(tom, @"Build") isEqual: @"s1"]; }));
   v = [tom vaultForKey: team];
   CHECK(!v.isOwner);
-  SAME([v.people[1] name], @"Not named yet");
+  SAME([v.people[1] name], @"Someone you haven’t named");
   CHECK([tom callPerson: [v.people[1] code] name: @"Ann" error: NULL]);
   SAME([[tom vaultForKey: team].people[1] name], @"Ann");
   e = await(^(VKDone k) { [tom renameVault: team to: @"Mine" done: k]; });

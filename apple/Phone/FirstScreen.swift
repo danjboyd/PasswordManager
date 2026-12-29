@@ -113,7 +113,7 @@ struct FirstScreen: View {
             Button("Start") { go(.start) }.buttonStyle(CroButton(family: .cinnabar))
             Button("Join another device of yours") { go(.join) }.buttonStyle(CroButton())
             Button("Restore a saved copy") { picks = true }.buttonStyle(CroButton())
-            Button("I lost my devices") { go(.recover) }.buttonStyle(CroButton())
+            Button("I lost my other devices") { go(.recover) }.buttonStyle(CroButton())
         }
     }
 

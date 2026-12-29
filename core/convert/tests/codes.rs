@@ -254,3 +254,13 @@ fn a_picture_of_two_codes() {
     assert!(codes::squares(&[255; 10_000], 100).is_none());
     assert!(codes::squares(&[], 0).is_none() && codes::squares(&[0; 5], 9).is_none());
 }
+
+/// Our fuzzer made this picture. Its false corners keep the QR library busy for
+/// half a minute, and larger ones for hours.
+#[test]
+fn a_picture_full_of_false_corners_is_given_up() {
+    let grey = include_bytes!("data/false-corners");
+    let start = std::time::Instant::now();
+    assert!(codes::squares(&grey[2..], 111).is_none());
+    assert!(start.elapsed().as_secs() < 10);
+}

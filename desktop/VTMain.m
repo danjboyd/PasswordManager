@@ -361,9 +361,10 @@ isTyping(id responder)
         {
           NSString *g = r.category;
 
-          /* Those without one come first, with no heading. */
-          if ([g length] > 0 && ![g isEqual: last])
-            [a addObject: g];
+          /* Those without one come first, with no heading, unless something
+             else matches a search better. */
+          if (![g isEqual: last] && ([g length] > 0 || last != nil))
+            [a addObject: [g length] > 0 ? g : @"Others"];
           last = g;
         }
       [a addObject: r];
@@ -1114,6 +1115,11 @@ inFours(NSString *number)
   id input = VTFind(l, @"input");
 
   [VTFind(l, @"key") setStringValue: VKFieldLabel(field)];
+  if (area)
+    for (NSView *b in [l subviews])
+      if ([b isKindOfClass: [TRBoxView class]])
+        [(TRBoxView *)b addConditionalStyle: @"border: 2px solid var(--tr-cro-ring, Highlight); padding: 5px 7px"
+                                       when: @"(-tr-state: typing)" error: NULL];
   if (area)
     [input setString: text];
   else
