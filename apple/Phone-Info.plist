@@ -5,7 +5,7 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Scans the code that a computer shows, to send it one password.</string>
+	<string>Scans the QR code of a site’s one-time codes, or the one a computer shows to get one password.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Unlocks your passwords, in place of typing the passphrase.</string>
 	<key>UIAppFonts</key>
