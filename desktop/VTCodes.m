@@ -1,8 +1,9 @@
 /* The card with every one-time code, and bringing codes in from pictures. */
 #import "VTMainPrivate.h"
 
-/* More rows than anyone reads would only make each second slow. */
-static const NSUInteger mostRows = 200;
+/* More rows than anyone reads would only make each second slow, and with a
+ * search each letter, for which every row is made anew. */
+static const NSUInteger mostOfAll = 200, mostFound = 25;
 
 /* What's left of a code's time, as a piece of a circle. */
 @implementation VTClock
@@ -119,6 +120,7 @@ VTIsPicture(NSString *path)
   TRBoxView *lines = VTFind(card, @"lines");
   NSArray *rows = [_vault codesMatching: nil];
   BOOL searching = [[_vault search] length] > 0;
+  NSUInteger mostRows = searching ? mostFound : mostOfAll;
 
   _codeRows = [NSMutableArray array];
   if ([rows count] == 0 && searching)
@@ -135,7 +137,7 @@ VTIsPicture(NSString *path)
   for (VKCode *c in [rows count] > mostRows ? [rows subarrayWithRange: NSMakeRange(0, mostRows)] : rows)
     [lines addSubview: [self lineForCode: c]];
   if ([rows count] > mostRows)
-    [lines addSubview: [self sentence: [NSString stringWithFormat: @"%lu more. Search to find them.",
+    [lines addSubview: [self sentence: [NSString stringWithFormat: searching ? @"%lu more. Type more to find them." : @"%lu more. Search to find them.",
       (unsigned long)([rows count] - mostRows)]]];
   f = [self footOf: card made: @"codes-foot"];
   VTAim(f, self, 0);

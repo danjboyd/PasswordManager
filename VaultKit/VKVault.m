@@ -223,6 +223,7 @@ NSString *const VKCodeAdvice = @"A code in the same vault as its password still 
   NSTimeInterval _until;      /* when to look again: 0 for one that counts, -1 for now */
   NSInteger _lasts;
 }
+@synthesize text = _text, left = _left, part = _part;
 
 - (instancetype) initWithRow: (VKRow *)row vault: (VKVault *)vault
 {
@@ -238,8 +239,18 @@ NSString *const VKCodeAdvice = @"A code in the same vault as its password still 
 - (void) forget
 {
   _until = -1;
-  [self refresh];
 }
+
+/* A search can find a thousand. Only those that are shown are worked out. */
+- (void) ready
+{
+  if (_until < 0)
+    [self refresh];
+}
+
+- (NSString *) text { [self ready]; return _text; }
+- (NSInteger) left { [self ready]; return _left; }
+- (double) part { [self ready]; return _part; }
 
 - (void) refresh
 {

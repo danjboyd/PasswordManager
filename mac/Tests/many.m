@@ -164,6 +164,15 @@ timeApp(VMApp *app, NSString *keyFile)
     [app.main copyMain: nil];
     check([app.main.card.key isEqual: r.key], @"but a command acts on what's chosen now");
   }
+  {
+    VMCodes *codes = [[VMCodes alloc] initWithVault: v];
+
+    [[codes window] orderFront: nil];
+    check([codes.list numberOfRows] == 1000, @"1,000 of them have a one-time code");
+    typeInto(codes.searchField, (id<NSControlTextEditingDelegate>)codes, [codes window], @"place 1235", @"the codes");
+    check([codes.list numberOfRows] == 1, @"and the search finds one");
+    [codes clear];
+  }
   printf("      the app uses %.0f MB, and %.0f at most%s\n", megabytes(), peak(),
          mostBefore > 0 ? ", with a recording" : "");
   searchOften(app.main.searchField, (id<NSControlTextEditingDelegate>)app.main, w, @"place 1234", @"the app");

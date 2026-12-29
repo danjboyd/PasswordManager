@@ -837,6 +837,12 @@ final class PhoneTests: XCTestCase {
         let typing = whileTyping()
         XCTAssertTrue(app.buttons["row-Place 1234"].waitForExistence(timeout: 10))
         picture("80-many")
+        let before = stalls()
+        app.buttons["tab-Codes"].tap()
+        XCTAssertTrue(app.buttons["code-Place 0000"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 4)
+        let codes = stalls()
+        picture("80-many-codes")
         app.terminate()
 
         open(["VAULT_FILL": "https://place1234.example/in", "VAULT_TYPES": "place 4321"])
@@ -847,7 +853,7 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(app.buttons["fill-Place 4321"].waitForExistence(timeout: 10))
         let filling = stalls()
         picture("81-many-fill")
-        let words = "opening \(opening), searching \(typing), filling \(filling), searching there \(fillTyping), by letter \(letters)"
+        let words = "opening \(opening), searching \(typing), before the codes \(before), after them \(codes), filling \(filling), searching there \(fillTyping), by letter \(letters)"
         let a = XCTAttachment(string: words)
         a.name = "82-times"
         a.lifetime = .keepAlways
