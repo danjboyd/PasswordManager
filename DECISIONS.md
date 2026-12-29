@@ -759,7 +759,7 @@ On Linux a letter in the search took 260 ms of processor time on the screen with
 
 At every scale but 100, 150 and 200%, letters on the codes screen got bolder with each second, and on Windows the seconds stood on top of each other.
 
-- **The cause** is in GNUstep's `NSView`. It checks whether all that had to be drawn again is covered, and compares almost exactly. Places converted between views differ by a rounding error at 125%, so some labels counted as unfinished and were drawn again without what's behind them. `desktop/VTDraw.m` lets a hundredth of a point pass. It can go when GNUstep does the same.
+- **The cause** is in GNUstep's `NSView`. It checks whether all that had to be drawn again is covered, and compares almost exactly. Places converted between views differ by a rounding error at 125%, so some labels counted as unfinished and were drawn again without what's behind them. `desktop/VTDraw.m` lets a hundredth of a point pass. GNUstep's gui 0.33 has a fix of its own, so the file can go when the toolchain has that version (it has 7892137b, 0.32).
 - **The bottom of a "p" in the search field was cut off,** at 100% by one dot. Cromatica made the strip as high as ascender and descender, which is less than a line. That's in `.github/cromatica-windows.patch` until the theme has it.
 - **The test** is `desktop/Tests/drawn.sh`: seven scales, each compared with itself nine seconds later. The version before fails it at all six above 100%.
 

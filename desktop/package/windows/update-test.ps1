@@ -19,7 +19,7 @@ Copy-Item "$here\dist\update-test\packages\*.msi" $dir; Get-ChildItem $dir | Sel
 $made = (Get-ChildItem "$here\dist\update-test\packages\*0.0.2*.update-feed.json").FullName
 & $python "$up\update-test.py" feed $made "$dir\feed.json" "http://127.0.0.1:8123"; if ($LASTEXITCODE) { throw "no feed" }
 $seed | & $python "$up\sign-feed.py" "$dir\feed.json" $dir; if ($LASTEXITCODE) { throw "not signed" }
-$web = Start-Process $python -ArgumentList "-m http.server 8123 --bind 127.0.0.1 --directory $dir" -PassThru -WindowStyle Hidden
+$web = Start-Process $python -ArgumentList "-m http.server 8123 --bind 127.0.0.1 --directory $dir" -PassThru -WindowStyle Hidden -RedirectStandardError "$dir\web.txt"
 try {
   $first = (Get-ChildItem "$dir\*0.0.1*.msi").FullName
   $p = Start-Process msiexec -ArgumentList "/i `"$first`" /qn /l*v `"$Out\update-first.txt`"" -Wait -PassThru

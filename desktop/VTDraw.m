@@ -5,7 +5,8 @@
  * from one view to another differ by a rounding error. Some views then counted
  * as unfinished and were drawn a second time without what is behind them: letters
  * got bolder with each second, and a changed number stood on the old one.
- * Here a hundredth of a point is no difference. */
+ * Here a hundredth of a point is no difference. GNUstep's gui 0.33 has this right:
+ * this file can go when we build with that. */
 #import <AppKit/AppKit.h>
 #import "VTAlone.h"
 

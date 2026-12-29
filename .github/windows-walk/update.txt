@@ -1,5 +1,5 @@
 # After update-test.ps1 installed 0.0.1, with the vault that the walk made.
-run $l = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter Vault.lnk; Start-Process $l[0].FullName
+run $global:l = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter Vault.lnk; Start-Process $global:l[0].FullName
 wait 12000
 vault
 place 40,10,902,700
@@ -15,6 +15,30 @@ shot u2-card
 win 819,314
 wait 3000
 shot u3-found
+# One that was changed on the way is fetched and refused.
+run $global:new = (Get-ChildItem C:\updates\*0.0.2*.msi).FullName; Copy-Item $global:new C:\updates\whole; $b = [IO.File]::ReadAllBytes($global:new); $b[$b.Length - 5000] = $b[$b.Length - 5000] -bxor 1; [IO.File]::WriteAllBytes($global:new, $b); "changed one byte of $($b.Length)"
+win 819,314
+wait 8000
+shot u3-refused
+run Get-ChildItem -Recurse "$env:LOCALAPPDATA\VaultUpdate" | Select-Object Name, Length | Out-String; Get-Content "$env:LOCALAPPDATA\VaultUpdate\update-state.json"
+must (Get-Content C:\updates\web.txt | Select-String "GET /.*0\.0\.2.*msi").Count -ge 1
+must !(Get-Content -Raw -ErrorAction SilentlyContinue "$env:LOCALAPPDATA\VaultUpdate\update-state.json" | Select-String readyToApply)
+must (Get-Process gp-update-helper, msiexec -ErrorAction SilentlyContinue | Where-Object ProcessName -EQ gp-update-helper) -eq $null
+# As it should be, and Vault again.
+run Get-Process Vault | Stop-Process; Copy-Item C:\updates\whole $global:new; Start-Process $global:l[0].FullName
+wait 12000
+vault
+place 40,10,902,700
+keys invented passphrase{ENTER}
+wait 4500
+keys {F10}
+# The menu opens in its right-hand column.
+keys {LEFT}{DOWN}{DOWN}{DOWN}{RIGHT}{DOWN}{DOWN}
+keys {ENTER}
+wait 1000
+win 819,314
+wait 3000
+shot u3-again
 win 819,314
 wait 8000
 shot u4-ready
