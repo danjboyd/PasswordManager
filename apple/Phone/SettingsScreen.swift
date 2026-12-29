@@ -51,7 +51,7 @@ struct SettingsScreen: View {
                 }
                 tap("Save an encrypted copy", vault.hasSavedCopy ? "You saved one" : "Your recovery code opens it, without any server", save)
                 section("Passwords")
-                tap("Bring in a file", "KeePass, or CSV from another password manager") { picks = true }
+                tap("Bring in a file", "KeePass, CSV, or GNOME Authenticator’s backup") { picks = true }
                 tap("Recently deleted", "Kept for a while, then gone") { vault.showsDeleted = true; words = "They’re in the Vault tab now."; model.look() }
                 section("About")
                 RowView(title: "Vault", under: "Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").plainRow()

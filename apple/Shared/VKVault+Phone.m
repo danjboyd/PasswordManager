@@ -242,17 +242,33 @@ telling(Told done)
 
 + (BOOL) phNeedsPassword: (NSString *)path { return [self fileNeedsPassword: path]; }
 
+static NSString *
+told(VKReport *r, NSError *e)
+{
+  if (r == nil)
+    return [e localizedDescription] ?: @"That didn’t work.";
+  return [[r.summary arrayByAddingObjectsFromArray: r.lines] componentsJoinedByString: @"\n"];
+}
+
 - (void) phBringIn: (NSString *)path password: (NSString *)password done: (Told)done
 {
   [self importFile: path password: password done: ^(VKReport *r, NSError *e) {
-    if (r == nil)
-      {
-        done([e localizedDescription] ?: @"That didn’t work.");
-        return;
-      }
-    done([[@[[NSString stringWithFormat: @"%ld added, %ld already here.", (long)r.added, (long)r.already]]
-      arrayByAddingObjectsFromArray: r.lines] componentsJoinedByString: @"\n"]);
+    done(told(r, e));
   }];
+}
+
+- (NSArray *) phCodes: (NSString *)words { return [self codesMatching: words]; }
+
+- (BOOL) phCopyCode: (VKCode *)code
+{
+  NSError *e = nil;
+
+  return [self phOK: [self copyCode: code error: &e] error: e];
+}
+
+- (void) phBringInCodes: (NSString *)text done: (Told)done
+{
+  [self importCodes: text done: ^(VKReport *r, NSError *e) { done(told(r, e)); }];
 }
 
 - (void) phChangePassphrase: (NSString *)old to: (NSString *)p done: (Told)done
@@ -384,6 +400,8 @@ telling(Told done)
 
   if (c == nil)
     return @"Vault doesn’t know this kind of code";
+  if (left == 0)
+    return @"Copy gives a new code each time";
   return [NSString stringWithFormat: @"%@ %@   %ld s", [c substringToIndex: [c length] / 2],
     [c substringFromIndex: [c length] / 2], (long)left];
 }

@@ -221,6 +221,37 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(app.buttons["New"].waitForExistence(timeout: 20))
     }
 
+    /// One-time codes: scanned, shown with their time, and copied. The codes are
+    /// RFC 4226's own.
+    func testCodes() throws {
+        let scan = "/tmp/vault-code-\(UUID().uuidString).png"
+        start("codes", environment: ["VAULT_SCAN": scan])
+        makeVault()
+        app.buttons["tab-Codes"].tap()
+        picture("90-no-codes")
+        app.buttons["Add"].tap()
+        try draw("otpauth://totp/Invented%20Books:anna?secret=MFRGGZDFMZTWQ2LK&issuer=Invented%20Books", at: scan)
+        let report = app.staticTexts["codes-report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 40))
+        XCTAssertTrue(report.label.contains("1 code was added."), report.label)
+        picture("91-code-added")
+        try draw("otpauth://hotp/Old%20Token:7?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=1", at: scan)
+        app.buttons["Scan another"].tap()
+        XCTAssertTrue(report.waitForExistence(timeout: 40))
+        XCTAssertTrue(report.label.contains("1 code was added."), report.label)
+        app.buttons["Done"].tap()
+        let counts = app.buttons["code-Old Token"], runs = app.buttons["code-Invented Books"]
+        XCTAssertTrue(counts.waitForExistence(timeout: 10) && runs.exists)
+        XCTAssertEqual((runs.value as? String)?.count, 11, "six digits, apart")
+        counts.tap()
+        XCTAssertTrue(counts.wait(for: \.said, toEqual: "2 8 7 0 8 2", timeout: 10), counts.said)
+        counts.tap()
+        XCTAssertTrue(counts.wait(for: \.said, toEqual: "3 5 9 1 5 2", timeout: 10), counts.said)
+        picture("92-codes")
+        tabs.vault.tap()
+        XCTAssertTrue(app.buttons["row-Old Token"].waitForExistence(timeout: 10))
+    }
+
     private func starting(_ words: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
     }
@@ -1028,5 +1059,6 @@ final class PhoneTests: XCTestCase {
 }
 
 private extension XCUIElement {
+    var said: String { value as? String ?? "" }
     var isTyped: Bool { (value(forKey: "hasKeyboardFocus") as? Bool) ?? false }
 }

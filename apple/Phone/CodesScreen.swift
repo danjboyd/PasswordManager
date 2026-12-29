@@ -1,0 +1,186 @@
+// Every one-time code, with its time: a tap copies it. And adding one with the
+// camera or from a picture.
+import PhotosUI
+import SwiftUI
+
+struct CodesScreen: View {
+    let top: Int
+    let open: (String) -> Void
+    @EnvironmentObject private var model: Model
+    @State private var search = ""
+    @State private var codes: [VKCode] = []
+    @State private var adds = false
+    @FocusState private var typing: Bool
+
+    private var vault: VKVault { model.vault }
+
+    var body: some View {
+        ScrollViewReader { reader in
+            List {
+                ForEach(codes, id: \.row.key) { row($0) }
+                if codes.isEmpty { nothing }
+            }
+            .listStyle(.plain).environment(\.defaultMinListRowHeight, 10)
+            .scrollContentBackground(.hidden).background(Look.canvas)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: top) { if let f = codes.first { Look.moving { reader.scrollTo(f.row.key, anchor: .bottom) } } }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                VStack(spacing: 0) {
+                    Header(title: "Codes") {
+                        Button("Add") { adds = true }.buttonStyle(CroButton(family: .cinnabar))
+                            .accessibilityHint("Adds a one-time code with the camera or from a picture")
+                    }
+                    // With a few there's nothing to look for.
+                    if codes.count > 6 || !search.isEmpty || typing { field }
+                }
+            }
+        }
+        .sheet(isPresented: $adds) { AddCodes().environmentObject(model) }
+        .onAppear(perform: look)
+        .onChange(of: model.changes) { look() }
+        .onChange(of: model.isOpen) { _, open in if !open { search = ""; codes = [] } }
+    }
+
+    private func look() { codes = vault.isUnlocked ? vault.codes(matching: search) : [] }
+
+    private func row(_ c: VKCode) -> some View {
+        Button { if vault.copy(code: c) { UIImpactFeedbackGenerator(style: .light).impactOccurred() } } label: {
+            TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: 1)) { _ in CodeRow(code: c.now(), under: vault.under(c.row)) }
+        }
+        .buttonStyle(RowTap()).plainRow().id(c.row.key)
+        .accessibilityIdentifier("code-\(c.row.title)")
+        .accessibilityHint("Copies the code")
+        .accessibilityAction(named: "Open") { open(c.row.key) }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) { Button("Open") { open(c.row.key) }.tint(Color(0x195D6C, 0x226F80)) }
+        .contextMenu { Button("Open", systemImage: "arrow.right") { open(c.row.key) } }
+    }
+
+    private var field: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Look.quiet).accessibilityHidden(true)
+            TextField("Search the codes", text: Binding(get: { search }, set: { search = $0; look(); vault.userIsHere() }))
+                .focused($typing).secretTyping().submitLabel(.search).accessibilityIdentifier("code-search")
+            if !search.isEmpty {
+                Button { search = ""; look() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Look.quiet) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear")
+            }
+        }
+        .font(Look.text(17)).padding(.horizontal, 12).frame(minHeight: 40)
+        .background(Look.row)
+        .overlay { Rectangle().stroke(typing ? Look.focus : Look.rule, lineWidth: typing ? 2 : 1) }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .background(Look.band)
+    }
+
+    private var nothing: some View {
+        Text(search.isEmpty ? "Codes from your logins show up here. Vault makes them itself, like Google Authenticator. Tap Add to scan the QR code a site shows."
+             : "No code matches “\(search)”.")
+            .font(Look.text(16)).foregroundStyle(Look.quiet).padding(24)
+            .plainRow(Look.canvas).listRowSeparator(.hidden)
+    }
+}
+
+private extension VKCode {
+    func now() -> VKCode { refresh(); return self }
+}
+
+private struct CodeRow: View {
+    let code: VKCode, under: String
+    @Environment(\.dynamicTypeSize) private var letters
+    @ScaledMetric private var size: CGFloat = 18
+
+    var body: some View {
+        // In the largest letters the code goes below the name.
+        let beside = letters.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 12))
+        beside {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(code.row.title).font(Look.text(17)).foregroundStyle(Look.ink)
+                if !under.isEmpty { Text(under).font(Look.text(14, .regular, .footnote)).foregroundStyle(Look.quiet) }
+            }
+            .lineLimit(2)
+            if !letters.isAccessibilitySize { Spacer(minLength: 8) }
+            HStack(spacing: 8) {
+                Text(code.text).font(Look.text(24, .medium, .title2)).monospacedDigit().foregroundStyle(Look.ink)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                if code.left > 0 {
+                    Slice(part: code.part).fill(code.part > 0.2 ? Color(0x195D6C, 0x7FC4D0) : Color(0xA42314, 0xF08A7C))
+                        .overlay { Circle().stroke(Look.quiet, lineWidth: 1) }.frame(width: size, height: size)
+                    Text("\(code.left) s").font(Look.text(14, .regular, .footnote)).monospacedDigit().foregroundStyle(Look.quiet)
+                        .frame(minWidth: size * 1.7, alignment: .trailing)
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 7)
+        .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(code.row.title)
+        // Digit by digit, and without the seconds: they'd be read again and again.
+        .accessibilityValue(code.text.first?.isNumber == true ? code.text.filter(\.isNumber).map(String.init).joined(separator: " ") : code.text)
+    }
+}
+
+/// What's left of a code's time.
+private struct Slice: Shape {
+    let part: Double
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let mid = CGPoint(x: r.midX, y: r.midY)
+        p.move(to: mid)
+        p.addArc(center: mid, radius: r.width / 2, startAngle: .degrees(-90), endAngle: .degrees(-90 - 359.9 * min(1, max(0, part))), clockwise: true)
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Scan one code after the other: Google Authenticator shows several when
+/// there are many.
+private struct AddCodes: View {
+    @EnvironmentObject private var model: Model
+    @Environment(\.dismiss) private var dismiss
+    @State private var said = ""
+    @State private var turn = 0
+    @State private var looks = true
+    @State private var picked: PhotosPickerItem?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Add a one-time code").font(Look.text(24, .medium, .title2)).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("Done") { dismiss() }.buttonStyle(CroButton())
+                }
+                if looks {
+                    Scanner(found: take).id(turn).frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 10))
+                } else {
+                    Text(said).font(Look.text(17)).accessibilityIdentifier("codes-report")
+                    Button("Scan another") { said = ""; turn += 1; looks = true }.buttonStyle(CroButton(family: .petrol))
+                }
+                PhotosPicker(selection: $picked, matching: .images) { Text("Use a picture") }.buttonStyle(CroButton())
+                Text("Point the camera at the QR code a site shows when you turn on codes there.")
+                Text("From Google Authenticator: choose Transfer accounts there, then Export, and scan each code. It has to be on another phone’s screen; from this one, use a picture. GNOME Authenticator’s backup comes in under Settings, Bring in a file.")
+            }
+            .font(Look.text(16)).foregroundStyle(Look.ink).padding(20)
+        }
+        .background(Look.canvas)
+        .onChange(of: picked) { _, p in
+            guard let p else { return }
+            picked = nil
+            Task {
+                let i = (try? await p.loadTransferable(type: Data.self)).flatMap { CIImage(data: $0) }
+                let text = i.map { Codes.all($0) } ?? ""
+                if text.isEmpty { say("There’s no QR code in that picture.") } else { take(text) }
+            }
+        }
+        .onChange(of: model.isOpen) { _, open in if !open { dismiss() } }
+    }
+
+    private func say(_ words: String) { said = words; looks = false }
+
+    private func take(_ text: String) {
+        model.vault.userIsHere()
+        model.vault.bringIn(codes: text) { say($0) }
+    }
+}

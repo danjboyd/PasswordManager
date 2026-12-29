@@ -62,6 +62,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL) phNeedsPassword: (NSString *)path NS_SWIFT_NAME(needsPassword(_:));
 - (void) phBringIn: (NSString *)path password: (NSString *)password done: (void (^)(NSString *report))done
   NS_SWIFT_NAME(bringIn(path:password:done:));
+- (NSArray<VKCode *> *) phCodes: (NSString *)words NS_SWIFT_NAME(codes(matching:));
+- (BOOL) phCopyCode: (VKCode *)code NS_SWIFT_NAME(copy(code:));
+/* What QR codes say, one on each line. */
+- (void) phBringInCodes: (NSString *)text done: (void (^)(NSString *report))done NS_SWIFT_NAME(bringIn(codes:done:));
 - (void) phChangePassphrase: (NSString *)old to: (NSString *)passphrase done: (void (^)(NSString *problem))done
   NS_SWIFT_NAME(changePassphrase(from:to:done:));
 /* The key is nil after a problem. */

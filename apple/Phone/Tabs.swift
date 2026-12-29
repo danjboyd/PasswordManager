@@ -1,12 +1,13 @@
-// The three places of the app. TabView and NavigationStack do the work under
+// The four places of the app. TabView and NavigationStack do the work under
 // our own bars, so each tab keeps its place and going back is the system's.
 import SwiftUI
 
 enum Place: String, CaseIterable {
-    case vault = "Vault", health = "Health", settings = "Settings"
+    case vault = "Vault", codes = "Codes", health = "Health", settings = "Settings"
     var symbol: String {
         switch self {
         case .vault: "lock.rectangle"
+        case .codes: "clock"
         case .health: "heart"
         case .settings: "gearshape"
         }
@@ -65,6 +66,7 @@ struct Tabs: View {
     @ViewBuilder private func screen(_ p: Place) -> some View {
         switch p {
         case .vault: ListScreen(top: tops[p] ?? 0) { go(p, $0) }
+        case .codes: CodesScreen(top: tops[p] ?? 0) { go(p, $0) }
         case .health: HealthScreen(top: tops[p] ?? 0) { go(p, $0) }
         case .settings: SettingsScreen(top: tops[p] ?? 0) { go(p, $0) }
         }

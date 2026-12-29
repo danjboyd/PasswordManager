@@ -311,6 +311,12 @@ enum Codes {
         return d?.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString }.first
     }
 
+    /// Everything the codes in a picture say, one on each line.
+    static func all(_ image: CIImage) -> String {
+        let d = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+        return (d?.features(in: image) ?? []).compactMap { ($0 as? CIQRCodeFeature)?.messageString }.joined(separator: "\n")
+    }
+
     static func draw(_ text: String) -> CGImage? {
         let f = CIFilter.qrCodeGenerator()
         f.message = Data(text.utf8)
