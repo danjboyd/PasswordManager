@@ -53,6 +53,9 @@ struct Tabs: View {
             .overlay(alignment: .top) { Look.rule.frame(height: 0.5) }
         }
         .background(Touches { model.vault.userIsHere() })
+        #if DEBUG
+        .task { await walk() }
+        #endif
         .sheet(item: $model.sending) { SendSheet(sending: $0) }
         .onChange(of: model.link, initial: true) { _, link in
             guard let link else { return }
@@ -71,6 +74,20 @@ struct Tabs: View {
         case .settings: SettingsScreen(top: tops[p] ?? 0) { go(p, $0) }
         }
     }
+
+    #if DEBUG
+    /// For apple/Memory/alone.sh, where nobody taps: every tab, then an entry.
+    /// It shows its password by itself there.
+    private func walk() async {
+        guard ProcessInfo.processInfo.environment["VAULT_ALONE"] != nil else { return }
+        for p in [Place.codes, .health, .settings, .vault] {
+            try? await Task.sleep(for: .seconds(2))
+            place = p
+        }
+        try? await Task.sleep(for: .seconds(1))
+        go(.vault, model.vault.rows.first?.key)
+    }
+    #endif
 
     /// What the way back is called.
     private func before(_ key: String, in p: Place) -> String {

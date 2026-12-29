@@ -16,7 +16,7 @@ import time
 
 WORDS = ["Planted-Alpha-7731", "Planted Title Charlie", "planted-user-delta", "planted-echo.test",
          "Planted note foxtrot", "Planted-Passphrase-golf", "Planted-Mistyped-kilo"]
-
+NAMES = WORDS[1:4]
 
 DEVICES = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices")
 
@@ -43,8 +43,12 @@ def look(history=True):
     told = {}
     if not history:
         return out
+    # Apple's test library leaves names all over, and asking who made each takes
+    # many minutes. alone.sh looks for names without it.
+    tests = " 0 more in what the test wrote" not in said
     for at, word, what in re.findall(r"^AT (\S+) word (\d+) (.*)$", said, re.M):
-        told.setdefault(word, []).append((at, what))
+        if not (tests and WORDS[int(word)] in NAMES):
+            told.setdefault(word, []).append((at, what))
     for word, places in told.items():
         for at, what in places[3:]:
             out += f"\n--- {WORDS[int(word)]} at {at}, {what}\n"

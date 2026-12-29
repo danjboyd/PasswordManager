@@ -53,6 +53,9 @@ struct EntryScreen: View {
             }
         }
         .accessibilityAction(.escape) { keep(); dismiss() }
+        #if DEBUG
+        .onAppear { if ProcessInfo.processInfo.environment["VAULT_ALONE"] != nil { shown.insert(VKField.password.rawValue) } }
+        #endif
         .onAppear { if fresh == nil, !vault.showsDeleted { fresh = vault.waitingPassword(forKey: key) } }
         .onDisappear {
             keep()

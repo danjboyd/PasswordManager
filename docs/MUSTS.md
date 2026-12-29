@@ -18,7 +18,7 @@ runs one.
 | Both signatures verify | Test | `a_header_needs_both_signatures_and_its_label`: either half wrong is refused |
 | Every encryption binds its context | Test | `contents_open_only_where_they_belong`; the vectors, which the separate Python reader opens too |
 | Every signed message starts with a label | Test | `a_header_needs_both_signatures_and_its_label` for revisions. Labels are in `core/verify/src` |
-| Keys and opened secrets are in locked memory and wiped | Test | `nothing_planted_is_in_files_or_in_memory_after_locking`; for the apps, `desktop/Tests/memory`, `mac/Tests/leftovers.sh`, and `testNothingLeftInMemory` in Apple's simulator. **Gap:** a real iPhone |
+| Keys and opened secrets are in locked memory and wiped | Test | `nothing_planted_is_in_files_or_in_memory_after_locking`; for the apps, `desktop/Tests/memory`, `mac/Tests/leftovers.sh`, and `testNothingLeftInMemory` and `apple/Memory/alone.sh` in Apple's simulator. **Gap:** a real iPhone |
 | The pairing secret works once, lasts 10 minutes, and isn't sent to the server | Test | `a_pairing_code_works_once_and_not_after_ten_minutes`, `pairing_resists_the_server` |
 | The server needs no other header fields | Test | FORMAT.md section 5; the server is tested with sealed contents only |
 | Merging gives the same in any order, grouping and repetition | Test | `devices_end_identical_and_lose_nothing`: a million histories in every build, over 50 million so far |

@@ -3,7 +3,8 @@
 # locking when Apple's test library isn't in it. That library leaves words there
 # itself, so testNothingLeftInMemory has to tell them apart from Vault's. Here
 # there's nothing to tell apart: every word that's found counts.
-# It covers less than the test: the vault opens, shows its list, and locks.
+# The vault opens, every tab is shown, then an entry with its password, and it
+# locks there. The test does more: it types, copies and tries a wrong passphrase.
 # look.py answers on PORT.
 set -eu
 id=$1; port=$2; vault=$3
@@ -25,7 +26,7 @@ for i in 1 2 3 4 5; do
   rm -f "$d/pass.lock"
   SIMCTL_CHILD_VAULT_FILE=$VAULT_FILE SIMCTL_CHILD_VAULT_ALONE=$d/pass SIMCTL_CHILD_MallocStackLogging=lite \
     xcrun simctl launch "$id" $app >/dev/null
-  sleep 20
+  sleep 25
   curl -sS --max-time 300 "http://127.0.0.1:$port/lab/count" >"$d/open"
   [ "$i" -gt 1 ] || xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-open.png" 2>/dev/null
   touch "$d/pass.lock"
@@ -33,8 +34,8 @@ for i in 1 2 3 4 5; do
   curl -sS --max-time 900 "http://127.0.0.1:$port/lab/look" >"$d/locked"
   [ "$i" -gt 1 ] || xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-locked.png" 2>/dev/null
   grep -E 'Planted|planted|READ|FAIL' "$d/open" | head -9 | sed "s/^/ alone $i, open: /"
-  if ! grep -qE '^[1-9][0-9]* Planted Title Charlie' "$d/open"; then
-    echo " FAIL alone $i: the name isn't found while it's shown, so this shows nothing"; bad=1
+  if ! grep -qE '^[1-9][0-9]* Planted Title Charlie' "$d/open" || ! grep -qE '^[1-9][0-9]* Planted-Alpha' "$d/open"; then
+    echo " FAIL alone $i: the name and password aren't found while they're shown, so this shows nothing"; bad=1
   elif ! grep -q '^READ ' "$d/locked"; then
     echo " FAIL alone $i: it couldn't look"; cat "$d/locked"; bad=1
   elif ! grep -q ' 0 more in what the test wrote' "$d/locked"; then

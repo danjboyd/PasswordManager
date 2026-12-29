@@ -919,8 +919,11 @@ final class PhoneTests: XCTestCase {
         XCTAssertFalse(said.contains("BAD "), said)
     }
 
-    /// Uses the app as a person would, locks it, and looks for names, sites and
-    /// passwords in all of its memory.
+    /// Uses the app as a person would, locks it, and looks for passwords, notes
+    /// and passphrases in all of its memory. Not for names: this test library
+    /// writes down what's on the screen, in the app's own memory, and pieces of
+    /// that can't be told from the app's. apple/Memory/alone.sh looks for names
+    /// too, without this library.
     func testNothingLeftInMemory() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["VAULT_LOOKS"] != nil, "nobody looks here")
         let pass = "Planted-Passphrase-golf"
@@ -938,13 +941,14 @@ final class PhoneTests: XCTestCase {
         // It may stay on the clipboard for 30 seconds, but no longer.
         Thread.sleep(forTimeInterval: max(0, 45 + copied.timeIntervalSinceNow))
 
+        let names = ["Planted Title Charlie", "planted-user-delta", "planted-echo.test"]
         var bad: [String] = []
         func lockAndLook(_ when: String) {
             tabs.settings.tap()
             app.buttons["Lock now"].tap()
             XCTAssertTrue(app.secureTextFields["secret-0"].waitForExistence(timeout: 5))
             Thread.sleep(forTimeInterval: 3)
-            bad += left(when).filter { $0.value > 0 }.map { "\(when): \($0.key) \($0.value) times" }
+            bad += left(when).filter { $0.value > 0 && !names.contains($0.key) }.map { "\(when): \($0.key) \($0.value) times" }
         }
         lockAndLook("locked")
         type(pass + "\n", into: app.secureTextFields["secret-0"])
@@ -953,7 +957,7 @@ final class PhoneTests: XCTestCase {
         type("Planted-Mistyped-kilo\n", into: app.secureTextFields["secret-0"])
         XCTAssertTrue(app.staticTexts["problem"].waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 3)
-        bad += left("refused").filter { $0.value > 0 }.map { "refused: \($0.key) \($0.value) times" }
+        bad += left("refused").filter { $0.value > 0 && !names.contains($0.key) }.map { "refused: \($0.key) \($0.value) times" }
         XCTAssertEqual(bad.sorted(), [])
     }
 
