@@ -15,7 +15,12 @@ enum { piece = 1 << 20, longest = 512 };
  * or, in a longer list, like: Button, identifier: 'field-5', label: 'Site', value: mail.example,
  * Such a line around a word means that the test left it, and not the app. Often
  * only a part of the line is left, so what counts is what's right beside the
- * word, with nothing but readable characters in between. */
+ * word, with nothing but readable characters in between.
+ *
+ * It also has the app send it everything on the screen as an archive. Those have
+ * names like AXSNSNumber5002 all through them, which nothing of Vault's has.
+ * alone.sh looks at the app without that library, to show that this lets off
+ * nothing of Vault's own. */
 static int
 has(const unsigned char *b, size_t from, size_t to, const char *mark)
 {
@@ -39,7 +44,8 @@ from_the_test(const unsigned char *b, size_t at, size_t end, size_t got)
 {
   size_t from = at, to = end;
 
-  if (has(b, at > 200 ? at - 200 : 0, at + 300 < got ? at + 300 : got, "<AX element pid: "))
+  if (has(b, at > 200 ? at - 200 : 0, at + 300 < got ? at + 300 : got, "<AX element pid: ")
+      || has(b, at > 200 ? at - 200 : 0, at + 300 < got ? at + 300 : got, "SNSNumber"))
     return 1;
   while (from > 0 && at - from < 200 && readable(b[from - 1]))
     from--;

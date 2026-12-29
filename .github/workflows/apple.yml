@@ -74,7 +74,7 @@ jobs:
         run: |
           app=build/Build/Products/Release-iphoneos/Vault.app
           test -d "$app" || { ls build/Build/Products/*; exit 1; }
-          ! grep -rlE 'VAULT_(FILE|FILL|FRESH|SCAN|LINK|TIME)' "$app"
+          ! grep -rlE 'VAULT_(FILE|FILL|FRESH|SCAN|LINK|TIME|ALONE)' "$app"
       - name: Drive it in the simulator
         run: |
           set -o pipefail
@@ -99,8 +99,10 @@ jobs:
           python3 apple/Memory/look.py 17773 "$PWD/target/look" & looks=$!
           export TEST_RUNNER_VAULT_LOOKS=1
           trap 'kill $faces $one $two $looks' EXIT
-          # A vault with 5,000 invented entries.
           cargo build --locked -q --release -p vault
+          # First without Apple's test library, which leaves words in the app's memory.
+          sh apple/Memory/alone.sh "$id" 17773 "$PWD/target/release/vault" && alone=0 || alone=1
+          # A vault with 5,000 invented entries.
           mkdir -p "$RUNNER_TEMP/many"; export VAULT_FILE=$RUNNER_TEMP/many/Vault.db
           python3 -c "
           import base64
@@ -115,6 +117,7 @@ jobs:
             -derivedDataPath build -resultBundlePath phone.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= |
             grep --line-buffered -E '^Test [Cc]ase .*(passed|failed|skipped)|^tap [0-9]|error: |\*\* TEST'
+          exit $alone
       - if: always()
         run: |
           mkdir pictures

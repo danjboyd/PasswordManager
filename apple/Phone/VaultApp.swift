@@ -256,7 +256,24 @@ final class Model: ObservableObject {
         RunLoop.main.add(t, forMode: .common)
         timer = t
         followKeyboard()
+        #if DEBUG
+        if let said = env["VAULT_ALONE"] { Task { await alone(said) } }
+        #endif
     }
+
+    #if DEBUG
+    /// For apple/Memory/alone.sh: opens with the passphrase in this file, and
+    /// locks once there's another one beside it. Nobody has to tap.
+    private func alone(_ file: String) async {
+        try? await Task.sleep(for: .seconds(2))
+        guard let said = try? String(contentsOfFile: file, encoding: .utf8) else { return }
+        vault.open(passphrase: said) { [weak self] problem in
+            MainActor.assumeIsolated { if problem == nil { self?.opened() } }
+        }
+        while !FileManager.default.fileExists(atPath: file + ".lock") { try? await Task.sleep(for: .seconds(1)) }
+        lockNow()
+    }
+    #endif
 
     /// A message that ran out can wait for the keyboard to go: drawing the
     /// screens under a sheet again took the keyboard from whoever was typing in it.
