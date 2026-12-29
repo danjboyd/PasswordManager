@@ -9,6 +9,7 @@ final class FillController: ASCredentialProviderViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        LastText.follow()
         NotificationCenter.default.addObserver(self, selector: #selector(away), name: .NSExtensionHostDidEnterBackground, object: nil)
     }
 

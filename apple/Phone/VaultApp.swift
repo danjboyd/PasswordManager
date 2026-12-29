@@ -226,6 +226,7 @@ final class Model: ObservableObject {
 
     init() {
         Hiding.shared.follow()
+        LastText.follow()
         let path = Keeper.path
         #if DEBUG
         let env = ProcessInfo.processInfo.environment
