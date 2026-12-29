@@ -1,0 +1,41 @@
+# 5,000 invented entries, one in five with a one-time code, on a dark screen at 125%.
+run (New-Object -ComObject Shell.Application).MinimizeAll()
+run $env:VAULT_FILE = "$d\large.db"; $global:e = Get-ChildItem app -Recurse -Filter Vault.exe | Where-Object Length -GT 0 | Sort-Object { $_.FullName.Length } | Select-Object -First 1; Get-ChildItem app -Recurse -Filter vault.exe | ForEach-Object FullName
+run $abc = "ABCDEFGHIJ"; "title,username,password,url,notes,totp" | Set-Content many.csv -Encoding ascii; 0..4999 | ForEach-Object { $n = "{0:D4}" -f $_; $t = if ($_ % 5 -eq 0) { "INVENTED" + -join ($n.ToCharArray() | ForEach-Object { $abc[[int]"$_"] }) + "ABCD" }; "Place $n,user$_@mail.example,invented-$n,https://place$n.example,A note about number $_,$t" } | Add-Content many.csv -Encoding ascii
+run $global:tool = Get-ChildItem app -Recurse -Filter vault.exe | Where-Object FullName -Match "Resources" | Select-Object -First 1; "invented passphrase", "invented passphrase" | & $global:tool.FullName start; "invented passphrase" | & $global:tool.FullName import many.csv | Select-Object -Last 2
+run Start-Process $global:e.FullName -WorkingDirectory $global:e.DirectoryName -ArgumentList "-GSScaleFactor 1.25 -CromaticaAppearance dark"
+wait 9000
+cpu start
+keys invented passphrase{ENTER}
+wait 5000
+cpu opened
+shot 01-list
+keys ^f
+wait 800
+cpu search
+keys place 12
+wait 1500
+cpu list,8,150
+shot 02-search
+keys {ESC}
+wait 1500
+keys ^n
+wait 1000
+shot 03-new
+keys {ESC}
+wait 1000
+cpu between
+keys ^+t
+wait 4000
+cpu codes
+shot 04-codes
+keys place 12
+wait 1500
+cpu codes,8,200
+shot 05-codes-search
+keys {ESC}
+wait 1000
+keys ^l
+wait 1500
+shot 06-locked
+run Get-Process Vault | Stop-Process; Remove-Item many.csv, large.db*; $env:VAULT_FILE = $null

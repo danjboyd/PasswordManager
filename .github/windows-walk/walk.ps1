@@ -57,6 +57,12 @@ function step($l) {
     "front"  { $s = New-Object Text.StringBuilder 300; [W.M]::GetWindowTextW([W.M]::GetForegroundWindow(), $s, 300) | Out-Null; "front: $s" }
     "vault"  { $v = Get-Process Vault -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -NE 0 | Select-Object -First 1; (New-Object -ComObject WScript.Shell).AppActivate($v.Id) | Out-Null; settle }
     "place"  { [W.M]::MoveWindow([W.M]::GetForegroundWindow(), $p[0], $p[1], $p[2], $p[3], $true) | Out-Null; settle }
+    # What Vault worked since the last time, in ms, and its memory. "cpu NAME,LETTERS,LIMIT" also checks the time per letter.
+    "cpu"    {
+      $v = Get-Process Vault | Sort-Object WorkingSet64 | Select-Object -Last 1; $now = $v.TotalProcessorTime.TotalMilliseconds; $ms = $now - $script:cpu; $script:cpu = $now
+      "$($p[0]): {0:N0} ms, {1:N0} MB" -f $ms, ($v.PrivateMemorySize64 / 1MB)
+      if ($p[1]) { $each = $ms / [int]$p[1]; "  {0:N0} ms per letter" -f $each; if ($each -gt [int]$p[2]) { $script:slow++; "SLOW: $a" } }
+    }
     "wait"   { Start-Sleep -Milliseconds ([int]$a) }
     "run"    { Invoke-Expression $a 2>&1 | Out-String }
     default  { "unknown step: $l" }
@@ -66,7 +72,7 @@ function step($l) {
 $jpeg = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -EQ "image/jpeg"
 $q = New-Object System.Drawing.Imaging.EncoderParameters 1; $q.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 55L
 Remove-Item -Recurse -Force out -ErrorAction SilentlyContinue; mkdir out | Out-Null
-$lost = 0
+$lost = 0; $slow = 0; $cpu = 0
 $log = foreach ($l in Get-Content $Steps -Encoding UTF8) {
   if (!$l -or $l[0] -eq "#") { continue }
   $t = Get-Date; "> $l"; try { step $l } catch { "ERROR: $_" }; "  {0:N1} s" -f ((Get-Date) - $t).TotalSeconds
@@ -74,3 +80,4 @@ $log = foreach ($l in Get-Content $Steps -Encoding UTF8) {
 $log | Set-Content out\log.txt -Encoding UTF8
 Compress-Archive out\* out\result.part.zip; Move-Item out\result.part.zip out\result.zip
 if ($lost) { Get-Content out\log.txt; Write-Error "$lost steps didn't reach Vault"; exit 1 }
+if ($slow) { Get-Content out\log.txt; Write-Error "$slow steps were too slow"; exit 1 }
