@@ -11,6 +11,12 @@ const MOST: usize = 64 << 20;
 #[must_use]
 #[cfg(target_os = "linux")]
 pub fn picture() -> Option<Zeroizing<Vec<u8>>> {
+    // Some programs answer with their text, whatever is asked for.
+    fetched().filter(|p| p.starts_with(b"\x89PNG\r\n\x1a\n"))
+}
+
+#[cfg(target_os = "linux")]
+fn fetched() -> Option<Zeroizing<Vec<u8>>> {
     use std::io::Read;
     use wl_clipboard_rs::paste::{ClipboardType, Error, MimeType, Seat, get_contents};
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {

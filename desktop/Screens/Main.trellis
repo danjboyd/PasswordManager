@@ -360,6 +360,27 @@
   </row>
 </template>
 
+<template id="code-row">
+  <row id="rowBox" class="line risk code-line">
+    <column class="names">
+      <label id="name" class="name" wraps="no"/>
+      <label id="under" class="under" wraps="no"/>
+    </column>
+    <label id="code" class="code" wraps="no"/>
+    <view id="clock" type="VTClock" class="clock"/>
+    <label id="seconds" class="seconds" wraps="no"/>
+    <button id="openEntry" class="icon" bordered="no" icon="chevron-right" a11y-label="Open"/>
+  </row>
+</template>
+
+<template id="codes-foot">
+  <row class="foot-row">
+    <label id="help" class="quiet grow" wraps="yes">Click a code to copy it.</label>
+    <button class="big-button" action="bringInCodes:">Bring in…</button>
+    <button class="big-button" kind="primary" action="pasteCode:">Paste a QR code</button>
+  </row>
+</template>
+
 <template id="alone-foot">
   <row class="foot-row"><label class="quiet grow" wraps="yes">Nothing leaves this computer until you choose a server.</label></row>
 </template>
@@ -589,6 +610,10 @@
   .notice { margin: 0 -20px; padding: 10px 20px; gap: 12px; align-items: center; background-color: var(--tr-cro-saffron-tint, var(--tr-surface)); border-bottom: 1px solid var(--tr-cro-rule, var(--tr-border)); }
   .notice-words { flex: 1; min-width: 0; font-size: 16px; color: var(--tr-cro-ink, CanvasText); }
   .form { font-size: 15px; margin-top: 10px; margin-bottom: 4px; }
+  .code-line { margin: 0 -10px; padding: 0 2px 0 10px; }
+  .code { flex: none; font-size: 24px; font-weight: 500; color: var(--tr-cro-ink, CanvasText); }
+  .clock { flex: none; width: 20px; height: 20px; }
+  .seconds { flex: none; width: 34px; text-align: right; font-size: 15px; color: var(--tr-cro-muted, GrayText); }
   .aubergine { background-color: var(--tr-cro-aubergine-face, #4b2f47); }
   .mark { flex: none; height: 24px; padding: 0 10px; align-items: center; justify-content: center; border-radius: 3px; }
   .mark-words { font-size: 15px; color: #fffdf6; }

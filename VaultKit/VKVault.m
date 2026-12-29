@@ -188,9 +188,24 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 
 @interface VKReport ()
 @property (readwrite) NSInteger added, already;
+@property (readwrite) BOOL isCodes;
 @property (readwrite) NSArray *lines;
 @end
 @implementation VKReport
+
+- (NSArray *) summary
+{
+  NSString *what = _isCodes ? (_added == 1 ? @"code was" : @"codes were") : _added == 1 ? @"entry was" : @"entries were";
+  NSMutableArray *a = [NSMutableArray array];
+
+  [a addObject: _added == 0 ? @"Nothing new was added."
+    : [NSString stringWithFormat: @"%ld %@ added.", (long)_added, what]];
+  if (_already > 0)
+    [a addObject: [NSString stringWithFormat: _already == 1 ? @"%ld was here already, so it was left alone."
+      : @"%ld were here already, so they were left alone.", (long)_already]];
+  return a;
+}
+
 @end
 
 @interface VKEntry ()
@@ -265,6 +280,8 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
     *left = (NSInteger)n;
   return s;
 }
+
+- (BOOL) codeCounts { return vault_entry_code_kind(_entry) == 2; }
 
 - (NSUInteger) lengthOfField: (VKField)f
 {
@@ -734,6 +751,7 @@ static const NSUInteger undoMost = 50;
   NSArray *_all;              /* VKRow, sorted, for _showsDeleted */
   NSArray *_shown;            /* after the search, with the draft */
   NSInteger _live;            /* entries that aren't deleted */
+  NSMutableDictionary *_given;  /* the last code of those that count, by key */
   NSMutableArray *_undo;      /* VKUndo */
   NSString *_message;
   NSDate *_saidAt;
@@ -770,6 +788,7 @@ static const NSUInteger undoMost = 50;
 
 - (void) forget
 {
+  _given = nil;
   _servers = @[];
   _working = 0;
   _all = @[];
@@ -1070,6 +1089,75 @@ static const NSUInteger undoMost = 50;
     return;
   [self openWithHeldKey: key by: vault_open_to_fill done: done];
   _onlyReads = YES;              /* before it's open: that ends on this thread */
+}
+
+- (NSArray *) rowsWithCodes
+{
+  NSMutableArray *a = [NSMutableArray array];
+
+  for (VKRow *r in [self rows])
+    if (r.hasCode)
+      [a addObject: r];
+  return a;
+}
+
+- (NSString *) codeForKey: (NSString *)key left: (NSInteger *)left lasts: (NSInteger *)lasts
+{
+  VaultID i = VKIDOf(key);
+  VaultText *t = NULL;
+  uint32_t n = 0, all = 0;
+  NSString *s;
+
+  if (_session == NULL || vault_code_now(_session, &i, (uint64_t)time(NULL), &t, &n, &all) != VAULT_OK)
+    return nil;
+  s = VKText(vault_text_bytes(t));
+  vault_text_free(t);
+  if (left != NULL)
+    *left = (NSInteger)n;
+  if (lasts != NULL)
+    *lasts = (NSInteger)all;
+  return [s length] > 0 ? s : _given[key] ?: @"";
+}
+
+static NSString *
+taken(VaultText *t)
+{
+  NSString *s = t == NULL ? nil : VKText(vault_text_bytes(t));
+
+  vault_text_free(t);
+  return s;
+}
+
++ (NSString *) textInPicture: (NSData *)grey width: (NSInteger)width
+{
+  VaultText *t = NULL;
+
+  if (width <= 0)
+    return nil;
+  (void)vault_read_squares([grey bytes], (size_t)width, [grey length] / (size_t)width, &t);
+  return taken(t);
+}
+
++ (NSString *) copiedCodesWithDecoder: (NSString *(^)(NSData *))decode
+{
+  VaultText *t = NULL, *codes = NULL;
+  NSString *s;
+
+  if (vault_pasted_picture(&t) == VAULT_OK)
+    {
+      VaultBytes b = vault_text_bytes(t);
+
+      if (vault_read_bitmap(b, &codes) == VAULT_UNREADABLE)
+        s = decode([NSData dataWithBytesNoCopy: (void *)b.data length: b.length freeWhenDone: NO]);
+      else
+        s = taken(codes);
+      vault_text_free(t);
+      return s;
+    }
+  if (vault_pasted(false, &t) != VAULT_OK)
+    return nil;
+  s = taken(t);
+  return [s rangeOfString: @"otpauth" options: NSCaseInsensitiveSearch].location == NSNotFound ? nil : s;
 }
 
 - (NSArray *) loginsToSuggest
@@ -1954,11 +2042,23 @@ setField(VaultEdit *edit, VKField f, NSString *text)
     {
       /* The code, and never the secret it comes from. */
       VaultText *t = NULL;
-      VaultStatus s = vault_entry_code(e->_entry, (uint64_t)time(NULL), &t, NULL);
-      BOOL ok = NO;
+      VaultID i = VKIDOf(key);
+      BOOL counts = [e codeCounts], ok = NO;
+      VaultStatus s = counts ? vault_next_code(_session, &i, &t)
+        : vault_entry_code(e->_entry, (uint64_t)time(NULL), &t, NULL);
 
+      if (s == VAULT_OK && counts)
+        {
+          if (_given == nil)
+            _given = [NSMutableDictionary dictionary];
+          _given[key] = VKText(vault_text_bytes(t));
+          [self reload];
+          [self wakeAll];
+        }
       if (s == VAULT_OK)
         ok = [self copyBytes: vault_text_bytes(t) named: VKFieldLabel(f) error: error];
+      else if (counts)
+        (void)VKCheck(s, error);
       else if (error != NULL)
         *error = [NSError errorWithDomain: VKErrorDomain code: s userInfo:
           @{NSLocalizedDescriptionKey: @"Vault doesn’t know this kind of one-time code."}];
@@ -2141,6 +2241,42 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   return vault_is_keepass(VKPath(path));
 }
 
+- (VKReport *) broughtIn: (const VaultReport *)r codes: (BOOL)codes
+{
+  VKReport *report = [VKReport new];
+  NSMutableArray *lines = [NSMutableArray array];
+
+  for (size_t i = 0; i < vault_report_line_count(r); i++)
+    [lines addObject: VKText(vault_report_line(r, i))];
+  report.added = (NSInteger)vault_report_added(r);
+  report.already = (NSInteger)vault_report_already(r);
+  report.lines = lines;
+  report.isCodes = codes;
+  [self reload];
+  [self wakeAll];
+  [self say: report.added == 0 ? @"Nothing new was added."
+    : [NSString stringWithFormat: @"Brought in %ld %@.", (long)report.added,
+        codes ? (report.added == 1 ? @"code" : @"codes") : report.added == 1 ? @"entry" : @"entries"]];
+  return report;
+}
+
+- (void) importCodes: (NSString *)text done: (void (^)(VKReport *, NSError *))done
+{
+  __block VaultReport *r = NULL;
+  VKReport *report = nil;
+  NSError *error = nil;
+  VaultStatus s = VKWithBytes(text, ^(VaultBytes b) {
+    return vault_import_codes(self->_session, b, &r);
+  });
+
+  if (s == VAULT_UNREADABLE)
+    error = VKSaying(s, @"There’s no one-time code in that.");
+  else if (VKCheck(s, &error))
+    report = [self broughtIn: r codes: YES];
+  vault_report_free(r);
+  done(report, error);
+}
+
 - (void) importFile: (NSString *)path password: (NSString *)p
                done: (void (^)(VKReport *, NSError *))done
 {
@@ -2155,20 +2291,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
     error = [NSError errorWithDomain: VKErrorDomain code: s userInfo:
       @{NSLocalizedDescriptionKey: @"That password doesn’t open this file."}];
   else if (VKCheck(s, &error))
-    {
-      NSMutableArray *lines = [NSMutableArray array];
-
-      for (size_t i = 0; i < vault_report_line_count(r); i++)
-        [lines addObject: VKText(vault_report_line(r, i))];
-      report = [VKReport new];
-      report.added = (NSInteger)vault_report_added(r);
-      report.already = (NSInteger)vault_report_already(r);
-      report.lines = lines;
-      [self reload];
-      [self wakeAll];
-      [self say: report.added == 1 ? @"Brought in 1 entry."
-        : [NSString stringWithFormat: @"Brought in %ld entries.", (long)report.added]];
-    }
+    report = [self broughtIn: r codes: ![@[@"csv", @"kdbx"] containsObject: [[path pathExtension] lowercaseString]]];
   vault_report_free(r);
   done(report, error);
 }

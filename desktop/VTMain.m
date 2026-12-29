@@ -813,6 +813,13 @@ sameStop(NSView *a, NSView *b)
 
 - (IBAction) doneReading: (id)sender
 {
+  if (_reportsCodes)
+    {
+      _reportLines = nil;
+      _reportsCodes = NO;
+      [self showCodes: nil];
+      return;
+    }
   [self selectKey: [self firstKey]];
 }
 
@@ -967,7 +974,10 @@ inFours(NSString *number)
 - (void) secondPassed
 {
   if ([_window screenOwner] == self && [_vault isUnlocked] && ![_vault isWorking] && [_window isVisible])
-    [self refreshCode];
+    {
+      [self refreshCode];
+      [self refreshCodes];
+    }
 }
 
 /* The running code, in two halves, with the seconds it has left. */
@@ -978,12 +988,13 @@ inFours(NSString *number)
 
   if (_codeLabel == nil || _selected == nil)
     return;
-  c = [[_vault entryForKey: _selected] codeNow: &left];
+  c = [_vault codeForKey: _selected left: &left lasts: NULL];
   if (c == nil)
     text = @"Vault doesn’t know this kind of code";
+  else if (left == 0)
+    text = [c length] > 0 ? VTHalves(c) : @"Copy gives a new code each time";
   else
-    text = [NSString stringWithFormat: @"%@ %@   %ld s", [c substringToIndex: [c length] / 2],
-      [c substringFromIndex: [c length] / 2], (long)left];
+    text = [NSString stringWithFormat: @"%@   %ld s", VTHalves(c), (long)left];
   if (![text isEqual: [_codeLabel stringValue]])
     [_codeLabel setStringValue: text];
 }
@@ -1322,6 +1333,13 @@ textIn(id input)
 
   [self takeRows];
   [self refreshStatus];
+  /* The codes are searched where they are. */
+  if ([_panel isEqual: @"codes"])
+    {
+      [_list reloadData];
+      [self buildCard];
+      return;
+    }
   if (_narrow && _cardInFront)
     {
       _cardInFront = NO;
@@ -1590,6 +1608,8 @@ textIn(id input)
 {
   VKRow *r = _selected != nil ? [_vault rowForKey: _selected] : nil;
 
+  if ([_panel isEqual: @"codes"])
+    [self copyFirstCode];
   if (r == nil || [r isDraft])
     return;
   if ([[[_vault entryForKey: _selected] choicesForField: VKMainSecretOfKind(r.kind)] count] > 1)
@@ -1928,7 +1948,7 @@ textIn(id input)
 
 - (void) bringInNow
 {
-  NSString *path = VTChooseFile(@"Bring in passwords", @[@"kdbx", @"csv"]);
+  NSString *path = VTChooseFile(@"Bring in passwords", @[@"kdbx", @"csv", @"txt", @"png", @"jpg", @"jpeg"]);
 
   if (path != nil)
     [self bringInFile: path];
@@ -1936,6 +1956,11 @@ textIn(id input)
 
 - (void) bringInFile: (NSString *)path
 {
+  if (VTIsPicture(path))
+    {
+      [self bringInPicture: path];
+      return;
+    }
   if (![VKVault fileNeedsPassword: path])
     {
       [self bringIn: path password: @""];
@@ -1953,37 +1978,46 @@ textIn(id input)
 
 - (NSArray *) linesFor: (VKReport *)r from: (NSString *)path
 {
-  NSMutableArray *a = [NSMutableArray array];
+  NSMutableArray *a = [r.summary mutableCopy];
 
-  [a addObject: r.added == 0 ? @"Nothing new was added."
-    : [NSString stringWithFormat: r.added == 1 ? @"%ld entry was added."
-    : @"%ld entries were added.", (long)r.added]];
-  if (r.already > 0)
-    [a addObject: [NSString stringWithFormat: r.already == 1 ? @"%ld was here already, so it was left alone."
-      : @"%ld were here already, so they were left alone.", (long)r.already]];
   for (NSString *l in r.lines)
     if ([l length] > 0)
       [a addObject: l];
   if ([[[path pathExtension] lowercaseString] isEqual: @"csv"])
     [a addObject: @"The CSV file isn’t encrypted. Delete it once you’ve checked the entries."];
+  else if (path != nil && r.isCodes)
+    [a addObject: @"Anyone with that file can make your codes. Delete it once you’ve checked them."];
   return a;
 }
 
 - (void) bringIn: (NSString *)path password: (NSString *)password
 {
   [_vault importFile: path password: password done: ^(VKReport *report, NSError *error) {
-    if (![self check: report != nil error: error])
-      return;
-    self->_reportTitle = @"Brought in";
-    self->_selected = nil;
-    self->_panel = nil;
-    self->_reportLines = [self linesFor: report from: path];
-    [self refreshList];
-    [self selectionMoved];
-    self->_cardInFront = YES;
-    [self fitWidth];
-    [self buildCard];
+    [self broughtIn: report error: error from: path];
   }];
+}
+
+- (void) broughtIn: (VKReport *)report error: (NSError *)error from: (NSString *)path
+{
+  if (![self check: report != nil error: error])
+    return;
+  /* Among the codes, new ones are seen at once. */
+  if ([_panel isEqual: @"codes"] && [report.lines count] == 0 && report.added > 0)
+    {
+      [self refreshList];
+      [self buildCard];
+      return;
+    }
+  _reportTitle = @"Brought in";
+  _reportsCodes = report.isCodes;
+  _selected = nil;
+  _panel = nil;
+  _reportLines = [self linesFor: report from: path];
+  [self refreshList];
+  [self selectionMoved];
+  _cardInFront = YES;
+  [self fitWidth];
+  [self buildCard];
 }
 
 - (IBAction) exportKeePass: (id)sender { [self next: @selector(exportKeePassNow)]; }

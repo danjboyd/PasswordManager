@@ -227,10 +227,11 @@ VaultStatus vault_entry_code(const VaultEntry *entry, uint64_t now,
 /* Which codes these are: 0 none, 1 with the time, 2 counting, so there's a new
  * one for each use, 3 of a kind this version can't work out. */
 int32_t vault_entry_code_kind(const VaultEntry *entry);
-/* As vault_entry_code, for an entry that isn't open and stays that way. For a
- * code that counts, `out` is empty and `left` 0, here and there. */
+/* As vault_entry_code, for an entry that isn't open and stays that way. Each
+ * code works for `lasts` seconds. For one that counts, `out` is empty and
+ * `left` 0, here and there. */
 VaultStatus vault_code_now(const VaultSession *session, const VaultID *id,
-                           uint64_t now, VaultText **out, uint32_t *left);
+                           uint64_t now, VaultText **out, uint32_t *left, uint32_t *lasts);
 /* The next code of an entry whose codes count. It's stored as used first, so
  * no code is given twice. It can't be undone. */
 VaultStatus vault_next_code(VaultSession *session, const VaultID *id,

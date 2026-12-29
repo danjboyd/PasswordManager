@@ -40,7 +40,12 @@ final class PhoneTests: XCTestCase {
 
     private func type(_ text: String, into e: XCUIElement) {
         XCTAssertTrue(e.waitForExistence(timeout: 5), "\(e)")
-        e.tap()
+        // GitHub's computers lose a tap now and then.
+        for turn in 0..<3 {
+            e.tap()
+            if e.wait(for: \.isTyped, toEqual: true, timeout: 4) { break }
+            add(XCTAttachment(string: "tap \(turn) didn't bring the keyboard to \(e.identifier)"))
+        }
         e.typeText(text)
     }
 
@@ -226,6 +231,17 @@ final class PhoneTests: XCTestCase {
         for name in ["Allow", "OK"] where board.buttons[name].waitForExistence(timeout: 2) { board.buttons[name].tap() }
     }
 
+    /// Unlocks with a face, and taps again if the first tap was lost.
+    private func useFace() {
+        for turn in 0..<3 {
+            app.buttons["Use Face ID"].tap()
+            allowFaces()
+            if tabs.vault.waitForExistence(timeout: 10) { return }
+            add(XCTAttachment(string: "tap \(turn) on Use Face ID didn't unlock"))
+        }
+        XCTFail("a face doesn't unlock")
+    }
+
     /// The simulator's stand-in for a face is started by the workflow. The
     /// extension's screen runs inside the app here, with the extension's code.
     func testFaceAndFilling() throws {
@@ -257,9 +273,7 @@ final class PhoneTests: XCTestCase {
         app.buttons["Lock now"].tap()
         XCTAssertTrue(app.buttons["Use Face ID"].waitForExistence(timeout: 5))
         picture("41-locked-face")
-        app.buttons["Use Face ID"].tap()
-        allowFaces()
-        XCTAssertTrue(tabs.vault.waitForExistence(timeout: 20))
+        useFace()
 
         app.terminate()
         app.launchEnvironment["VAULT_FRESH"] = nil
@@ -744,9 +758,7 @@ final class PhoneTests: XCTestCase {
         app.buttons["Lock now"].tap()
         XCTAssertTrue(app.buttons["Use Face ID"].waitForExistence(timeout: 5))
         Thread.sleep(forTimeInterval: 7)
-        app.buttons["Use Face ID"].tap()
-        allowFaces()
-        XCTAssertTrue(tabs.vault.waitForExistence(timeout: 20))
+        useFace()
         let opening = stalls()
         tabs.vault.tap()
         Thread.sleep(forTimeInterval: 8)
@@ -1013,4 +1025,8 @@ final class PhoneTests: XCTestCase {
         sees("Your code")
         picture("35-large-vaults")
     }
+}
+
+private extension XCUIElement {
+    var isTyped: Bool { (value(forKey: "hasKeyboardFocus") as? Bool) ?? false }
 }

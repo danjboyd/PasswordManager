@@ -1066,6 +1066,46 @@ main(int argc, char **argv)
       CHECK([v entryForKey: shop] != nil && v.isHeld);
       [v setSearch: @"nothing has this"];
       [v setShowsDeleted: YES];
+      {
+        NSString *two = @"otpauth://totp/Books:anna?secret=GEZDGNBVGY3TQOJQ\n"
+          @"otpauth://hotp/Bank:anna?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=1";
+        NSString *bank = nil, *books = nil;
+        __block VKReport *got = nil;
+        NSInteger left = 0;
+
+        [v setShowsDeleted: NO];
+        [v setSearch: @""];
+        CHECK([[v rowsWithCodes] count] == 0);
+        [v importCodes: two done: ^(VKReport *r, NSError *why) { CHECK(why == nil); got = r; }];
+        CHECK(got.added == 2 && [got.lines count] == 0);
+        [v importCodes: two done: ^(VKReport *r, NSError *why) { CHECK(why == nil); got = r; }];
+        CHECK(got.added == 0 && got.already == 2);
+        [v importCodes: @"nothing" done: ^(VKReport *r, NSError *why) {
+          CHECK(r == nil);
+          SAME([why localizedDescription], @"There’s no one-time code in that.");
+        }];
+        CHECK([[v rowsWithCodes] count] == 2);
+        for (VKRow *r in [v rowsWithCodes])
+          if ([r.title isEqual: @"Bank"])
+            bank = r.key;
+          else
+            books = r.key;
+        CHECK([[v codeForKey: books left: &left lasts: NULL] length] == 6 && left > 0 && left <= 30);
+        CHECK([[v entryForKey: bank] codeCounts] && ![[v entryForKey: books] codeCounts]);
+        /* RFC 4226's own second and third. */
+        SAME([v codeForKey: bank left: &left lasts: NULL], @"");
+        CHECK(left == 0);
+        /* Without a clipboard here, it's still shown. */
+        (void)[v copyField: VKFieldOneTimeCode ofKey: bank error: NULL];
+        SAME([v codeForKey: bank left: &left lasts: NULL], @"287082");
+        (void)[v copyField: VKFieldOneTimeCode ofKey: bank error: NULL];
+        SAME([v codeForKey: bank left: &left lasts: NULL], @"359152");
+        [v setSearch: @"book"];
+        CHECK([[v rowsWithCodes] count] == 1);
+        CHECK([v deleteKey: bank error: NULL] && [v deleteKey: books error: NULL]);
+        [v setSearch: @"nothing has this"];
+        [v setShowsDeleted: YES];
+      }
       CHECK([[v loginsToSuggest] count] > 0 && [[[v loginsToSuggest] firstObject].site length] > 0);
       [v setShowsDeleted: NO];
       [v setSearch: @""];

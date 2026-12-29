@@ -12,6 +12,8 @@ pub struct Code {
     pub digits: Zeroizing<String>,
     /// Seconds.
     pub left: u32,
+    /// How many seconds each code works.
+    pub lasts: u32,
 }
 
 /// Base 32 as sites write it: any case, with spaces, dashes or padding.
@@ -242,6 +244,7 @@ impl Recipe {
         Some(Code {
             digits: self.code_at(now / period),
             left: u32::try_from(period - now % period).ok()?,
+            lasts: u32::try_from(period).ok()?,
         })
     }
 }

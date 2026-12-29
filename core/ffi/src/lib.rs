@@ -333,6 +333,7 @@ pub unsafe extern "C" fn vault_text_free(text: *mut VaultText) {
 fn text_of(v: Value) -> Outcome<VaultText> {
     match v {
         Value::Text(b) => Ok(VaultText(b)),
+        Value::Null => Ok(VaultText(Blob::from(Vec::new()))),
         _ => Err(VaultStatus::Bug),
     }
 }
@@ -1113,7 +1114,7 @@ pub unsafe extern "C" fn vault_entry_code(
     call(|| unsafe {
         let mut seconds = 0;
         give(out, || {
-            let (digits, s) = code_now(&object(entry)?.0, now)?;
+            let (digits, s, _) = code_now(&object(entry)?.0, now)?;
             seconds = s;
             text_of(secret_text(&digits)?)
         })?;
@@ -1139,14 +1140,14 @@ pub unsafe extern "C" fn vault_entry_code_kind(entry: *const VaultEntry) -> i32 
 }
 
 /// An entry's code at a moment. No digits for one that counts.
-fn code_now(e: &Entry, now: u64) -> Outcome<(Zeroizing<String>, u32)> {
+fn code_now(e: &Entry, now: u64) -> Outcome<(Zeroizing<String>, u32, u32)> {
     e.secrets
         .get(field::ONE_TIME_CODE)
         .and_then(Value::as_text)
         .ok_or(VaultStatus::NotFound)?;
     let r = onetime::recipe(&e.secrets).ok_or(VaultStatus::Unreadable)?;
     Ok(r.code(now)
-        .map_or_else(Default::default, |c| (c.digits, c.left)))
+        .map_or_else(Default::default, |c| (c.digits, c.left, c.lasts)))
 }
 
 #[unsafe(no_mangle)]
@@ -1156,20 +1157,22 @@ pub unsafe extern "C" fn vault_code_now(
     now: u64,
     out: *mut *mut VaultText,
     left: *mut u32,
+    lasts: *mut u32,
 ) -> VaultStatus {
     // SAFETY: vault.h's contract.
     call(|| unsafe {
-        let mut seconds = 0;
+        let (mut seconds, mut all) = (0, 0);
         give(out, || {
             let e = object(session)?
                 .0
                 .open()?
                 .entry(EntryId(object(id)?.bytes))?;
-            let (digits, s) = code_now(&e, now)?;
-            seconds = s;
+            let (digits, s, l) = code_now(&e, now)?;
+            (seconds, all) = (s, l);
             text_of(secret_text(&digits)?)
         })?;
         put(left, seconds);
+        put(lasts, all);
         Ok(())
     })
 }

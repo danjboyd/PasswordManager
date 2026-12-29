@@ -32,7 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
   BOOL _passing;              /* rows go by, and only the last one's card is wanted */
   BOOL _typing;               /* in the search field: it brings the list along itself */
   /* "server", "servers", "add-server", "locking", "update", "health", "vaults", "people",
-   * "seen", or nil */
+   * "seen", "company", "codes", or nil */
   NSString *_panel;
   NSString *_panelVault;      /* whose people "people" shows */
   NSString *_panelServer;     /* which one "server" shows; nil is the main one */
@@ -43,6 +43,8 @@ NS_ASSUME_NONNULL_BEGIN
   NSMutableSet *_replaced;    /* those that were changed since */
   BOOL _fromSeen;             /* go back there after this one */
   NSString *_page;            /* the sign-in page that's open in the browser */
+  BOOL _reportsCodes;         /* Done leads to the codes */
+  NSMutableArray *_codeRows;  /* what "codes" shows: its lines, and until when each code works */
   NSArray *_risks;            /* what Health found, or nil while it looks */
   BOOL _easy;                 /* they know that the new passphrase is easy to guess */
   VKRisk *_risk;              /* of the entry that was opened from there */
@@ -119,6 +121,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) fitWidth;
 - (void) clearPanelFields;
 - (void) refreshStatus;
+- (void) bringInFile: (NSString *)path;
+- (void) broughtIn: (nullable VKReport *)report error: (nullable NSError *)error from: (nullable NSString *)path;
 - (void) showPanel: (NSString *)name;
 - (void) edit: (VKField)field;
 - (void) next: (SEL)what;
@@ -205,6 +209,24 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) buildCompany;
 - (void) addCompanyTo: (TRBoxView *)lines works: (BOOL)works;
 @end
+
+@interface VTMain (Codes)
+- (IBAction) showCodes: (nullable id)sender;
+- (void) buildCodes;
+- (void) refreshCodes;
+- (void) copyFirstCode;
+- (void) bringInPicture: (NSString *)path;
+- (IBAction) pasteCode: (nullable id)sender;
+- (IBAction) bringInCodes: (nullable id)sender;
+@end
+
+@interface VTClock : NSView
+@property (nonatomic) double left;      /* from 1 to 0 */
+@end
+
+/* "287082" as "287 082" */
+NSString *VTHalves(NSString *code);
+BOOL VTIsPicture(NSString *path);
 
 /* Hide or show the view with this ID, inside its box. */
 void VTHide(NSView *root, NSString *name, BOOL hidden);

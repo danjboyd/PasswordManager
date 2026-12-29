@@ -63,6 +63,7 @@ group(NSMenu *menu, NSString *title)
   m = group(menu, @"Show\u00a0");
   add(m, @"All passwords", @selector(showPasswords:), @"", 0, _main);
   add(m, @"Recently deleted", @selector(showDeleted:), @"", 0, _main);
+  add(m, @"One-time codes", @selector(showCodes:), @"T", NSControlKeyMask | NSShiftKeyMask, _main);
   add(m, @"Vaults", @selector(showVaults:), @"", 0, _main);
   add(m, @"Health", @selector(showHealth:), @"", 0, _main);
   add(m, @"Search", @selector(focusSearch:), @"f", NSControlKeyMask, _main);
@@ -80,6 +81,7 @@ group(NSMenu *menu, NSString *title)
   add(m, @"Undo", @selector(undo:), @"z", NSControlKeyMask, _main);
   [m addItem: [NSMenuItem separatorItem]];
   add(m, @"Bring in a file…", @selector(bringIn:), @"", 0, _main);
+  add(m, @"Add a copied one-time code", @selector(pasteCode:), @"", 0, _main);
   add(m, @"Export to KeePass…", @selector(exportKeePass:), @"", 0, _main);
   add(m, @"Export to CSV…", @selector(exportCSV:), @"", 0, _main);
   /* Without this menu, none of these keys work in a text field. */

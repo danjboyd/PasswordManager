@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """Use the whole app without a mouse, on a screen of its own.
 
-    desktop/Tests/keys/keys.py [PICTURES]    needs Xvfb, xdotool, ImageMagick and
-                                             a window manager in $WM
+    desktop/Tests/keys/keys.py [PICTURES]    needs Xvfb, xdotool, xclip, ImageMagick
+                                             and a window manager in $WM
 
 On every screen it presses Tab until it's round, and checks that this reaches
 each button, field and line that a mouse could use, that nothing hidden gets the
@@ -275,6 +275,7 @@ def walk():
         menu(top, item)
         time.sleep(0.6)
         around(item)
+    codes()
     menu("Show", "All passwords")
     menu("Settings", "New recovery code…")
     dialog("ask for a new code")
@@ -317,6 +318,54 @@ def walk():
     if os.environ.get("SMALL_SERVER"):
         with_server()
     print("ok   everything can be done without a mouse" if bad == 0 else f"{bad} things to fix")
+
+
+def copied(*args, text=b""):
+    """Put something on the clipboard, as another program would."""
+    subprocess.run(["xclip", "-selection", "clipboard", *args], input=text, env=env, check=True)
+
+
+def on_clipboard():
+    return subprocess.run(["xclip", "-o", "-selection", "clipboard"], env=env, check=True,
+                          capture_output=True, text=True).stdout
+
+
+def codes():
+    """One-time codes: brought in, copied and searched. RFC 4226's own values."""
+    keys("ctrl+shift+t")
+    time.sleep(0.4)
+    around("no codes")
+    copied(text=b"nothing to see")
+    press("pasteCode:")
+    until("pasting something else", "Copy a picture of a QR code first. There’s none on the clipboard.")
+    copied(text=b"otpauth://hotp/Old%20Token:anna?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=1\n"
+                b"otpauth://totp/Invented%20Books:anna?secret=MFRGGZDFMZTWQ2LK")
+    press("pasteCode:")
+    until("pasting two codes", "Brought in 2 codes.")
+    around("two codes")
+    copied("-t", "image/png", "-i", HERE + "/../code.png")
+    press("pasteCode:")
+    until("pasting a picture", "Brought in 1 code.")
+    around("three codes")
+    keys("ctrl+f")
+    write("token")
+    time.sleep(0.4)
+    for code in ("287082", "359152"):
+        keys("Return")
+        time.sleep(0.8)
+        if on_clipboard() != code:
+            fail("codes that count", f"Return in the search copied {on_clipboard()!r}, not {code}")
+    if "359 152" not in look()["words"]:
+        fail("codes that count", "the code isn't shown")
+    tab_to("Open Old Token")
+    keys("Return")
+    time.sleep(0.5)
+    around("an entry with a code")
+    keys("ctrl+t")
+    time.sleep(0.8)
+    if on_clipboard() != "969429":
+        fail("codes that count", f"Ctrl+T copied {on_clipboard()!r}")
+    keys("ctrl+f", "Escape")
 
 
 def press(button, wait=0.5):

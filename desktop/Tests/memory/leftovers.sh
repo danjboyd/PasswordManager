@@ -1,7 +1,7 @@
 #!/bin/bash
 # Use the app as a person would, on a screen of its own, lock it, and look for
 # names, sites and passwords in its memory and its files. Invented data only.
-#   leftovers.sh            Needs Xvfb, xdotool and a window manager in $WM.
+#   leftovers.sh            Needs Xvfb, xdotool, xclip and a window manager in $WM.
 # Build the core, the command and the app first, and source GNUstep.sh.
 set -u; trellis=${TRELLIS:-$HOME/git/gnustep-trellis}
 here=$(cd "$(dirname "$0")" && pwd); root=$here/../../..; vault=$root/target/debug/vault
@@ -82,8 +82,22 @@ new=$(made)
 [ -n "$new" ] || { echo "FAIL no new password was saved"; bad=1; }
 turn "$new" >"$T/scan.words"
 if look; then echo "FAIL the password that was made is left after locking"; bad=1; else echo "ok   a password that was made is gone"; fi
+# A code from a copied picture, and one from copied text: how to make them has to go.
+type "${words[5]}"; xdotool key Return; sleep 3
+key=$(printf Planted-Code-juliet7 | base32 | tr -d '=\n')
+xdotool key ctrl+shift+t; sleep 1
+xclip -selection clipboard -t image/png -i "$here/../code.png"
+c 895 350; sleep 1
+printf 'otpauth://totp/Planted%%20Text:someone?secret=%s' "$(printf Planted-Code-kilo-99 | base32 | tr -d '=\n')" | xclip -selection clipboard
+c 895 263; sleep 1
+[ -n "${LOOK:-}" ] && import -window root "$LOOK"
+turn Planted-Code-juliet7 "$key" Planted-Code-kilo-99 "$(printf Planted-Code-kilo-99 | base32 | tr -d '=\n')" >"$T/scan.words"
+xdotool key ctrl+l; sleep 2
+if look; then echo "FAIL how to make a code is left after locking"; bad=1; else echo "ok   how to make a code is gone"; fi
 kill "${pids[-1]}"; sleep 1
-for w in "${words[@]}"; do
+n=$(printf '%s\n' "${words[5]}" | "$vault" list Planted 2>/dev/null | grep -cE 'Pictured|Planted Text')
+[ "$n" = 2 ] || { echo "FAIL $n of 2 codes were brought in"; bad=1; }
+for w in "${words[@]}" "$key"; do
   if grep -rlaF -- "$w" "$T"; then echo "FAIL “$w” is in a file"; bad=1; fi
 done
 [ $bad = 0 ] && echo "ok   nothing is in the files"

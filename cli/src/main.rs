@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use vault_clip as clip;
-use vault_convert::{csv, keepass, save};
+use vault_convert::{codes, csv, keepass, save};
 use vault_crypto::passphrase::Cost;
 use vault_model::entry::Editor;
 use vault_model::{EntryId, Kind, Summary, Value, field};
@@ -396,7 +396,21 @@ const fn main_name(kind: Kind) -> &'static str {
     }
 }
 
-fn get(s: &Together, a: &Args, words: &[String]) -> Outcome {
+/// Print a secret with --show, or copy it.
+fn hand_over(a: &Args, text: &str) -> Outcome {
+    if a.show {
+        writeln!(io::stdout().lock(), "{text}")?;
+    } else {
+        clip::copy(&std::env::current_exe()?, text.as_bytes())?;
+        eprintln!(
+            "Copied. It leaves the clipboard in {} seconds.",
+            clip::SECONDS
+        );
+    }
+    Ok(())
+}
+
+fn get(s: &mut Together, a: &Args, words: &[String]) -> Outcome {
     let id = pick(&s.list(), words)?;
     let entry = s.entry(id)?;
     let what = words
@@ -417,6 +431,13 @@ fn get(s: &Together, a: &Args, words: &[String]) -> Outcome {
         return Ok(());
     }
     let f = named_field(what)?;
+    let counts = what == "code"
+        && onetime::recipe(&entry.secrets)
+            .is_some_and(|r| matches!(r.moves, onetime::Moves::Count(_)));
+    if counts {
+        // Each use takes the next one, so that the site's count is kept.
+        return hand_over(a, &s.with_mut(id)?.next_code(id)?);
+    }
     let choices = entry.secrets.choices(f);
     let two = choices.len() > 1;
     let values: Vec<&Value> = if two {
@@ -430,7 +451,6 @@ fn get(s: &Together, a: &Args, words: &[String]) -> Outcome {
             return Err("add --show to see both".into());
         }
     }
-    let mut out = io::stdout().lock();
     let mut any = false;
     for v in values {
         let mut text = Zeroizing::new(v.as_text().unwrap_or_default().to_owned());
@@ -443,15 +463,7 @@ fn get(s: &Together, a: &Args, words: &[String]) -> Outcome {
                 .ok_or("this kind of one-time code isn't known")?
                 .digits;
         }
-        if a.show {
-            writeln!(out, "{}", *text)?;
-        } else {
-            clip::copy(&std::env::current_exe()?, text.as_bytes())?;
-            eprintln!(
-                "Copied. It leaves the clipboard in {} seconds.",
-                clip::SECONDS
-            );
-        }
+        hand_over(a, &text)?;
     }
     if any {
         Ok(())
@@ -554,7 +566,9 @@ fn import(s: &mut Together, a: &Args) -> Outcome {
     let place = server::which(s, a)?;
     let s = s.at_mut(place)?;
     let vault = s.default_vault()?;
-    let read = if keepass::is(&file) {
+    let read = if codes::is(&file) {
+        codes::read(core::str::from_utf8(&file)?)?
+    } else if keepass::is(&file) {
         let password = ask::secret("KeePass password")?;
         let password = core::str::from_utf8(password.as_slice())?;
         let key = a.key_file.as_ref().map(std::fs::read).transpose()?;
@@ -577,6 +591,8 @@ fn import(s: &mut Together, a: &Args) -> Outcome {
         .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
     {
         println!("The CSV file isn't encrypted. Delete it once you've checked the entries.");
+    } else if codes::is(&file) {
+        println!("Anyone with that file can make your codes. Delete it once you've checked them.");
     }
     Ok(())
 }
@@ -655,11 +671,11 @@ fn open(a: &Args) -> Outcome {
         let typed = ask::secret("Passphrase")?;
         Session::open_copy(&file, &CopyKey::Passphrase(typed.as_slice()))?
     };
-    let s = Together::from(s);
+    let mut s = Together::from(s);
     let rest = a.words.get(3..).unwrap_or_default();
     match a.words.get(2).map_or("list", String::as_str) {
         "list" => list(&s, a, rest),
-        "get" => get(&s, a, rest),
+        "get" => get(&mut s, a, rest),
         "export" => export(&s, a, rest),
         "check" => check(&s),
         other => Err(format!("a saved copy can only be read, so there is no {other}").into()),
@@ -732,7 +748,7 @@ fn run() -> Outcome {
             Ok(())
         }
         "list" | "ls" => list(&unlock(&a)?, &a, rest),
-        "get" => get(&unlock(&a)?, &a, rest),
+        "get" => get(&mut unlock(&a)?, &a, rest),
         "export" => export(&unlock(&a)?, &a, rest),
         "check" => check(&unlock(&a)?),
         "add" => add(&mut unlock(&a)?, a),

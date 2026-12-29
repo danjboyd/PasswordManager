@@ -85,8 +85,10 @@ extern NSString *const VKVaultDidChangeNotification;
 - (NSString *) textForField: (VKField)field;
 - (NSUInteger) lengthOfField: (VKField)field;
 /* The one-time code for this moment and the seconds it has left. nil without
- * one, or for a kind that isn't known. */
+ * one, or for a kind that isn't known. Empty if it counts. */
 - (nullable NSString *) codeNow: (nullable NSInteger *)left;
+/* Whether there's a new code for each use, instead of each half minute. */
+@property (readonly) BOOL codeCounts;
 /* "Changed 12 days ago" */
 @property (readonly) NSString *changedText;
 /* Earlier passwords, newest first. */
@@ -114,6 +116,10 @@ extern NSString *const VKVaultDidChangeNotification;
 
 @interface VKReport : NSObject
 @property (readonly) NSInteger added, already;
+/* What was counted: one-time codes, and not entries. */
+@property (readonly) BOOL isCodes;
+/* "3 codes were added." and "1 was here already, so it was left alone." */
+@property (readonly) NSArray<NSString *> *summary;
 @property (readonly) NSArray<NSString *> *lines;
 @end
 
@@ -361,6 +367,19 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) openToFillWithHeldKey: (NSMutableData *)key done: (VKDone)done;
 /* The logins that belong to a web page's owner, the page's own host first. */
 - (NSArray<VKRow *> *) rowsForPage: (NSString *)page;
+/* The rows shown now that have a one-time code. */
+@property (readonly) NSArray<VKRow *> *rowsWithCodes;
+/* Its code for this moment, as [VKEntry codeNow:], while the entry stays closed.
+ * For one that counts, the last one given since unlocking, or nothing yet. */
+- (nullable NSString *) codeForKey: (NSString *)key left: (nullable NSInteger *)left
+                             lasts: (nullable NSInteger *)lasts;
+/* What QR codes in a picture say, one on each line, or nil without any. A byte
+ * for each point, 0 black and 255 white, row by row from the top. */
++ (nullable NSString *) textInPicture: (NSData *)grey width: (NSInteger)width;
+/* The same for whatever was copied: a picture or an address. nil if it has none. */
++ (nullable NSString *) copiedCodesWithDecoder: (NSString *_Nullable (^)(NSData *png))decode;
+/* Bring in codes from such text. */
+- (void) importCodes: (NSString *)text done: (void (^)(VKReport *_Nullable, NSError *_Nullable))done;
 /* Every login with a site and a sign-in name, whatever the list shows now. Only
  * those two, the key and hasCode are filled in. */
 - (NSArray<VKRow *> *) loginsToSuggest;

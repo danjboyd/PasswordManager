@@ -64,6 +64,8 @@ take(NSTextField *f)
     [self buildCompany];
   else if ([_panel isEqual: @"seen"])
     [self buildSeen];
+  else if ([_panel isEqual: @"codes"])
+    [self buildCodes];
   else
     [self buildHealth];
 }

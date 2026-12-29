@@ -761,3 +761,22 @@ fn a_password_copied_to_openvault() {
     assert_eq!(read("vaultctl.args"), "put web/db\n");
     assert_eq!(read("vaultctl.got"), "invented-secret");
 }
+
+#[test]
+fn codes_from_an_authenticator_app() {
+    let v = Vault::new();
+    let kept = "otpauth://hotp/Invented%20Bank:anna?counter=1\
+        &secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Invented%20Bank\n\
+        otpauth://totp/Books:anna?secret=MFRGGZDFMZTWQ2LK&issuer=Books\n";
+    std::fs::write(v.0.path().join("backup.txt"), kept).unwrap();
+    let said = v.unlocked(&["import", "backup.txt"], "");
+    assert!(said.contains("Added 2. Already here: 0."), "{said}");
+    assert!(said.contains("can make your codes"), "{said}");
+    let said = v.unlocked(&["import", "backup.txt"], "");
+    assert!(said.contains("Added 0. Already here: 2."), "{said}");
+    // RFC 4226's own codes, each given once.
+    for one in ["287082\n", "359152\n", "969429\n"] {
+        assert_eq!(v.unlocked(&["get", "Bank", "code", "--show"], ""), one);
+    }
+    assert_eq!(v.unlocked(&["get", "Books", "code", "--show"], "").len(), 7);
+}
