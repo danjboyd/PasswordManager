@@ -168,11 +168,11 @@ struct EntryScreen: View {
                         TimelineView(.periodic(from: .now, by: 1)) { _ in
                             Text(vault.entry(key)?.codeText() ?? "").monospacedDigit()
                         }
-                        .croField(focused: false)
+                        .croBox().contentShape(Rectangle())
                     } else {
                         Text(!has ? " " : hides && !open ? "••••••••••" : e.text(f))
                             .multilineTextAlignment(.leading)
-                            .croField(focused: false)
+                            .croBox().contentShape(Rectangle())
                     }
                 }
                 .buttonStyle(.plain)

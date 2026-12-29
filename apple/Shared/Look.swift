@@ -346,25 +346,29 @@ extension View {
 
     /// A square field on its own ground, with the ring while it has the keyboard.
     func croField(focused: Bool) -> some View { modifier(CroField(focused: focused)) }
+
+    /// How a field looks, for what only shows something.
+    func croBox(focused: Bool = false) -> some View {
+        font(Look.text(17))
+            .foregroundStyle(Look.ink)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background { (focused ? Look.row : Look.field).allowsHitTesting(false) }
+            .overlay { Rectangle().stroke(focused ? Look.focus : Look.rule, lineWidth: focused ? 2 : 1).allowsHitTesting(false) }
+    }
 }
 
+/// The field itself is only as high as its line of text. A tap anywhere else in
+/// the box means it too.
 private struct CroField: ViewModifier {
     let focused: Bool
     @FocusState private var mine: Bool
 
     func body(content: Content) -> some View {
-        content.focused($mine)
-            .font(Look.text(17))
-            .foregroundStyle(Look.ink)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            // The field itself is only as high as its line of text. A tap
-            // anywhere else in the box means it too.
+        content.focused($mine).croBox(focused: focused)
             .background {
-                (focused ? Look.row : Look.field).contentShape(Rectangle())
-                    .onTapGesture { mine = true }.accessibilityHidden(true)
+                Color.clear.contentShape(Rectangle()).onTapGesture { mine = true }.accessibilityHidden(true)
             }
-            .overlay { Rectangle().stroke(focused ? Look.focus : Look.rule, lineWidth: focused ? 2 : 1).allowsHitTesting(false) }
     }
 }
 
