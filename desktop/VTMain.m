@@ -1,5 +1,6 @@
 #include <objc/runtime.h>
 #import "VTMainPrivate.h"
+#import <GNUstepGUI/GSTheme.h>
 
 /* The card can ask for the name too, which isn't one of a kind's fields. */
 static NSString *const draftKey = @"draft";
