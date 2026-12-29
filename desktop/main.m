@@ -379,6 +379,7 @@ main(int argc, const char **argv)
       VTStayAlone();
       VTOnlyOurParts();
       VTOwnClipboard();
+      VTDrawOnce();
       static VTApp *app;
 
       /* Unless someone chose another theme for all their apps. */

@@ -752,6 +752,15 @@ Left as it was: the red main buttons, which are Cromatica's, and that a message 
 On Linux a letter in the search took 260 ms of processor time on the screen with the codes, because every code found was worked out and 200 rows were made anew. Now only a code that's shown opens its entry, and a search shows 25 rows at most: 56 ms. Without the codes on the screen a letter takes 24 ms. The app uses 131 MB with them and 109 MB without. The large vault in the Mac's and the iPhone's tests has 1,000 codes from now on. On the Mac a letter takes 7 to 13 ms there. In the iPhone simulator, opening the codes held the screen up for 0.7 s, because all 1,000 rows were made at once. Now it makes 24 and adds more as someone scrolls.
 
 - **The `vault` command drops the invisible mark that PowerShell can put in front of what it pipes.** It was kept as part of the passphrase, so a vault made that way opened with the same pipe and never by typing. A Windows test with 5,000 entries found it.
+- **On GitHub's Windows machine:** opening takes 1.7 s of processor time and 112 MB, the list 41 ms for each letter, and the codes 143 ms for each letter with 138 MB. The codes are over the 50 ms of the spec there, and just over it on Linux (56 ms).
+
+## Text drawn over itself on scaled screens (Dec 29, 2026)
+
+At every scale but 100, 150 and 200%, letters on the codes screen got bolder with each second, and on Windows the seconds stood on top of each other.
+
+- **The cause** is in GNUstep's `NSView`. It checks whether all that had to be drawn again is covered, and compares almost exactly. Places converted between views differ by a rounding error at 125%, so some labels counted as unfinished and were drawn again without what's behind them. `desktop/VTDraw.m` lets a hundredth of a point pass. It can go when GNUstep does the same.
+- **The bottom of a "p" in the search field was cut off,** at 100% by one dot. Cromatica made the strip as high as ascender and descender, which is less than a line. That's in `.github/cromatica-windows.patch` until the theme has it.
+- **The test** is `desktop/Tests/drawn.sh`: seven scales, each compared with itself nine seconds later. The version before fails it at all six above 100%.
 
 ## A new password isn't lost on the way to the site (Dec 29, 2026)
 

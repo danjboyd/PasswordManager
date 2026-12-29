@@ -32,7 +32,7 @@ index b138cf4..6aebef8 100644
      }
    CRO_PERF_END("ActivateFontProbe");
 diff --git a/theme/CromaticaToken.m b/theme/CromaticaToken.m
-index b63b22f..e6f92ee 100644
+index b63b22f..05d8cc4 100644
 --- a/theme/CromaticaToken.m
 +++ b/theme/CromaticaToken.m
 @@ -18,7 +18,12 @@
@@ -48,7 +48,19 @@ index b63b22f..e6f92ee 100644
  #import <GNUstepGUI/GSTheme.h>
  #import "CromaticaWindow.h"
  extern BOOL CromaticaIsOnToggle(NSCell *cell);   /* CromaticaTheme.m, CMP-05 */
-@@ -485,6 +490,24 @@ croButtonTitle(id self, SEL _cmd, NSAttributedString *t, NSRect f, NSView *v)
+@@ -184,7 +189,10 @@ croSearchTextRect(id self, SEL _cmd, NSRect r)
+   CGFloat x = NSMinX(r) + CroSearchText;
+   CGFloat end = NSMaxX(r) - CroSearchLead - CroSearchIcon - 4;
+   NSFont *f = [self font];
+-  CGFloat h = MIN(NSHeight(r), ceil([f ascender] - [f descender]) + 6);
++  /* A line is taller than ascender and descender together (19.2 to 16 at
++     1.25x), and an editor in too low a strip loses the bottom of a "p". */
++  CGFloat line = MAX([f defaultLineHeightForFont], [f ascender] - [f descender]);
++  CGFloat h = MIN(NSHeight(r), ceil(line) + 6);
+   return NSMakeRect(x, floor(NSMidY(r) - h / 2), MAX(0, end - x), h);
+ }
+ 
+@@ -485,6 +493,24 @@ croButtonTitle(id self, SEL _cmd, NSAttributedString *t, NSRect f, NSView *v)
   * colour instead. The tinted copy is made once per image, colour and
   * representation, straight from the pixels (no offscreen window). */
  static IMP stockButtonImage;
@@ -73,7 +85,7 @@ index b63b22f..e6f92ee 100644
  static NSMapTable *croTintedIcons;   /* image (weak) -> colour key -> image */
  
  static BOOL
-@@ -505,7 +528,7 @@ croImageIsSymbolic(NSImage *img)
+@@ -505,7 +531,7 @@ croImageIsSymbolic(NSImage *img)
      return YES;
    if (!looked)
      {

@@ -12,3 +12,5 @@ void VTOwnClipboard(void);
 IMP VTReplace(NSString *name, SEL s, IMP with);
 /* Only parts of this installation are loaded. */
 void VTOnlyOurParts(void);
+/* On a scaled screen nothing is drawn over itself. See VTDraw.m. */
+void VTDrawOnce(void);
