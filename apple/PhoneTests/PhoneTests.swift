@@ -39,14 +39,24 @@ final class PhoneTests: XCTestCase {
     }
 
     private func type(_ text: String, into e: XCUIElement) {
-        XCTAssertTrue(e.waitForExistence(timeout: 5), "\(e)")
-        // GitHub's computers lose a tap now and then.
-        for turn in 0..<3 {
-            e.tap()
-            if e.wait(for: \.isTyped, toEqual: true, timeout: 4) { break }
-            add(XCTAttachment(string: "tap \(turn) didn't bring the keyboard to \(e.identifier)"))
-        }
+        ready(e)
         e.typeText(text)
+    }
+
+    /// The field has the keyboard. GitHub's computers lose a tap now and then, and
+    /// a slow one took the keyboard away again before the first letter.
+    private func ready(_ e: XCUIElement) {
+        XCTAssertTrue(e.waitForExistence(timeout: 20), "\(e)")
+        for turn in 0..<6 {
+            // At its end, so that deleting reaches everything in it.
+            e.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+            if e.wait(for: \.isTyped, toEqual: true, timeout: 8) {
+                Thread.sleep(forTimeInterval: 0.3)
+                if e.isTyped { return }
+            }
+            print("tap \(turn) didn't bring the keyboard to \(e.identifier)")
+        }
+        XCTFail("no keyboard for \(e.identifier)")
     }
 
     private func makeVault(_ words: String = "invented passphrase") {
@@ -358,8 +368,7 @@ final class PhoneTests: XCTestCase {
         type("anna@example.com", into: app.textFields["new-4"])
         type("localhost", into: app.textFields["new-5"])
         let field = app.textFields["new-20"]
-        // At its end: a tap in the middle can leave what stands after it.
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        ready(field)
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
         field.typeText("Invented-Fill-Word-3")
         XCTAssertEqual(field.value as? String, "Invented-Fill-Word-3", "nothing of the suggested password is left")
@@ -854,7 +863,7 @@ final class PhoneTests: XCTestCase {
         type("planted-user-delta", into: app.textFields["new-4"])
         type("planted-echo.test", into: app.textFields["new-5"])
         let field = app.textFields["new-20"]
-        field.tap()
+        ready(field)
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
         field.typeText("Planted-Alpha-7731")
         app.buttons["Save"].tap()

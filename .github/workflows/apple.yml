@@ -112,7 +112,7 @@ jobs:
           xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination "id=$id" \
             -derivedDataPath build -resultBundlePath phone.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= |
-            grep --line-buffered -E '^Test [Cc]ase .*(passed|failed|skipped)|error: |\*\* TEST'
+            grep --line-buffered -E '^Test [Cc]ase .*(passed|failed|skipped)|^tap [0-9]|error: |\*\* TEST'
       - if: always()
         run: |
           mkdir pictures
