@@ -372,14 +372,21 @@ struct Strength: View {
     }
 }
 
+/// What the sheet below is at. iOS can make a sheet anew when the screen behind
+/// it changes, and its question would then go away by itself. So this belongs
+/// to the screen. What's typed is in the vault's draft.
+final class Writing: ObservableObject, Identifiable {
+    @Published var asks = false
+    @Published var asked: Set<Int> = []
+}
+
 /// Adding. What's typed is kept when the sheet goes, if the person says so.
 struct NewSheet: View {
+    @ObservedObject var now: Writing
     let done: (String?) -> Void
     @EnvironmentObject private var model: Model
     @State private var kind = VKKind.login
     @State private var texts: [Int: String] = [:]
-    @State private var asked: Set<Int> = []
-    @State private var asks = false
     @FocusState private var focus: Int?
     @AccessibilityFocusState private var hears: Bool
 
@@ -389,7 +396,7 @@ struct NewSheet: View {
     var body: some View {
         let all = [VKField.title] + VKFieldsOfKind(kind).compactMap { VKField(rawValue: $0.intValue) }
         let main = VKMainFieldsOfKind(kind).map(\.intValue)
-        let missing = all.filter { $0 != .title && !main.contains($0.rawValue) && !asked.contains($0.rawValue)
+        let missing = all.filter { $0 != .title && !main.contains($0.rawValue) && !now.asked.contains($0.rawValue)
             && (texts[$0.rawValue] ?? "").isEmpty }
 
         VStack(spacing: 0) {
@@ -399,7 +406,7 @@ struct NewSheet: View {
                 Button("Save") { save() }.buttonStyle(CroButton(family: .cinnabar))
             }
             .padding(12).background(Family.ivory.satin)
-            if asks { question }
+            if now.asks { question }
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Picker("Kind", selection: $kind) {
@@ -425,7 +432,7 @@ struct NewSheet: View {
         .background(Look.row)
         .onAppear { load() }
         .onChange(of: kind) { _, k in vault.makeDraft(k); load() }
-        .background(SheetGuard(stops: touched) { focus = nil; asks = true })
+        .background(SheetGuard(stops: touched) { focus = nil; now.asks = true })
     }
 
     /// Part of the sheet, because the system's own dialog and alert both went
@@ -447,7 +454,7 @@ struct NewSheet: View {
     @ViewBuilder private var answers: some View {
         Button("Keep it for later") { done(nil) }.buttonStyle(CroButton(family: .petrol))
         Button("Discard") { vault.discardDraft(); done(nil) }.buttonStyle(CroButton(family: .saffron))
-        Button("Go on typing") { asks = false }.buttonStyle(CroButton())
+        Button("Go on typing") { now.asks = false }.buttonStyle(CroButton())
     }
 
     /// A new entry is private unless they say otherwise.
@@ -469,7 +476,7 @@ struct NewSheet: View {
 
     private func more(_ fields: [VKField]) -> some View {
         ForEach(fields, id: \.rawValue) { f in
-            Button("+ \(VKFieldLabel(f))") { asked.insert(f.rawValue); focus = f.rawValue }.buttonStyle(CroButton())
+            Button("+ \(VKFieldLabel(f))") { now.asked.insert(f.rawValue); focus = f.rawValue }.buttonStyle(CroButton())
         }
     }
 
@@ -515,7 +522,7 @@ struct NewSheet: View {
     }
 
     private func leave() {
-        if touched { focus = nil; asks = true } else { vault.discardDraft(); done(nil) }
+        if touched { focus = nil; now.asks = true } else { vault.discardDraft(); done(nil) }
     }
 }
 

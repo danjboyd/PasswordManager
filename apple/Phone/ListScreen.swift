@@ -6,7 +6,7 @@ struct ListScreen: View {
     @EnvironmentObject private var model: Model
     @State private var searches = false
     @State private var search = ""
-    @State private var adds = false
+    @State private var adds: Writing?
     @FocusState private var typing: Bool
     @State private var room = ListScreen.page
     /// Making thousands of rows takes too long for a letter of a search, so the
@@ -38,7 +38,7 @@ struct ListScreen: View {
                         if vault.showsDeleted {
                             Button("Done") { vault.showsDeleted = false; model.look() }.buttonStyle(CroButton())
                         } else {
-                            Button("New") { _ = vault.startDraft(); adds = true }
+                            Button("New") { _ = vault.startDraft(); adds = Writing() }
                                 .buttonStyle(CroButton(family: .cinnabar))
                                 .accessibilityHint("Adds a password")
                         }
@@ -48,9 +48,9 @@ struct ListScreen: View {
                 }
             }
         }
-        .sheet(isPresented: $adds) {
-            NewSheet { key in
-                adds = false
+        .sheet(item: $adds) {
+            NewSheet(now: $0) { key in
+                adds = nil
                 if let key { open(key) }
             }
             .environmentObject(model)

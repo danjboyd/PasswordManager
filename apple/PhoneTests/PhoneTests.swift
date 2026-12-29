@@ -634,11 +634,13 @@ final class PhoneTests: XCTestCase {
         app.buttons["Sign in…"].firstMatch.tap()
         goOnSigningIn()
         // The simulator starts a browser for this, which can take it a while.
-        sees("Signed in.", within: 60)
-        // It's a question's answer or a line at the bottom, as it was started.
-        if app.buttons["OK"].exists { app.buttons["OK"].tap() }
+        // "Signed in." is a question's answer or a line at the bottom that goes
+        // again, and a slow machine can miss that line. What stays is the state.
+        for _ in 0 ..< 60 where app.buttons["Sign in…"].exists && !app.buttons["OK"].exists { Thread.sleep(forTimeInterval: 1) }
+        if app.buttons["OK"].waitForExistence(timeout: 3) { app.buttons["OK"].tap() }
         XCTAssertTrue(app.staticTexts["notice"].waitForNonExistence(timeout: 20))
         sees("Synced")
+        XCTAssertFalse(app.buttons["Sign in…"].exists, "she is signed in")
     }
 
     /// One password goes to a page on somebody's computer: with a code that the

@@ -7,43 +7,50 @@ import UserNotifications
 
 /// What the sheet starts with: an entry that was open, a code that the Camera
 /// app found, or both.
-struct Sending: Identifiable {
-    let id = UUID()
-    var key: String?, code: String?
+///
+/// Also what the sheet is at: iOS can make a sheet anew when something behind it
+/// changes, and one that forgot would look the page up again after sending.
+final class Sending: ObservableObject, Identifiable {
+    enum Step {
+        case scan, looking
+        case choose(VKServer, VKWaitingPage)
+        case sending, sent, large
+    }
+
+    @Published var key: String?
+    let code: String?
+    var begun = false
+    @Published var step: Step
+    /// After a link that didn't work, the reason is read before the camera asks.
+    @Published var scans: Bool
+    @Published var address = ""
+    @Published var words = ""
+    @Published var wanted = ""
 
     /// A link of ours, as in format/SERVER.md. The part after its # says
     /// everything, and the core reads that.
     init?(link: URL, open: String?) {
         guard let part = link.fragment, part.contains("."), part.contains("/") else { return nil }
         key = open
+        // A code that's here already needs no camera, nor its question.
         code = link.absoluteString
+        step = .looking
+        scans = false
     }
-    init(key: String) { self.key = key }
+    init(key: String) { self.key = key; code = nil; step = .scan; scans = true }
 }
 
 struct SendSheet: View {
-    let sending: Sending
-    // A code that's here already needs no camera, nor its question.
-    init(sending: Sending) {
-        self.sending = sending
-        _step = State(initialValue: sending.code == nil ? .scan : .looking)
-        _scans = State(initialValue: sending.code == nil)
-    }
+    @ObservedObject var sending: Sending
     @EnvironmentObject private var model: Model
     @Environment(\.dismiss) private var dismiss
-    @State private var key: String?
-    @State private var step: Step
-    /// After a link that didn't work, the reason is read before the camera asks.
-    @State private var scans: Bool
-    @State private var address = ""
-    @State private var words = ""
-    @State private var wanted = ""
 
-    private enum Step {
-        case scan, looking
-        case choose(VKServer, VKWaitingPage)
-        case sending, sent, large
-    }
+    private var key: String? { get { sending.key } nonmutating set { sending.key = newValue } }
+    private var step: Sending.Step { get { sending.step } nonmutating set { sending.step = newValue } }
+    private var scans: Bool { get { sending.scans } nonmutating set { sending.scans = newValue } }
+    private var address: String { get { sending.address } nonmutating set { sending.address = newValue } }
+    private var words: String { get { sending.words } nonmutating set { sending.words = newValue } }
+    private var wanted: String { get { sending.wanted } nonmutating set { sending.wanted = newValue } }
 
     private var vault: VKVault { model.vault }
     private var title: String { key.flatMap { vault.entry($0)?.title } ?? "" }
@@ -100,7 +107,8 @@ struct SendSheet: View {
     // MARK: The steps
 
     private func begin() {
-        key = sending.key
+        if sending.begun { return }
+        sending.begun = true
         if let c = sending.code { step = .scan; look(c) } else { findPage() }
     }
 
@@ -155,7 +163,7 @@ struct SendSheet: View {
     @ViewBuilder private func choose(_ s: VKServer) -> some View {
         let all = vault.toSend(on: s, search: wanted)
 
-        TextField("Search", text: $wanted, prompt: Text("Search")).autocorrectionDisabled()
+        TextField("Search", text: $sending.wanted, prompt: Text("Search")).autocorrectionDisabled()
             .textInputAutocapitalization(.never).croField(focused: false).accessibilityIdentifier("send-search")
         if all.isEmpty { quiet("No password on \(s.title) matches.") }
         LazyVStack(spacing: 0) {
