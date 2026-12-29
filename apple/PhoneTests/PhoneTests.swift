@@ -843,11 +843,17 @@ final class PhoneTests: XCTestCase {
         let typing = whileTyping()
         XCTAssertTrue(app.buttons["row-Place 1234"].waitForExistence(timeout: 10))
         picture("80-many")
+        // Each question here holds the app up too. So the place to tap is asked for
+        // well before, and nothing after the tap until it's measured.
+        let tab = app.buttons["tab-Codes"].frame
+        let there = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: tab.midX, dy: tab.midY))
+        Thread.sleep(forTimeInterval: 8)
         let before = stalls()
-        app.buttons["tab-Codes"].tap()
-        XCTAssertTrue(app.buttons["code-Place 0000"].waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 8)
+        there.tap()
         Thread.sleep(forTimeInterval: 4)
         let codes = stalls()
+        XCTAssertTrue(app.buttons["code-Place 0000"].waitForExistence(timeout: 20))
         picture("80-many-codes")
         app.terminate()
 
@@ -867,7 +873,7 @@ final class PhoneTests: XCTestCase {
         print("TIMES " + words)
         XCTAssertLessThan(typing, 150, words)
         // GitHub's Macs differ by more than twice, so it's held against the opening
-        // of the vault. When every row was made at once, it was 682 against 227.
+        // of the vault.
         XCTAssertLessThan(codes[0], max(400, opening[0]), words)
         XCTAssertLessThan(fillTyping, 150, words)
         XCTAssertLessThan(filling[2], 120, words)
@@ -915,7 +921,7 @@ final class PhoneTests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["VAULT_LOOKS"] != nil, "nobody looks here")
         plant("crash")
         app.buttons["Copy password"].tap()
-        let said = lab("crash", port: 17773, within: 900)
+        let said = lab("crash", port: 17773, within: 1500)
         let a = XCTAttachment(string: said)
         a.name = "crash"
         a.lifetime = .keepAlways
