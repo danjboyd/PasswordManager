@@ -568,6 +568,7 @@ The owner asked for gnustep-packager's updater. It's built into the AppImage and
 - **Signing** is `desktop/package/sign-feed.py`, which reads the key from standard input and never writes it. It's checked against the packager's test values.
 - `desktop/package/update-test.sh` and `windows/update-test.ps1` make two versions with a key for once and let the first find the second.
 - **Tried with gnustep-packager v0.1.21 (Dec 28):** on Linux and on GitHub's Windows, 0.0.1 found, checked and put in 0.0.2, and the entries were still there. On Linux the helper also refused seven files or lists that weren't right.
+- **`desktop/package/update-walk.sh`** does that with the finished AppImage and a server on the same machine (Dec 29): Vault doesn't look by itself, refuses a file with one other byte, changes nothing before Restart Vault is pressed, then opens again as the new version with the entries there. What's missing before Vault can really update itself is the owner's key and a release.
 
 ## An iPhone with 5,000 entries (Dec 27, 2026)
 
