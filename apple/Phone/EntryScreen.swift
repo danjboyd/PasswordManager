@@ -331,7 +331,7 @@ struct EntryScreen: View {
                     if vault.copy(text: fresh ?? "", name: "New password") {
                         // The site may have it from now on.
                         vault.keepWaitingPassword(fresh, forKey: key)
-                        vault.writeDown()
+                        vault.keepUnfinished()
                     }
                 }])
             }

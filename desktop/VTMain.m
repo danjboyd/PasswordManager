@@ -1764,7 +1764,7 @@ textIn(id input)
     return;
   /* The site may have it from now on. */
   [_vault keepWaitingPassword: _generated forKey: _selected];
-  [_vault keepDraft];
+  [_vault keepUnfinished];
 }
 
 - (IBAction) copyMain: (id)sender

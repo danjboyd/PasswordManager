@@ -1487,7 +1487,7 @@ taken(VaultText *t)
   return [[NSString alloc] initWithData: json encoding: NSUTF8StringEncoding];
 }
 
-- (void) keepDraft
+- (void) keepUnfinished
 {
   (void)VKWithBytes([self unfinished], ^(VaultBytes b) {
     return vault_set_setting(self->_session, [draftKey UTF8String], b);
@@ -1827,7 +1827,7 @@ taken(VaultText *t)
 {
   _draft = nil;
   if (_session != NULL)
-    [self keepDraft];
+    [self keepUnfinished];
   [self filter];
   [self changed];
 }
@@ -2708,7 +2708,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   else if (_waiting[key] != nil)
     {
       [_waiting removeObjectForKey: key];
-      [self keepDraft];
+      [self keepUnfinished];
     }
 }
 
@@ -2726,7 +2726,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
 - (void) began
 {
   if (_working++ == 0)
-    [self keepDraft];
+    [self keepUnfinished];
 }
 
 - (void) ended

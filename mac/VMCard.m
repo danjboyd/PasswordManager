@@ -787,7 +787,7 @@ NSString *const VMDraftKey = @"draft";
     return;
   /* The site may have it from now on. */
   [_vault keepWaitingPassword: [_field stringValue] forKey: _key];
-  [_vault keepDraft];
+  [_vault keepUnfinished];
 }
 
 - (void) copyChoice: (NSButton *)b
