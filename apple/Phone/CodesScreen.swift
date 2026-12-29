@@ -142,6 +142,8 @@ private struct AddCodes: View {
     @State private var said = ""
     @State private var turn = 0
     @State private var looks = true
+    /// The scanner may say the same twice before it's gone.
+    @State private var busy = false
     @State private var picked: PhotosPickerItem?
 
     var body: some View {
@@ -153,7 +155,7 @@ private struct AddCodes: View {
                     Button("Done") { dismiss() }.buttonStyle(CroButton())
                 }
                 if looks {
-                    Scanner(found: take).id(turn).frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 10))
+                    Scanner { if !busy { take($0) } }.id(turn).frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 10))
                 } else {
                     Text(said).font(Look.text(17)).accessibilityIdentifier("codes-report")
                     Button("Scan another") { said = ""; turn += 1; looks = true }.buttonStyle(CroButton(family: .petrol))
@@ -178,9 +180,10 @@ private struct AddCodes: View {
         .onChange(of: model.isOpen) { _, open in if !open { dismiss() } }
     }
 
-    private func say(_ words: String) { said = words; looks = false }
+    private func say(_ words: String) { said = words; looks = false; busy = false }
 
     private func take(_ text: String) {
+        busy = true
         model.vault.userIsHere()
         model.vault.bringIn(codes: text) { say($0) }
     }

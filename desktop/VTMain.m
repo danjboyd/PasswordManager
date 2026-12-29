@@ -1108,6 +1108,17 @@ inFours(NSString *number)
 
 /* ---- Editing in place ---- */
 
+/* What the theme rings its fields with. */
+static NSString *
+ringColour(void)
+{
+  NSColor *c = [[[GSTheme theme] colors] colorWithKey: @"croFocus"] ?: [NSColor keyboardFocusIndicatorColor];
+
+  c = [c colorUsingColorSpaceName: NSCalibratedRGBColorSpace] ?: [NSColor blackColor];
+  return [NSString stringWithFormat: @"rgb(%d, %d, %d)", (int)([c redComponent] * 255 + 0.5),
+    (int)([c greenComponent] * 255 + 0.5), (int)([c blueComponent] * 255 + 0.5)];
+}
+
 - (NSView *) inputFor: (VKField)field text: (NSString *)text
 {
   BOOL area = field == VKFieldNotes || field == VKFieldText;
@@ -1118,7 +1129,7 @@ inFours(NSString *number)
   if (area)
     for (NSView *b in [l subviews])
       if ([b isKindOfClass: [TRBoxView class]])
-        [(TRBoxView *)b addConditionalStyle: @"border: 2px solid var(--tr-cro-ring, Highlight); padding: 5px 7px"
+        [(TRBoxView *)b addConditionalStyle: [NSString stringWithFormat: @"border: 2px solid %@; padding: 5px 7px", ringColour()]
                                        when: @"(-tr-state: typing)" error: NULL];
   if (area)
     [input setString: text];
