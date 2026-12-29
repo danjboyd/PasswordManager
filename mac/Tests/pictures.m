@@ -275,19 +275,27 @@ codes(VMApp *app)
   NSPasteboard *p = [NSPasteboard generalPasteboard];
   NSWindow *w;
   VMCodes *c;
+  NSInteger before;
 
   [app showCodes: nil];
   c = app.codes;
+  before = [c.list numberOfRows];
   w = [c window];
   picture(w, @"16-codes-none");
   copySquares(@"otpauth://totp/Invented%20Books:anna?secret=MFRGGZDFMZTWQ2LK&issuer=Invented%20Books");
   press(w, @"Paste QR Code");
-  check(until(^{ return (BOOL)([c.list numberOfRows] == 1); }), @"a copied QR code becomes a code");
+  check(until(^{ return (BOOL)([c.list numberOfRows] == before + 1); }), @"a copied QR code becomes a code");
   [p clearContents];
   [p setString: @"otpauth://hotp/Old%20Token:7?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=1" forType: NSPasteboardTypeString];
   press(w, @"Paste QR Code");
-  check(until(^{ return (BOOL)([c.list numberOfRows] == 2); }), @"and so does a copied address");
+  check(until(^{ return (BOOL)([c.list numberOfRows] == before + 2); }), @"and so does a copied address");
   picture(w, @"17-codes");
+  /* Names are there in full if there's room for them. */
+  [c.list enumerateAvailableRowViewsUsingBlock: ^(NSTableRowView *v, NSInteger row) {
+    NSTextField *f = [[v viewAtColumn: 0] textField];
+
+    check(NSWidth([f frame]) + 1 >= [f intrinsicContentSize].width, [NSString stringWithFormat: @"row %ld shows its whole name", (long)row]);
+  }];
   [w makeFirstResponder: c.searchField];
   [[w fieldEditor: NO forObject: nil] insertText: @"token"];
   rest(0.3);

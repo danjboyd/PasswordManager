@@ -103,7 +103,6 @@ VMShowReport(NSWindow *w, VKReport *r, BOOL inFile)
 - (instancetype) initWithFrame: (NSRect)frame
 {
   NSStackView *words, *row;
-  NSView *gap = [NSView new];
 
   if ((self = [super initWithFrame: frame]) == nil)
     return nil;
@@ -122,8 +121,10 @@ VMShowReport(NSWindow *w, VKReport *r, BOOL inFile)
       [f setLineBreakMode: NSLineBreakByTruncatingTail];
       [f setContentCompressionResistancePriority: 200 forOrientation: NSLayoutConstraintOrientationHorizontal];
     }
-  [gap setContentHuggingPriority: 1 forOrientation: NSLayoutConstraintOrientationHorizontal];
-  row = [NSStackView stackViewWithViews: @[words, gap, _digits, _clock, _seconds]];
+  /* The names get all that the code leaves. */
+  [words setHuggingPriority: 1 forOrientation: NSLayoutConstraintOrientationHorizontal];
+  row = [NSStackView stackViewWithViews: @[words, _digits, _clock, _seconds]];
+  [row setDistribution: NSStackViewDistributionFill];
   [row setTranslatesAutoresizingMaskIntoConstraints: NO];
   [self addSubview: row];
   [NSLayoutConstraint activateConstraints: @[
