@@ -222,6 +222,7 @@ final class Model: ObservableObject {
     @Published var sending: Sending?
     private var timer: Timer?
     private var isQuiet = false
+    private var types = false, isTicking = false, isLate = false
 
     init() {
         Hiding.shared.follow()
@@ -250,10 +251,33 @@ final class Model: ObservableObject {
             MainActor.assumeIsolated { self?.vault.lock() }
         }
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.vault.tick(); Copied.tick() }
+            MainActor.assumeIsolated { self?.tick(); Copied.tick() }
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        followKeyboard()
+    }
+
+    /// A message that ran out can wait for the keyboard to go: drawing the
+    /// screens under a sheet again took the keyboard from whoever was typing in it.
+    private func followKeyboard() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.types = true }
+        }
+        center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.types = false
+                if self.isLate { self.look() }
+            }
+        }
+    }
+
+    private func tick() {
+        isTicking = true
+        vault.tick()
+        isTicking = false
     }
 
     /// For what only the screen that's asking shows.
@@ -265,6 +289,9 @@ final class Model: ObservableObject {
 
     func look() {
         if isQuiet { return }
+        // Locking never waits.
+        if isTicking, types, isOpen == vault.isUnlocked { isLate = true; return }
+        isLate = false
         changes += 1
         if isOpen != vault.isUnlocked { isOpen = vault.isUnlocked }
         if !isOpen, sending != nil { sending = nil }
