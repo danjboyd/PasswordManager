@@ -9,6 +9,9 @@ struct CodesScreen: View {
     @EnvironmentObject private var model: Model
     @State private var search = ""
     @State private var codes: [VKCode] = []
+    /// How many there's room for. The rest come as someone scrolls.
+    @State private var room = CodesScreen.page
+    private static let page = 60
     @State private var adding: Adding?
     @FocusState private var typing: Bool
 
@@ -17,7 +20,11 @@ struct CodesScreen: View {
     var body: some View {
         ScrollViewReader { reader in
             List {
-                ForEach(codes, id: \.row.key) { row($0) }
+                // More are made well before the last one is in sight.
+                let more = codes.count > room ? codes[room - Self.page / 2].row.key : nil
+                ForEach(codes.prefix(room), id: \.row.key) { c in
+                    row(c).onAppear { if c.row.key == more { room += Self.page } }
+                }
                 if codes.isEmpty { nothing }
             }
             .listStyle(.plain).environment(\.defaultMinListRowHeight, 10)
@@ -38,7 +45,7 @@ struct CodesScreen: View {
         .sheet(item: $adding) { AddCodes(now: $0).environmentObject(model) }
         .onAppear(perform: look)
         .onChange(of: model.changes) { look() }
-        .onChange(of: model.isOpen) { _, open in if !open { search = ""; codes = [] } }
+        .onChange(of: model.isOpen) { _, open in if !open { search = ""; codes = []; room = Self.page } }
     }
 
     private func look() { codes = vault.isUnlocked ? vault.codes(matching: search) : [] }
@@ -47,7 +54,8 @@ struct CodesScreen: View {
         Button { if vault.copy(code: c) { UIImpactFeedbackGenerator(style: .light).impactOccurred() } } label: {
             TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: 1)) { _ in CodeRow(code: c.now(), under: vault.under(c.row)) }
         }
-        .buttonStyle(RowTap()).plainRow().id(c.row.key)
+        // No .id here either: see ListScreen.
+        .buttonStyle(RowTap()).plainRow()
         .accessibilityIdentifier("code-\(c.row.title)")
         .accessibilityHint("Copies the code")
         .accessibilityAction(named: "Open") { open(c.row.key) }
@@ -58,7 +66,7 @@ struct CodesScreen: View {
     private var field: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Look.quiet).accessibilityHidden(true)
-            TextField("Search the codes", text: Binding(get: { search }, set: { search = $0; look(); vault.userIsHere() }), prompt: Text("Search the codes").foregroundStyle(Look.quiet))
+            TextField("Search the codes", text: Binding(get: { search }, set: { search = $0; room = Self.page; look(); vault.userIsHere() }), prompt: Text("Search the codes").foregroundStyle(Look.quiet))
                 .focused($typing).secretTyping().submitLabel(.search).accessibilityIdentifier("code-search")
             if !search.isEmpty {
                 Button { search = ""; look() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Look.quiet) }

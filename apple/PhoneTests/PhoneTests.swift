@@ -864,6 +864,7 @@ final class PhoneTests: XCTestCase {
         add(a)
         print("TIMES " + words)
         XCTAssertLessThan(typing, 150, words)
+        XCTAssertLessThan(codes[0], 400, words)     // it was 682 when every row was made at once
         XCTAssertLessThan(fillTyping, 150, words)
         XCTAssertLessThan(filling[2], 120, words)
     }
