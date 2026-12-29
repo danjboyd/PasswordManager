@@ -91,6 +91,7 @@ VMShowReport(NSWindow *w, VKReport *r, BOOL inFile)
 
 @interface VMCodeRow : NSTableCellView
 @property (nonatomic) VKCode *code;
+@property (weak) VMCodes *codes;
 - (void) refresh;
 @end
 
@@ -154,6 +155,42 @@ VMShowReport(NSWindow *w, VKReport *r, BOOL inFile)
     [_digits setStringValue: _code.text ?: @""];
   [_seconds setStringValue: _code.left == 0 ? @"" : [NSString stringWithFormat: @"%ld s", (long)_code.left]];
   [_clock setPart: _code.part];
+}
+
+/* For VoiceOver a row is one button. The digits one by one, or it says "287
+ * thousand", and not the seconds, which it would read again and again. */
+- (BOOL) isAccessibilityElement { return YES; }
+- (NSAccessibilityRole) accessibilityRole { return NSAccessibilityButtonRole; }
+- (NSArray *) accessibilityChildren { return @[]; }
+- (NSString *) accessibilityHelp { return @"Copies the code"; }
+
+- (NSString *) accessibilityLabel
+{
+  return [_under isHidden] ? [[self textField] stringValue]
+    : [NSString stringWithFormat: @"%@, %@", [[self textField] stringValue], [_under stringValue]];
+}
+
+- (id) accessibilityValue
+{
+  NSString *s = [_code.text stringByReplacingOccurrencesOfString: @" " withString: @""];
+  NSMutableArray *a = [NSMutableArray array];
+
+  if ([s length] == 0 || ![[NSCharacterSet decimalDigitCharacterSet] characterIsMember: [s characterAtIndex: 0]])
+    return _code.text;
+  for (NSUInteger i = 0; i < [s length]; i++)
+    [a addObject: [s substringWithRange: NSMakeRange(i, 1)]];
+  return [a componentsJoinedByString: @" "];
+}
+
+- (BOOL) accessibilityPerformPress
+{
+  NSInteger row = [_codes.list rowForView: self];
+
+  if (row < 0)
+    return NO;
+  [_codes.list selectRowIndexes: [NSIndexSet indexSetWithIndex: (NSUInteger)row] byExtendingSelection: NO];
+  [_codes copyChosen: self];
+  return YES;
 }
 
 @end
@@ -253,6 +290,11 @@ VMShowReport(NSWindow *w, VKReport *r, BOOL inFile)
     [[_nothing topAnchor] constraintEqualToAnchor: [scroll topAnchor] constant: 20],
     [[foot bottomAnchor] constraintEqualToAnchor: [all bottomAnchor] constant: -12],
   ]];
+  /* Tab goes through these, and round again. */
+  [_searchField setNextKeyView: list];
+  [list setNextKeyView: add];
+  [add setNextKeyView: paste];
+  [paste setNextKeyView: _searchField];
   [w setInitialFirstResponder: _searchField];
   [w center];
   [w setFrameAutosaveName: @"Codes"];
@@ -330,6 +372,7 @@ VMShowReport(NSWindow *w, VKReport *r, BOOL inFile)
     {
       v = [VMCodeRow new];
       [v setIdentifier: @"code"];
+      [v setCodes: self];
     }
   [v show: code under: [_vault subtitleOf: code.row]];
   return v;

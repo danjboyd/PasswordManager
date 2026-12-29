@@ -306,6 +306,16 @@ codes(VMApp *app)
       check(until(^{ return [[p stringForType: NSPasteboardTypeString] isEqual: code]; }), @"one that counts gives its next code");
     }
   check(says(w, @"359 152"), @"and shows it");
+  {
+    NSView *r = [c.list viewAtColumn: 0 row: 0 makeIfNecessary: YES];
+
+    check([r isAccessibilityElement] && [[r accessibilityLabel] hasPrefix: @"Old Token"]
+      && [[r accessibilityValue] isEqual: @"3 5 9 1 5 2"], @"VoiceOver says its name and each digit");
+    check([r accessibilityPerformPress] && until(^{ return [[p stringForType: NSPasteboardTypeString] isEqual: @"969429"]; }),
+      @"and its press copies");
+    [w selectKeyViewFollowingView: c.searchField];
+    check([w firstResponder] == c.list, @"Tab goes from the search to the codes");
+  }
   check([[w contentView] fittingSize].width <= NSWidth([[w contentView] frame]) + 1, @"what it says fits beside the buttons");
   picture(w, @"18-codes-found");
   [w orderOut: nil];
