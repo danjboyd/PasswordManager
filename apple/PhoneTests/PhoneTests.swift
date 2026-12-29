@@ -48,8 +48,7 @@ final class PhoneTests: XCTestCase {
     private func ready(_ e: XCUIElement) {
         XCTAssertTrue(e.waitForExistence(timeout: 20), "\(e)")
         for turn in 0..<6 {
-            // First at its end, so that deleting reaches everything in it.
-            if turn == 0 { e.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap() } else { e.tap() }
+            e.tap()
             if e.wait(for: \.isTyped, toEqual: true, timeout: 8) {
                 Thread.sleep(forTimeInterval: 0.3)
                 if e.isTyped { return }
@@ -57,6 +56,19 @@ final class PhoneTests: XCTestCase {
             print("tap \(turn) didn't bring the keyboard to \(e.identifier)")
         }
         XCTFail("no keyboard for \(e.identifier)")
+    }
+
+    /// A tap in the middle leaves what stands after it.
+    private func clear(_ e: XCUIElement) {
+        for _ in 0..<5 {
+            ready(e)
+            e.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
+            if (e.value as? String ?? "").isEmpty { return }
+            e.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+            e.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
+            if (e.value as? String ?? "").isEmpty { return }
+        }
+        XCTFail("\(e.identifier) isn't empty")
     }
 
     private func makeVault(_ words: String = "invented passphrase") {
@@ -373,8 +385,7 @@ final class PhoneTests: XCTestCase {
         type("anna@example.com", into: app.textFields["new-4"])
         type("localhost", into: app.textFields["new-5"])
         let field = app.textFields["new-20"]
-        ready(field)
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
+        clear(field)
         field.typeText("Invented-Fill-Word-3")
         XCTAssertEqual(field.value as? String, "Invented-Fill-Word-3", "nothing of the suggested password is left")
         app.buttons["Save"].tap()
@@ -868,8 +879,7 @@ final class PhoneTests: XCTestCase {
         type("planted-user-delta", into: app.textFields["new-4"])
         type("planted-echo.test", into: app.textFields["new-5"])
         let field = app.textFields["new-20"]
-        ready(field)
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
+        clear(field)
         field.typeText("Planted-Alpha-7731")
         app.buttons["Save"].tap()
         XCTAssertTrue(app.buttons["Show password"].waitForExistence(timeout: 5))
@@ -1047,6 +1057,29 @@ final class PhoneTests: XCTestCase {
             }
             XCTAssertEqual(f.value as? String, "not-really-an-invitation", "\(name): \(seen)")
         }
+    }
+
+    /// Undo goes away after half a minute, and nobody's typing stops for that.
+    func testKeyboardStaysWhenUndoGoes() {
+        start("undo")
+        makeVault()
+        addLogin("Electric company", "anna@example.com")
+        let added = Date()
+        XCTAssertTrue(app.buttons["Undo"].waitForExistence(timeout: 5))
+        app.buttons["New"].tap()
+        let name = app.textFields["new-1"]
+        type("Gy", into: name)
+        var seen: [String] = []
+        while added.timeIntervalSinceNow > -40 {
+            seen.append("\(Int(-added.timeIntervalSinceNow)) s: \(name.isTyped)")
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertTrue(name.isTyped, "\(seen)")
+        name.typeText("m")
+        XCTAssertEqual(name.value as? String, "Gym")
+        app.buttons["Cancel"].tap()
+        app.buttons["Discard"].tap()
+        XCTAssertFalse(app.buttons["Undo"].exists, "the offer has gone")
     }
 
     func testLargestLetters() {

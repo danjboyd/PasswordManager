@@ -21,6 +21,7 @@ struct EntryScreen: View {
     private var vault: VKVault { model.vault }
 
     var body: some View {
+        ScrollViewReader { reader in
         ScrollView {
             if let e = vault.entry(key) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -29,6 +30,11 @@ struct EntryScreen: View {
                 }
                 .padding(12)
             }
+        }
+        // The field that's typed in stays in sight when the keyboard comes.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            if editing != nil { Look.moving { reader.scrollTo("input", anchor: .center) } }
+        }
         }
         .background(Look.canvas)
         .scrollDismissesKeyboard(.interactively)
@@ -300,6 +306,7 @@ struct EntryScreen: View {
                 if f == .notes || f == .text { Button("Keep") { keep() }.buttonStyle(CroButton(family: .petrol)) }
             }
         }
+        .id("input")
     }
 
     private var replacement: some View {
