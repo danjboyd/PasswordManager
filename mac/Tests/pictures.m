@@ -306,6 +306,7 @@ codes(VMApp *app)
       check(until(^{ return [[p stringForType: NSPasteboardTypeString] isEqual: code]; }), @"one that counts gives its next code");
     }
   check(says(w, @"359 152"), @"and shows it");
+  check([[w contentView] fittingSize].width <= NSWidth([[w contentView] frame]) + 1, @"what it says fits beside the buttons");
   picture(w, @"18-codes-found");
   [w orderOut: nil];
 }

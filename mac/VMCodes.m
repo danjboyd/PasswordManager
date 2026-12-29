@@ -236,6 +236,9 @@ VMShowReport(NSWindow *w, VKReport *r, BOOL inFile)
   [_message setLineBreakMode: NSLineBreakByTruncatingTail];
   [_message setContentCompressionResistancePriority: 200 forOrientation: NSLayoutConstraintOrientationHorizontal];
   [gap setContentHuggingPriority: 1 forOrientation: NSLayoutConstraintOrientationHorizontal];
+  [_message setLineBreakMode: NSLineBreakByWordWrapping];
+  [_message setMaximumNumberOfLines: 2];
+  [_message setPreferredMaxLayoutWidth: 185];
   foot = [NSStackView stackViewWithViews: @[_message, gap, add, paste]];
   for (NSView *v in @[_searchField, scroll, _nothing, foot])
     {
