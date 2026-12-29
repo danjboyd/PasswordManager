@@ -60,7 +60,7 @@ jobs:
   phone:
     if: github.ref != 'refs/heads/try/apple-mac'
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 120   # GitHub's Macs are at times half as fast
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -77,6 +77,7 @@ jobs:
           ! grep -rlE 'VAULT_(FILE|FILL|FRESH|SCAN|LINK|TIME)' "$app"
       - name: Drive it in the simulator
         run: |
+          set -o pipefail
           xcrun simctl list devices available | grep iPhone
           id=$(xcrun simctl list devices available -j | python3 -c "
           import json, sys
@@ -110,7 +111,8 @@ jobs:
           # Signed for the simulator only, so that the app and its extension share a folder.
           xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination "id=$id" \
             -derivedDataPath build -resultBundlePath phone.xcresult \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= -quiet
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= |
+            grep --line-buffered -E '^Test [Cc]ase .*(passed|failed|skipped)|error: |\*\* TEST'
       - if: always()
         run: |
           mkdir pictures
