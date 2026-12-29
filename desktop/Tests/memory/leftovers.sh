@@ -87,7 +87,7 @@ type "${words[5]}"; xdotool key Return; sleep 3
 key=$(printf Planted-Code-juliet7 | base32 | tr -d '=\n')
 xdotool key ctrl+shift+t; sleep 1
 xclip -selection clipboard -t image/png -i "$here/../code.png"
-c 895 350; sleep 1
+c 895 421; sleep 1
 printf 'otpauth://totp/Planted%%20Text:someone?secret=%s' "$(printf Planted-Code-kilo-99 | base32 | tr -d '=\n')" | xclip -selection clipboard
 c 895 263; sleep 1
 [ -n "${LOOK:-}" ] && import -window root "$LOOK"

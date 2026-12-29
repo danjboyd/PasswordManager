@@ -304,6 +304,7 @@ stand-in for the browser.
 
 - **A password goes only through the server that it's on.** The iPhone reads the code, finds which of the person's servers it names, and lists that server's logins. A code from any other server is refused. A password that's on no server can't be sent.
 - **The person confirms one password for one page.** The page's three words are on both screens.
+- **What someone without the app sees** is `page/open/index.html`: one file without any script, for the link's domain once there is one. It says what the code is for, and to stop if somebody sent it. Nothing serves it yet.
 - **The Camera can't open the app yet.** iOS does that only for a domain named in a signed app, and the project has neither. The app's own scanner works without either, and so does typing the page's code.
 - Tested in Apple's simulator with a picture of a code. No real camera has been tried.
 

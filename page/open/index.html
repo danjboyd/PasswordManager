@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>What this code is for</title>
+<style>
+* { box-sizing: border-box }
+html { height: 100% }
+body { margin: 0; min-height: 100%; color: #172C30; font: 18px/1.45 "Alegreya Sans", system-ui, sans-serif;
+  background: linear-gradient(#F8F7F2, #EFEBDF) fixed }
+header { background: linear-gradient(#EFEADF, #E8DFD1); border-bottom: 1px solid rgba(23,44,48,.16) }
+header div { width: 220px; padding: 14px 20px; color: #FFFDF6; font-size: 23px; font-weight: 500; line-height: 1.2;
+  background: linear-gradient(#6D4565, #53324A); clip-path: polygon(0 0, 100% 0, 84% 100%, 0 100%) }
+main { max-width: 40rem; margin: 0 auto; padding: 32px 20px 48px }
+h1 { margin: 0 0 12px; font-size: 31px; font-weight: 500; line-height: 1.15 }
+h2 { margin: 28px 0 6px; font-size: 21px; font-weight: 500 }
+p, ol { margin: 0 0 12px }
+ol { padding-left: 1.3em }
+.stop { padding: 14px 16px; background: #fff; border-radius: 7px; border-left: 5px solid #A42314;
+  box-shadow: 0 0 0 1px rgba(23,44,48,.14) }
+.stop h2 { margin-top: 0 } .stop p:last-child { margin-bottom: 0 }
+@media (prefers-color-scheme: dark) {
+  body { color: #EFEADF; background: #1B2426 }
+  header { background: #243033 }
+  .stop { background: #243033 }
+}
+</style>
+<header><div>Vault</div></header>
+<main>
+  <h1>This code sends one password to a computer</h1>
+  <p>You scanned it with your camera, and this phone doesn’t have Vault, the app it belongs to. Nothing was sent.</p>
+  <div class="stop">
+    <h2>Did someone else send you this code?</h2>
+    <p>Then close this page. The code is only for a computer that you’re sitting at yourself. Whoever sends one to you may be after a password of yours.</p>
+  </div>
+  <h2>If the computer is in front of you</h2>
+  <ol>
+    <li>Open Vault on the phone that has your passwords.</li>
+    <li>Open the entry you need and tap <b>Send to computer</b>.</li>
+    <li>Scan the code again there. Check that the phone and the computer show the same two words, and tap <b>Send</b>.</li>
+  </ol>
+  <p>The code on the computer only works for two minutes. Reload the page there to get another.</p>
+  <h2>What this page knows</h2>
+  <p>It never asks for a password, and has nowhere to type one. The part of the link that belongs to your computer stayed on this phone: browsers don’t send it, and this page has no program that could read it.</p>
+</main>
+</html>

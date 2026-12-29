@@ -115,6 +115,8 @@ def around(where, but=()):
     seen = look()
     want = {v["id"]: v for v in seen["use"]}
     first = seen.get("focus", {}).get("id")
+    if first is None:
+        fail(where, "the keyboard is on nothing at first")
     stops, before, last = {}, shot(where.replace(" ", "-")), seen.get("focus")
     for _ in range(60):
         keys("Tab")
