@@ -10,3 +10,5 @@ void VTOwnClipboard(void);
 /* Replace a method of GNUstep's, and give the old one. Ends the program if
  * there's no such method. */
 IMP VTReplace(NSString *name, SEL s, IMP with);
+/* Only parts of this installation are loaded. */
+void VTOnlyOurParts(void);

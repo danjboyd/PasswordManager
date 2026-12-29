@@ -15,8 +15,9 @@ use arboard::SetExtLinux as _;
 #[cfg(windows)]
 use arboard::SetExtWindows as _;
 use std::io::{self, BufRead, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
@@ -24,6 +25,12 @@ use zeroize::Zeroizing;
 pub const SECONDS: u64 = 30;
 /// The argument that makes the `vault` command hold the clipboard.
 pub const HOLD: &str = "hold-clipboard";
+/// The argument that makes it print the text on the clipboard.
+pub const READ: &str = "read-clipboard";
+/// The `vault` command, once [`read_through`] named it.
+static READER: OnceLock<PathBuf> = OnceLock::new();
+/// Nobody pastes more than this into a password manager.
+const MOST: u64 = 1 << 20;
 
 /// Copy a secret, then return while a second program keeps it available.
 /// `vault` is the path of the `vault` command.
@@ -63,12 +70,58 @@ pub(crate) fn quiet(c: &mut Command) {
     std::os::windows::process::CommandExt::creation_flags(c, 0x0800_0000); // CREATE_NO_WINDOW
 }
 
+/// From now on, have the `vault` command read the clipboard for [`text`].
+/// A second program fetches it, and ends.
+pub fn read_through(vault: &Path) {
+    let _ = READER.set(vault.to_owned());
+}
+
+/// Print the text on the clipboard. Runs in the second program.
+///
+/// # Errors
+/// If there's no clipboard, or no text on it.
+pub fn read() -> Result<(), Box<dyn std::error::Error>> {
+    let text = text(false)?;
+    let mut out = io::stdout().lock();
+    out.write_all(text.as_bytes())?;
+    out.flush()?;
+    Ok(())
+}
+
+fn text_through(vault: &Path) -> io::Result<Zeroizing<String>> {
+    let mut reader = Command::new(vault);
+    quiet(&mut reader);
+    let mut child = reader
+        .arg(READ)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // All its room at once, since text that moves leaves a copy behind.
+    let room = usize::try_from(MOST).unwrap_or_default();
+    let mut text = Zeroizing::new(String::with_capacity(room.saturating_add(64)));
+    let read = child
+        .stdout
+        .take()
+        .map_or(Ok(0), |out| out.take(MOST).read_to_string(&mut text));
+    let ended = child.wait()?;
+    read?;
+    if ended.success() {
+        Ok(text)
+    } else {
+        Err(io::Error::other("no text on the clipboard"))
+    }
+}
+
 /// The text that was copied, or on Linux what's selected somewhere, for the
 /// middle button. No other program is asked to fetch it, so none keeps it.
 ///
 /// # Errors
 /// If there's no clipboard, or no text on it.
 pub fn text(selected: bool) -> Result<Zeroizing<String>, arboard::Error> {
+    if let (false, Some(vault)) = (selected, READER.get()) {
+        return text_through(vault).map_err(|_| arboard::Error::ContentNotAvailable);
+    }
     let mut clipboard = Clipboard::new()?;
     let get = clipboard.get();
     #[cfg(target_os = "linux")]

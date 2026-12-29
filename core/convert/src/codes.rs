@@ -2,7 +2,7 @@
 //! into the QR codes of its export, and the plain file GNOME Authenticator and
 //! FreeOTP+ write, with an `otpauth://` address on each line.
 
-use crate::{Builder, Error, Imported, Read, Result, count};
+use crate::{Builder, Error, Imported, Read, Result, bring, count};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -449,7 +449,7 @@ pub(crate) fn import(session: &mut Session, codes: Vec<Recipe>) -> Result<Import
         drafts.push(draft(&r, vault)?);
     }
     let total = drafts.len();
-    let added = session.import(vault, drafts)?.len();
+    let added = bring(session, vault, drafts)?;
     done.added = done.added.saturating_add(added);
     done.already = done.already.saturating_add(total.saturating_sub(added));
     Ok(done)

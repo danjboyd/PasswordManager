@@ -479,10 +479,19 @@ impl Session {
         // Another person's program may have written fields this one doesn't
         // know, so all are carried over but those the editor sets itself.
         let all = entry.summary.fields.iter().chain(&entry.secrets.fields);
+        // Of two counts the higher one goes along, or a code would come twice.
+        let used = onetime::recipe(&entry.secrets).and_then(|r| match r.moves {
+            Moves::Count(n) => Some(onetime::used(&r.secret, n)),
+            Moves::Time(_) => None,
+        });
         Ok(Taken {
             fields: all
                 .filter(|(f, _)| !field::own(**f))
-                .filter_map(|(f, sets)| sets.first().map(|s| (*f, s.time, s.value.clone())))
+                .filter_map(|(f, sets)| sets.first().map(|s| (*f, s)))
+                .map(|(f, s)| match &used {
+                    Some(n) if f == field::CODE_COUNT => (f, s.time, n.clone()),
+                    _ => (f, s.time, s.value.clone()),
+                })
                 .collect(),
             was_seen: self.is_shared(from) || self.read_seen().contains_key(&id),
         })

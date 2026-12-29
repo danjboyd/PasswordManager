@@ -654,7 +654,7 @@ Secrets MUST NOT be accepted as command arguments, because other programs can re
 | GNOME Authenticator’s backup (addresses as text) | Yes | No | Steam’s own kind isn’t supported and is listed. |
 
 - Import MUST finish with a list of anything it couldn’t bring, such as attachments or custom fields moved to notes. It never changes the original file.
-- Importing the same file twice MUST NOT create duplicates.
+- Importing the same file twice MUST NOT create duplicates. IDs MUST NOT say anything about what was imported.
 - A code goes into the login it belongs to if exactly one in the person’s own vault has the same username and site and no code yet. Otherwise it becomes an entry. The report names each login it changed.
 - The Rust `keepass` crate still marks [writing KDBX as experimental](https://docs.rs/crate/keepass/latest). Test every export by opening it in KeePassXC.
 

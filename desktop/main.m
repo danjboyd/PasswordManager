@@ -1,6 +1,7 @@
 /* Vault for the desktop. VaultKit does the work; this puts it on screen. */
 #import <AppKit/AppKit.h>
 #import "VTAlone.h"
+#include "vault.h"
 #import "VTFirst.h"
 #import "VTMain.h"
 #import "VTWatch.h"
@@ -116,6 +117,10 @@ group(NSMenu *menu, NSString *title)
 
   _vault = [[VKVault alloc] initWithPath: [path length] > 0 ? path : [VKVault defaultPath]
                                vaultTool: tool ?: @""];
+#ifdef _WIN32
+  if (tool != nil)
+    (void)vault_paste_through([tool fileSystemRepresentation]);
+#endif
   _window = [[VTWindow alloc] initWithContentRect: NSMakeRect(120, 120, 900, 640)
                                         styleMask: NSTitledWindowMask | NSClosableWindowMask
              | NSMiniaturizableWindowMask | NSResizableWindowMask
@@ -364,7 +369,7 @@ main(int argc, const char **argv)
   /* A program we write to may be gone already. That is an error, not our end. */
 #ifndef _WIN32
   if (argc > 1 && strcmp(argv[1], "--file-window") == 0)
-    @autoreleasepool { return VTFileWindow([[NSProcessInfo processInfo] arguments]); }
+    @autoreleasepool { VTOnlyOurParts(); return VTFileWindow([[NSProcessInfo processInfo] arguments]); }
   signal(SIGPIPE, SIG_IGN);
 #endif
   VKProtectProcess();
@@ -372,6 +377,7 @@ main(int argc, const char **argv)
   @autoreleasepool
     {
       VTStayAlone();
+      VTOnlyOurParts();
       VTOwnClipboard();
       static VTApp *app;
 

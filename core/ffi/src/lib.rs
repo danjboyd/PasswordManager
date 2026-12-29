@@ -1793,6 +1793,19 @@ fn pasted(_: bool) -> Result<VaultText, VaultStatus> {
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn vault_paste_through(vault: *const c_char) -> VaultStatus {
+    call(|| {
+        // SAFETY: vault.h's contract.
+        let vault = unsafe { string(vault)? };
+        #[cfg(not(target_os = "ios"))]
+        vault_clip::read_through(Path::new(vault));
+        #[cfg(target_os = "ios")]
+        let _ = vault;
+        Ok(())
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn vault_pasted_picture(out: *mut *mut VaultText) -> VaultStatus {
     call(|| {
         #[cfg(not(target_os = "ios"))]

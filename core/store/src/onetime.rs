@@ -2,6 +2,7 @@
 //! keeps: an `otpauth://` address, or the bare secret a site shows.
 
 use vault_crypto::mac::{CodeHash, one_time_number};
+use vault_crypto::sha512_256;
 use vault_model::entry::Secrets;
 use vault_model::{Value, field};
 use zeroize::Zeroizing;
@@ -249,13 +250,40 @@ impl Recipe {
     }
 }
 
+/// What tells one code's count from another's, for when one is replaced while
+/// another device still uses the old one.
+fn mark(secret: &[u8]) -> u64 {
+    let h = sha512_256(&[b"vault/code-count/v1", secret]);
+    u64::from_be_bytes(h.first_chunk().copied().unwrap_or_default())
+}
+
+/// What an entry keeps once a code that counts was used `n` times.
+pub(crate) fn used(secret: &[u8], n: u64) -> Value {
+    Value::Array(vec![Value::Uint(mark(secret)), Value::Uint(n)])
+}
+
+/// How often this code was used, as far as anyone knows.
+fn count(secrets: &Secrets, secret: &[u8]) -> u64 {
+    let mark = Value::Uint(mark(secret));
+    let sets = secrets.fields.get(&field::CODE_COUNT).into_iter().flatten();
+    sets.filter_map(|s| match &s.value {
+        Value::Array(a) => match a.as_slice() {
+            [m, n] if *m == mark => n.as_uint(),
+            _ => None,
+        },
+        _ => None,
+    })
+    .max()
+    .unwrap_or(0)
+}
+
 /// How to make an entry's codes, with the count as it stands now. None if it
 /// has none, or one of a kind this doesn't know.
 #[must_use]
 pub fn recipe(secrets: &Secrets) -> Option<Recipe> {
     let mut r = Recipe::read(secrets.get(field::ONE_TIME_CODE)?.as_text()?)?;
     if let Moves::Count(n) = &mut r.moves {
-        *n = (*n).max(secrets.code_count());
+        *n = (*n).max(count(secrets, &r.secret));
     }
     r.checked()
 }

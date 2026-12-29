@@ -50,8 +50,9 @@ pub mod field {
     pub const PASSKEYS: u64 = 28;
     /// A note's text.
     pub const TEXT: u64 = 29;
-    /// How often a one-time code that counts was used, if the address in
-    /// [`ONE_TIME_CODE`] says less. While devices disagree, the highest holds.
+    /// Which one-time code was used, and how often, if the address in
+    /// [`ONE_TIME_CODE`] says less. While devices disagree, the highest number
+    /// for the code that's there holds.
     pub const CODE_COUNT: u64 = 30;
 
     /// Whether the editor sets this field itself.
@@ -472,18 +473,6 @@ impl Secrets {
         }
     }
 
-    /// How often a one-time code that counts was used, as far as anyone knows.
-    #[must_use]
-    pub fn code_count(&self) -> u64 {
-        self.fields
-            .get(&field::CODE_COUNT)
-            .into_iter()
-            .flatten()
-            .filter_map(|s| s.value.as_uint())
-            .max()
-            .unwrap_or(0)
-    }
-
     /// Earlier values of a field, newest first.
     pub fn earlier(&self, f: u64) -> impl Iterator<Item = &Set> {
         self.history
@@ -765,14 +754,6 @@ impl Editor {
         }
         if f == field::ONE_TIME_CODE {
             self.mark_code(set.value != Value::Null);
-            // Another code counts from its own start.
-            let count = &mut self.entry.secrets.fields;
-            if let Some(c) = count.get_mut(&field::CODE_COUNT) {
-                *c = vec![Set {
-                    value: Value::Null,
-                    ..set.clone()
-                }];
-            }
         }
         let fields = if secret {
             &mut self.entry.secrets.fields

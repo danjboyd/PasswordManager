@@ -742,6 +742,7 @@ fn run() -> Outcome {
     let rest = a.words.get(1..).unwrap_or_default();
     match command.as_str() {
         clip::HOLD => clip::hold(),
+        clip::READ => clip::read(),
         "start" => start(&a),
         "open" => open(&a),
         "generate" => {

@@ -927,6 +927,30 @@ impl Session {
         Ok(added.into_iter().map(|u| u.entry).collect())
     }
 
+    /// Whether an entry with this ID is here, or ever was.
+    #[must_use]
+    pub fn has_held(&self, id: EntryId) -> bool {
+        self.entries.contains_key(&id) || self.unreadable.contains(&id)
+    }
+
+    /// The ID for something that's brought in, from what tells it apart. The
+    /// same thing gets the same ID on every device of this person.
+    ///
+    /// # Errors
+    /// [`Error::NotFound`] if the vault's keys aren't here.
+    pub fn import_id(&self, vault: VaultId, from: &[u8]) -> Result<EntryId> {
+        // The first key stays known when later ones follow.
+        let state = self.vaults.get(&vault).ok_or(Error::NotFound)?;
+        let key = state.keys.get(1).ok_or(Error::NotFound)?;
+        let id = vault_crypto::derive(key, "vault/import-id/v1", &[&vault.0, from], 16)?;
+        Ok(EntryId(
+            id.as_slice()
+                .first_chunk()
+                .copied()
+                .ok_or(Error::NotFound)?,
+        ))
+    }
+
     /// Change an entry. Nothing is written if nothing changed.
     ///
     /// # Errors
@@ -950,7 +974,7 @@ impl Session {
         let Moves::Count(n) = r.moves else {
             return Err(Error::NotFound);
         };
-        let next = Value::Uint(n.saturating_add(1));
+        let next = onetime::used(&r.secret, n.saturating_add(1));
         self.edit(id, |e| e.set(field::CODE_COUNT, next))?;
         Ok(r.code_at(n))
     }

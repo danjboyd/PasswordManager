@@ -3,6 +3,7 @@
 //   door vend NAME     hands out an object, like an app without VTStayAlone
 //   door alone NAME    the same after VTStayAlone: calls must fail
 //   door call NAME     calls that object
+//   door window x      is an ordinary app for a moment
 #import <AppKit/AppKit.h>
 #import "VTAlone.h"
 
@@ -30,6 +31,11 @@ main(int argc, char **argv)
       NSConnection *c;
       id<Anything> there;
 
+      if ([how isEqual: @"window"])
+        {
+          [NSApplication sharedApplication];
+          return 0;
+        }
       if ([how isEqual: @"alone"] && [NSApplication class] != Nil)     /* so that AppKit is there */
         VTStayAlone();
       if ([how isEqual: @"vend"] || [how isEqual: @"alone"])

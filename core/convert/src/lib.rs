@@ -9,7 +9,7 @@ pub mod codes;
 pub mod csv;
 pub mod keepass;
 
-use vault_model::{Blob, EntryId, Kind, Value, field};
+use vault_model::{Blob, EntryId, Kind, Value, VaultId, field};
 use vault_store::{Draft, Session, onetime::Recipe};
 
 /// Why a file couldn't be converted.
@@ -79,13 +79,24 @@ impl Read {
         }
         let vault = session.default_vault()?;
         let total = self.drafts.len();
-        let added = session.import(vault, self.drafts)?.len();
+        let added = bring(session, vault, self.drafts)?;
         Ok(Imported {
             added,
             already: total.saturating_sub(added),
             notes: self.notes,
         })
     }
+}
+
+/// Add those that this vault never held. The ID a reader made is mixed with a key
+/// of the vault. Entries from before that was so are known by the reader's.
+fn bring(session: &mut Session, vault: VaultId, mut drafts: Vec<Draft>) -> Result<usize> {
+    for d in &mut drafts {
+        if !session.has_held(d.id) {
+            d.id = session.import_id(vault, &d.id.0)?;
+        }
+    }
+    Ok(session.import(vault, drafts)?.len())
 }
 
 /// Secret text as a field value, in memory that's wiped. Empty text is null.

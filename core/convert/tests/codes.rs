@@ -264,3 +264,32 @@ fn a_picture_full_of_false_corners_is_given_up() {
     assert!(codes::squares(&grey[2..], 111).is_none());
     assert!(start.elapsed().as_secs() < 10);
 }
+
+/// IDs depend on a key of the vault.
+#[test]
+fn an_id_tells_nothing_about_what_was_imported() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = new(dir.path());
+    let v = s.default_vault().unwrap();
+    let file = "name,url,username,password\nInvented Shop,https://shop.example,anna,Sommer2019!\n";
+    let read = || vault_convert::csv::read(file.as_bytes(), v).unwrap();
+    assert_eq!(read().import(&mut s).unwrap().added, 1);
+    let guess = read().drafts[0].id;
+    let id = find(&s, "Invented Shop");
+    assert_ne!(id, guess);
+    assert_eq!(id, s.import_id(v, &guess.0).unwrap());
+    assert_eq!(read().import(&mut s).unwrap().already, 1);
+}
+
+/// Entries that came in before that keep their IDs, and don't come in again.
+#[test]
+fn a_file_from_before_is_still_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = new(dir.path());
+    let v = s.default_vault().unwrap();
+    let file = "name,username,password\nInvented Shop,anna,Invented-Word\n";
+    let read = || vault_convert::csv::read(file.as_bytes(), v).unwrap();
+    s.import(v, read().drafts).unwrap();
+    let again = read().import(&mut s).unwrap();
+    assert_eq!((again.added, again.already), (0, 1));
+}

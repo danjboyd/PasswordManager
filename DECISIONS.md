@@ -723,8 +723,15 @@ The owner asked for this. The spec had codes only as a field of a login.
 - **Codes of MD5 and of seconds under 1 are refused,** and Steam's own kind too.
 - **The QR reader is `rqrr`.** Our fuzzer stopped it within seconds with a damaged picture, so a panic in it now counts as "no code here". It runs without `unsafe` code of its own.
 - **A copied picture is fetched by Vault itself on Linux** (`core/clip/src/picture.rs`). The clipboard library would have brought 18 more libraries. GNUstep decodes the PNG.
+- **On Windows the `vault` command fetches what's pasted,** and ends, so that no copy stays in Vault.
 - **Password and code in one place** is a trade. It still helps against a password that leaked from a site or was used twice. It doesn't help against someone who opens the vault. The screen says so before the first code is added.
 - **Offering codes to Safari** needs the mark in the outline. iOS asks for a password for every login it's told of, so an entry with only a code is offered for codes and not for passwords.
+
+## Hardening after a review of our own (Dec 28, 2026)
+
+- **The ID of an imported entry** also depends on a key that no server has. Entries imported from CSV before this keep their old ID. Before such a vault goes to a server, start again with a new one, or change those passwords.
+- **Vault loads only parts of its own installation or the system's.**
+- **Codes that count:** the higher count goes along when an entry moves, and a count belongs to one token.
 
 ## A second look at the Mac and iPhone screens (Dec 29, 2026)
 

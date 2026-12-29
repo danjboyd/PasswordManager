@@ -701,6 +701,9 @@ VaultStatus vault_copy(const char *vault, VaultBytes secret);
 /* The text on the clipboard. With `selected`, on Linux, what's selected in some
  * window, for the middle button. VAULT_NO_CLIPBOARD if there's none. */
 VaultStatus vault_pasted(bool selected, VaultText **out);
+/* From now on, have the `vault` command at this path fetch what vault_pasted
+ * gives. For Windows. */
+VaultStatus vault_paste_through(const char *vault);
 /* The picture on the clipboard: a PNG file on Linux, a BMP file on Windows.
  * VAULT_NOT_FOUND without one, and always on Apple's systems. */
 VaultStatus vault_pasted_picture(VaultText **out);
