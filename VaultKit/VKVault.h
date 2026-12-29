@@ -459,7 +459,7 @@ typedef void (^VKDone)(NSError *_Nullable error);
  * that was copied: the site may have it already. */
 - (nullable NSString *) waitingPasswordForKey: (NSString *)key;
 - (void) keepWaitingPassword: (nullable NSString *)password forKey: (NSString *)key;
-- (void) keepDraft;
+- (void) keepDraft NS_SWIFT_NAME(writeDown());
 - (BOOL) deleteKey: (NSString *)key error: (NSError **)error;
 - (BOOL) restoreKey: (NSString *)key error: (NSError **)error;
 - (BOOL) purgeKey: (NSString *)key error: (NSError **)error;
