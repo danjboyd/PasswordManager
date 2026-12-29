@@ -29,18 +29,21 @@ param($what, $value)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 if ($what -eq "clear") { (New-Object -ComObject Shell.Application).MinimizeAll() }
 if ($what -eq "type") { [System.Windows.Forms.SendKeys]::SendWait($value) }
+if ($what -eq "text") { [System.Windows.Forms.Clipboard]::SetText($value) }
+if ($what -eq "picture") { [System.Windows.Forms.Clipboard]::SetImage([System.Drawing.Image]::FromFile($value)) }
 if ($what -eq "shot") {
   $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
   [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
   $b.Save($value)
 }
-if ($what -eq "front") {
+if ($what -eq "front" -or $what -eq "click") {
+  $x, $y = if ($value) { $value.Split(",") } else { 500, 660 }
   Add-Type -Namespace W -Name M -MemberDefinition @"
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);
 "@
-  [W.M]::SetCursorPos(500, 660) | Out-Null; Start-Sleep -Milliseconds 300
+  [W.M]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300
   [W.M]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W.M]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
 }
 X
@@ -69,6 +72,16 @@ for time in first second; do
   # With the eye, the passphrase is in a plain field.
   type "${words[5]}{TAB} " 1; type "{ENTER}" 5
 done
+# A one-time code from a copied picture, and one from copied text. How to make
+# them has to go with the lock.
+key=$(printf Planted-Code-juliet7 | base32 | tr -d '=\r\n'); text=$(printf Planted-Code-kilo-99 | base32 | tr -d '=\r\n')
+type "^+t" 2; ps picture "$(cygpath -w "$here/../code.png")"; ps click 857,371; sleep 3; ps shot "$P\\37-memory-codes-picture.png"
+ps text "otpauth://totp/Planted%20Text:someone?secret=$text"; ps click 857,213; sleep 3; ps shot "$P\\38-memory-codes.png"
+turn "$key" "$text" Planted-Code-juliet7 Planted-Code-kilo-99; type "^l" 4; look
+if grep -q '^word' "$T/found"; then echo "FAIL how to make a code is left after locking"; head -40 "$T/found"; bad=1
+elif grep -q '^looked at [1-9]' "$T/found"; then echo "ok   how to make a code is gone"
+else echo "FAIL it couldn't look"; cat "$T/found"; bad=1; fi
+words+=("$key" "$text")
 # A wrong passphrase is often the right one with a slip in it.
 type "^l" 4; slip=Planted-Mistyped-india; turn "$slip"
 for eye in shown hidden; do
@@ -89,6 +102,8 @@ if grep -q '^word' "$T/found"; then echo "FAIL the recovery code is left after l
 elif grep -q '^looked at [1-9]' "$T/found"; then echo "ok   the recovery code is gone"
 else echo "FAIL it couldn't look"; cat "$T/found"; bad=1; fi
 kill "$app"; app=; sleep 2
+n=$(printf '%s\n' "${words[5]}" | "$vault" list Planted 2>/dev/null | grep -cE 'Pictured|Planted Text')
+[ "$n" = 2 ] || { echo "FAIL $n of 2 codes were brought in"; bad=1; }
 for w in "${words[@]}"; do
   if grep -rlaF -- "$w" "$T/v" "$LOCALAPPDATA/CrashDumps" 2>/dev/null; then echo "FAIL “$w” is in a file"; bad=1; fi
 done
