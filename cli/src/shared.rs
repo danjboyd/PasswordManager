@@ -357,7 +357,7 @@ fn rescue(a: &Args, at: &str) -> Outcome {
             .collect();
         println!("{}  {}  {}", tag(v.id), title(v), who.join(", "));
     }
-    let lost = asked("Whose vaults? Their code")?;
+    let lost = asked("Whose vaults? Their sharing code")?;
     let new = asked("Who should get them? The code from vault me")?;
     let of: Vec<&VaultInfo> = all
         .iter()

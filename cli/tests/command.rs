@@ -459,7 +459,7 @@ fn two_computers_and_a_server_at_the_command_line() {
     let mut out = BufReader::new(pair.stdout.take().unwrap()).lines();
     let code = out.next().unwrap().unwrap();
     let (ok, why) = a.try_it(&["allow"], &format!("{PASS}\nAAAA-AAAA-AAAA-AAAA-AAAA\n"));
-    assert!(!ok && why.contains("no computer is waiting"), "{why}");
+    assert!(!ok && why.contains("no device is waiting"), "{why}");
     a.unlocked(&["allow", "--yes"], &format!("{code}\n"));
     assert_eq!(out.next().unwrap().unwrap(), "This computer has 1 entry.");
     assert!(pair.wait().unwrap().success());

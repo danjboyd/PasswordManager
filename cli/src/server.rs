@@ -167,7 +167,7 @@ pub fn servers(t: &Together) -> Outcome {
     }
     let away = t.elsewhere();
     if !away.is_empty() {
-        println!("On your other computers:");
+        println!("On your other devices:");
     }
     for e in away {
         let (name, at) = (plain(&e.name), plain(&e.address));
@@ -198,7 +198,7 @@ pub fn bring(t: &mut Together, words: &[String]) -> Outcome {
     };
     t.bring_servers(on)?;
     if on {
-        println!("Your other computers will know your servers, and still need pairing with each.");
+        println!("Your other devices will know your servers, and still need pairing with each.");
     } else {
         println!("Your list of servers stays on this computer.");
     }
@@ -221,12 +221,12 @@ pub fn leave(t: &mut Together, a: &Args, words: &[String]) -> Outcome {
         return Err("that's the one your vault started with, so it stays".into());
     }
     let what = match t.loss(place)? {
-        None => "It stays on the server, and on your other computers",
+        None => "It stays on the server, and on your other devices",
         Some("unsent") => {
             "Some changes haven't reached the server. They'd be LOST. Try vault sync first"
         }
         Some("alone") => {
-            "No other computer and no recovery code opens what's there. It would be LOST. Make \
+            "No other device and no recovery code opens what's there. It would be LOST. Make \
              a code first, with vault recovery-code --on NAME"
         }
         Some(_) => "It doesn't open now, and couldn't be mended afterwards",
@@ -363,7 +363,7 @@ impl Target {
 pub fn recover(a: &Args, words: &[String]) -> Outcome {
     let at = words
         .first()
-        .ok_or("which server? Give the address you connected your computers to")?;
+        .ok_or("which server? Give the address you connected your devices to")?;
     let to = Target::choose(a)?;
     let made = recover_to(&to, a, at);
     let t = to.done(made)?;
@@ -454,7 +454,7 @@ pub fn reconnect(s: &mut Session, a: &Args, words: &[String]) -> Outcome {
     }
     let at = words
         .first()
-        .ok_or("which server? Give its address, as shown by your other computers")?;
+        .ok_or("which server? Give its address, as shown by your other devices")?;
     let (mut w, pin) = meet(at, a.yes)?;
     let typed = asked("Recovery code")?;
     let code = vault_store::session::read_recovery_code(&typed)?;
@@ -526,7 +526,7 @@ fn told(done: vault_store::Result<Synced>, again: &str) -> Outcome {
 pub fn pair(a: &Args, words: &[String]) -> Outcome {
     let at = words
         .first()
-        .ok_or("which server? Give its address, as shown by the other computer")?;
+        .ok_or("which server? Give its address, as shown by the other device")?;
     let to = Target::choose(a)?;
     let made = pair_to(&to, at);
     let t = to.done(made)?;
@@ -536,7 +536,7 @@ pub fn pair(a: &Args, words: &[String]) -> Outcome {
     );
     let away = t.elsewhere();
     if !away.is_empty() {
-        println!("Your other computers use other servers too. See: vault servers");
+        println!("Your other devices use other servers too. See: vault servers");
     }
     Ok(())
 }
@@ -547,7 +547,8 @@ fn pair_to(to: &Target, at: &str) -> Result<Session, Failure> {
     let at = w.address().to_owned();
     let p = Pairing::start(&mut w, &at, &pin, &computer_name())?;
     println!("{}", p.code());
-    eprintln!("On the computer that has the vault, run vault allow and type this code.");
+    eprintln!("On a device that has the vault, choose to let a device in and type this code.");
+    eprintln!("In a terminal there, that's: vault allow");
     eprintln!("Waiting, for 10 minutes at most.");
     let end = Instant::now() + WAIT;
     let mut s = loop {
@@ -568,10 +569,10 @@ fn pair_to(to: &Target, at: &str) -> Result<Session, Failure> {
 
 pub fn allow(s: &mut Session, yes: bool) -> Outcome {
     let mut w = need(s)?;
-    let code = asked("Code on the new computer")?;
+    let code = asked("Code on the new device")?;
     let asking = s.asking(&mut w, &code).map_err(|e| match e {
         Error::Refused(c) if c == "not-found" => {
-            "no computer is waiting with that code. Check it, or start again there".into()
+            "no device is waiting with that code. Check it, or start again there".into()
         }
         e => Failure::from(e),
     })?;
@@ -601,7 +602,7 @@ pub fn send(t: &mut Together, yes: bool, words: &[String]) -> Outcome {
         e => Failure::from(e),
     })?;
     let name = s.summary(id)?.text(field::TITLE);
-    eprintln!("The other computer should show: {}", to.words());
+    eprintln!("The other device should show: {}", to.words());
     eprintln!(
         "It will show the username and password of “{}”.",
         plain(name)
@@ -681,7 +682,7 @@ pub fn remove(s: &mut Session, words: &[String]) -> Outcome {
         .into());
     };
     if Some(id) == s.device_id() {
-        return Err("this is that computer. Remove it from another one".into());
+        return Err("this is that device. Remove it from another one".into());
     }
     let mut line = line(s)?;
     let others = s.let_in_by(id);

@@ -40,7 +40,7 @@ vault: a password manager that keeps everything in one encrypted file.
   vault passphrase             Change the passphrase
   vault generate               Print a new password
 
-To use the same vault on several computers, through a server of your own:
+To use the same vault on several devices, through a server of your own:
   vault join                   Connect this vault to a server. Asks for the
                                invitation its administrator gave you
   vault sign-in [ADDRESS]      Connect with a work account, in your browser. Later,
@@ -55,7 +55,7 @@ To use the same vault on several computers, through a server of your own:
                                confirms that it lost some and sends them again
   vault pair ADDRESS           On a new computer: show a code and wait
   vault allow                  On a computer with the vault: type that code
-  vault devices                List computers and recovery codes
+  vault devices                List devices and recovery codes
   vault remove-device NAME     Shut one out. Change the passwords it knew
   vault send NAME CODE         Show a password on a computer that isn't yours. The
                                code is on that computer, on your server's own page
@@ -65,22 +65,22 @@ To give a program a password, on a computer with OpenVault's vaultctl set up:
                                name is taken, programs get this one from now on
 
 To use several servers, such as one at home and one at work:
-  vault servers                List them, and those on your other computers
+  vault servers                List them, and those on your other devices
   vault join --as NAME         Use another server too, by any name you like. So
                                with sign-in, pair and recover. Your passphrase
                                opens them all, and neither knows of the other
   vault move ENTRY NAME        Move an entry to that server
   vault leave NAME             Stop using one on this computer
   vault rename-server NAME NEW
-  vault bring-servers on|off   Whether your other computers hear about them
+  vault bring-servers on|off   Whether your other devices hear about them
   Lists show what every server has. For the rest, --on NAME says which one.
 
 To share with other people on that server:
-  vault me                     Show your code. Others need it to share with you
+  vault me                     Show your sharing code, for whoever shares with you
   vault vaults                 List your vaults and who is in them
   vault new-vault NAME         Make a vault to share. Your own stays private
   vault share VAULT PERSON     Let someone in, by any name you like for them.
-                               Asks for their code. --owner lets them share too
+                               Asks for their sharing code. --owner: may share too
   vault unshare VAULT PERSON   Shut someone out, and list what they could see
   vault rename-vault VAULT NAME
   vault move ENTRY VAULT       Move an entry. Your own vault is called private
