@@ -126,6 +126,11 @@ jobs:
         run: |
           . "$HOME/env.sh"; export PATH="$PWD/../trellis/obj:$PATH"
           bash desktop/Tests/memory/leftovers-windows.sh "$PWD/$T/vault.exe" pictures "$(cygpath -m "$PWD/../cromatica/theme/Cromatica.theme")"
+      - name: Only its own parts are loaded
+        if: "!cancelled()"
+        run: |
+          . "$HOME/env.sh"; export PATH="$PWD/../trellis/obj:$PATH"
+          bash desktop/Tests/alone/parts-windows.sh "$(cygpath -m "$PWD/../cromatica/theme/Cromatica.theme")"
       # A test installer: not signed, and not for anyone to use.
       - name: The app and the core again, optimized
         if: "!cancelled()"
