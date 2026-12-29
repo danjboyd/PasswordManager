@@ -222,7 +222,7 @@ final class Model: ObservableObject {
     @Published var sending: Sending?
     private var timer: Timer?
     private var isQuiet = false
-    private var types = false, isTicking = false, isLate = false
+    private var isTicking = false, isLate = false
 
     init() {
         Hiding.shared.follow()
@@ -281,21 +281,27 @@ final class Model: ObservableObject {
     /// from whoever was typing in it.
     private func followKeyboard() {
         let center = NotificationCenter.default
-        center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.types = true }
-        }
         center.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.types = false
                 if self.isLate { self.look() }
             }
         }
     }
 
+    /// Whether a field has the cursor. Asked of the screen and not counted from
+    /// the keyboard's coming and going: with one of those missed, what a server
+    /// sent would never show. It's right for a keyboard on a cable too.
+    private var types: Bool {
+        func has(_ v: UIView) -> Bool { v.isFirstResponder ? v is UITextInput : v.subviews.contains { has($0) } }
+        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }.contains { has($0) }
+    }
+
     private func tick() {
         isTicking = true
         vault.tick()
+        // What waited for someone to finish typing.
+        if isLate { look() }
         isTicking = false
     }
 

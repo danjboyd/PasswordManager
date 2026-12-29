@@ -822,6 +822,8 @@ final class PhoneTests: XCTestCase {
         tabs.settings.tap()
         let face = starting("Face ID")
         try XCTSkipUnless(face.waitForExistence(timeout: 5), "this simulator has no face")
+        // It can be behind the message at the bottom, which then gets the tap.
+        app.swipeUp()
         face.tap()
         type("invented passphrase", into: app.secureTextFields["ask-0"])
         app.buttons["Turn on"].tap()

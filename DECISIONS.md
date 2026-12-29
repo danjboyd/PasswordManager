@@ -759,7 +759,7 @@ Someone who saw Vault for the first time used it for a day's errands. What came 
 - **What's refused stays in its field,** with the reason under it, in an entry and in a new one.
 - **On the screen with the one-time codes, Control-V does what "Paste a code" does.** It went into the search and showed the key there.
 - **After deleting, the keyboard is in the search.** It stayed on the next entry's Delete button.
-- **On an iPhone, what a server sends waits while someone types.** Drawing the screens again closed the keyboard over a form. It's drawn as soon as the keyboard goes. Locking never waits.
+- **On an iPhone, what a server sends waits while someone types.** Drawing the screens again closed the keyboard over a form. It's drawn as soon as no field has the cursor. Vault asks the screen for that once a second and doesn't count on iOS's keyboard notices: in one test run what was sent never showed. Locking never waits.
 - **In a small window Tab goes from the search into the entry.** There was no way in without a mouse.
 - **An earlier password says how long it was used** ("Until 12 Dec"). It said when it was set, which read as when it was replaced.
 - **A message about a change names the entry,** because clicking elsewhere saves too.
