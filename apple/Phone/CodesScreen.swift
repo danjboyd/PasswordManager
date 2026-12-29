@@ -9,7 +9,7 @@ struct CodesScreen: View {
     @EnvironmentObject private var model: Model
     @State private var search = ""
     @State private var codes: [VKCode] = []
-    @State private var adds = false
+    @State private var adding: Adding?
     @FocusState private var typing: Bool
 
     private var vault: VKVault { model.vault }
@@ -27,7 +27,7 @@ struct CodesScreen: View {
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     Header(title: "Codes") {
-                        Button("Add") { adds = true }.buttonStyle(CroButton(family: .cinnabar))
+                        Button("Add") { adding = Adding() }.buttonStyle(CroButton(family: .cinnabar))
                             .accessibilityHint("Adds a one-time code with the camera or from a picture")
                     }
                     // With a few there's nothing to look for.
@@ -35,7 +35,7 @@ struct CodesScreen: View {
                 }
             }
         }
-        .sheet(isPresented: $adds) { AddCodes().environmentObject(model) }
+        .sheet(item: $adding) { AddCodes(now: $0).environmentObject(model) }
         .onAppear(perform: look)
         .onChange(of: model.changes) { look() }
         .onChange(of: model.isOpen) { _, open in if !open { search = ""; codes = [] } }
@@ -134,17 +134,23 @@ private struct Slice: Shape {
     }
 }
 
+/// What the sheet below is at. A code that comes in changes the screen behind
+/// it, and iOS then makes the sheet anew, with a scanner that sees the same
+/// code again. So this belongs to the screen, and one scan counts until
+/// someone asks for another.
+private final class Adding: ObservableObject, Identifiable {
+    @Published var said = ""
+    @Published var turn = 0
+    @Published var looks = true
+    var busy = false
+}
+
 /// Scan one code after the other: Google Authenticator shows several when
 /// there are many.
 private struct AddCodes: View {
     @EnvironmentObject private var model: Model
     @Environment(\.dismiss) private var dismiss
-    @State private var said = ""
-    @State private var turn = 0
-    @State private var looks = true
-    /// The scanner may say the same again, even after the report is there. So
-    /// this stays set until someone asks for another scan.
-    @State private var busy = false
+    @ObservedObject var now: Adding
     @State private var picked: PhotosPickerItem?
 
     var body: some View {
@@ -155,11 +161,11 @@ private struct AddCodes: View {
                     Spacer()
                     Button("Done") { dismiss() }.buttonStyle(CroButton())
                 }
-                if looks {
-                    Scanner { if !busy { take($0) } }.id(turn).frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 10))
+                if now.looks {
+                    Scanner { if !now.busy { take($0) } }.id(now.turn).frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 10))
                 } else {
-                    Text(said).font(Look.text(17)).accessibilityIdentifier("codes-report")
-                    Button("Scan another") { said = ""; turn += 1; busy = false; looks = true }.buttonStyle(CroButton(family: .petrol))
+                    Text(now.said).font(Look.text(17)).accessibilityIdentifier("codes-report")
+                    Button("Scan another") { now.said = ""; now.turn += 1; now.busy = false; now.looks = true }.buttonStyle(CroButton(family: .petrol))
                 }
                 PhotosPicker(selection: $picked, matching: .images) { Text("Use a picture") }.buttonStyle(CroButton())
                 Text("Point the camera at the QR code a site shows when you turn on codes there.")
@@ -181,10 +187,10 @@ private struct AddCodes: View {
         .onChange(of: model.isOpen) { _, open in if !open { dismiss() } }
     }
 
-    private func say(_ words: String) { said = words; looks = false }
+    private func say(_ words: String) { now.said = words; now.looks = false }
 
     private func take(_ text: String) {
-        busy = true
+        now.busy = true
         model.vault.userIsHere()
         model.vault.bringIn(codes: text) { say($0) }
     }

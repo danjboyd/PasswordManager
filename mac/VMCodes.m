@@ -233,7 +233,6 @@ VMShowReport(NSWindow *w, VKReport *r, BOOL inFile)
   [scroll setHasVerticalScroller: YES];
   _nothing = VMWords(@"");
   _message = VMLabel(@"", [NSFont systemFontOfSize: 12], [NSColor secondaryLabelColor]);
-  [_message setLineBreakMode: NSLineBreakByTruncatingTail];
   [_message setContentCompressionResistancePriority: 200 forOrientation: NSLayoutConstraintOrientationHorizontal];
   [gap setContentHuggingPriority: 1 forOrientation: NSLayoutConstraintOrientationHorizontal];
   [_message setLineBreakMode: NSLineBreakByWordWrapping];
