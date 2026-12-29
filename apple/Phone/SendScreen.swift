@@ -293,7 +293,7 @@ struct Scanner: View {
             #if DEBUG
             // The simulator has no camera, so the tests give it a picture.
             if let at = ProcessInfo.processInfo.environment["VAULT_SCAN"] {
-                for _ in 0..<60 {
+                for _ in 0..<60 where !Task.isCancelled {
                     if let i = CIImage(contentsOf: URL(fileURLWithPath: at)), let c = Codes.read(i) { found(c); return }
                     try? await Task.sleep(for: .seconds(0.5))
                 }

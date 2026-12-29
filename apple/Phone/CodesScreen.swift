@@ -142,7 +142,8 @@ private struct AddCodes: View {
     @State private var said = ""
     @State private var turn = 0
     @State private var looks = true
-    /// The scanner may say the same twice before it's gone.
+    /// The scanner may say the same again, even after the report is there. So
+    /// this stays set until someone asks for another scan.
     @State private var busy = false
     @State private var picked: PhotosPickerItem?
 
@@ -158,7 +159,7 @@ private struct AddCodes: View {
                     Scanner { if !busy { take($0) } }.id(turn).frame(height: 260).clipShape(RoundedRectangle(cornerRadius: 10))
                 } else {
                     Text(said).font(Look.text(17)).accessibilityIdentifier("codes-report")
-                    Button("Scan another") { said = ""; turn += 1; looks = true }.buttonStyle(CroButton(family: .petrol))
+                    Button("Scan another") { said = ""; turn += 1; busy = false; looks = true }.buttonStyle(CroButton(family: .petrol))
                 }
                 PhotosPicker(selection: $picked, matching: .images) { Text("Use a picture") }.buttonStyle(CroButton())
                 Text("Point the camera at the QR code a site shows when you turn on codes there.")
@@ -180,7 +181,7 @@ private struct AddCodes: View {
         .onChange(of: model.isOpen) { _, open in if !open { dismiss() } }
     }
 
-    private func say(_ words: String) { said = words; looks = false; busy = false }
+    private func say(_ words: String) { said = words; looks = false }
 
     private func take(_ text: String) {
         busy = true
