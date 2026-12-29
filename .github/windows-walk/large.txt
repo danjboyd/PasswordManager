@@ -3,6 +3,7 @@ run (New-Object -ComObject Shell.Application).MinimizeAll()
 run $env:VAULT_FILE = "$d\large.db"; $global:e = Get-ChildItem app -Recurse -Filter Vault.exe | Where-Object Length -GT 0 | Sort-Object { $_.FullName.Length } | Select-Object -First 1; Get-ChildItem app -Recurse -Filter vault.exe | ForEach-Object FullName
 run $abc = "ABCDEFGHIJ"; "title,username,password,url,notes,totp" | Set-Content many.csv -Encoding ascii; 0..4999 | ForEach-Object { $n = "{0:D4}" -f $_; $t = if ($_ % 5 -eq 0) { "INVENTED" + -join ($n.ToCharArray() | ForEach-Object { $abc[[int]"$_"] }) + "ABCD" }; "Place $n,user$_@mail.example,invented-$n,https://place$n.example,A note about number $_,$t" } | Add-Content many.csv -Encoding ascii
 run $global:tool = Get-ChildItem app -Recurse -Filter vault.exe | Where-Object FullName -Match "Resources" | Select-Object -First 1; "invented passphrase", "invented passphrase" | & $global:tool.FullName start; "invented passphrase" | & $global:tool.FullName import many.csv | Select-Object -Last 2
+must ("invented passphrase" | & $global:tool.FullName list 2>$null | Select-String "Place ").Count -eq 5000
 run Start-Process $global:e.FullName -WorkingDirectory $global:e.DirectoryName -ArgumentList "-GSScaleFactor 1.25 -CromaticaAppearance dark"
 wait 9000
 cpu start

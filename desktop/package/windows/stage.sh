@@ -41,6 +41,8 @@ while ((${#queue[@]})); do
     cp "$clang/bin/$name" "$bin/"; queue+=("$bin/$name")
   done < <(llvm-objdump -p "$f" | awk '/DLL Name:/ { print $3 }')
 done
+# The command starts by hand too, and then only looks beside itself.
+cp "$clang/bin/libunwind.dll" "$stage/app/Vault.app/Resources/"
 find "$stage" \( -name '*.dll' -o -name '*.exe' \) -exec llvm-strip --strip-debug {} +
 
 # base reads this from beside its own library.
