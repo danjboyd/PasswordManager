@@ -119,7 +119,7 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 @interface VKRow ()
 @property (readwrite) NSString *key, *title, *username, *category, *network, *site;
 @property (readwrite) VKKind kind;
-@property (readwrite) BOOL needsChoice, isDraft, hasCode;
+@property (readwrite) BOOL needsChoice, isDraft, hasCode, hasPassword;
 @property (readwrite) NSString *vaultKey, *vaultName;
 @property NSString *foldedTitle;
 @end
@@ -207,6 +207,9 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 }
 
 @end
+
+NSString *const VKCodeAdvice = @"A code in the same vault as its password still helps if a site loses your password."
+  @" It doesn’t help against someone who can open your vault. If you want the two apart, keep your codes in another app.";
 
 @interface VKCode ()
 - (instancetype) initWithRow: (VKRow *)row vault: (VKVault *)vault;
@@ -1245,6 +1248,7 @@ taken(VaultText *t)
         row.site = VKText(r.site);
         row.username = VKText(r.username);
         row.hasCode = r.has_code;
+        row.hasPassword = r.has_password;
         [rows addObject: row];
       }
   vault_list_free(list);

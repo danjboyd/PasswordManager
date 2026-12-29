@@ -69,6 +69,9 @@ runs one.
 | The filling extension stays within its memory limit with 5,000 entries | **Gap** | The core's part is 28 MB on Linux. The whole extension takes 51 MB on a Mac (`mac/Tests/many.sh`). In Apple's simulator the same screen, run inside the app, takes 90 MB (`testManyEntries`). Apple publishes no limit. Not measured on a real iPhone |
 | The command takes no secrets as arguments | By design | There's no option for one (`cli/src/main.rs`) |
 | Import ends with a list of what it couldn't bring | Test | `csv_in_and_out`, `keepass_in_and_out_judged_by_keepassxc` |
-| Importing twice makes no duplicates | Test | `csv_in_and_out` |
+| Importing twice makes no duplicates | Test | `csv_in_and_out`, `core/convert/tests/codes.rs` |
+| A counting code is stored before it's given, and never given twice | Test | `codes_from_an_authenticator_app`, `VaultKit/Tests/test.m` |
+| How to make a code isn't on the codes screen, and is gone after locking | Test | `desktop/Tests/memory/leftovers.sh`, `mac/Tests/leftovers.sh` |
+| The help says what a code beside its password doesn't protect against | Test | `desktop/Tests/keys/keys.py` |
 | A Rust panic doesn't cross the C interface | Test, in part | Every call goes through `catch_unwind` (`core/ffi/src/lib.rs`). Fuzzing reaches the readers behind it, not each call |
 | Real sizes are measured | Done | DECISIONS.md, "Measurements" |

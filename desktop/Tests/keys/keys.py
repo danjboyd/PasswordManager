@@ -341,6 +341,8 @@ def codes():
     keys("ctrl+shift+t")
     time.sleep(0.4)
     around("no codes")
+    if not any("same vault as its password" in w for w in look()["words"]):
+        fail("no codes", "it doesn't say what a code beside its password is good for")
     copied(text=b"nothing to see")
     press("pasteCode:")
     until("pasting something else", "Copy a picture of a QR code first. There’s none on the clipboard.")

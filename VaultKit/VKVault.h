@@ -67,6 +67,7 @@ extern NSString *const VKVaultDidChangeNotification;
 @property (readonly) NSString *vaultName;    /* empty for the main private one */
 @property (readonly) BOOL needsChoice;
 @property (readonly) BOOL hasCode;           /* there's a one-time code */
+@property (readonly) BOOL hasPassword;       /* there was ever one. Only in loginsToSuggest */
 @property (readonly) BOOL isDraft;           /* the unsaved "New password" */
 @end
 
@@ -122,6 +123,9 @@ extern NSString *const VKVaultDidChangeNotification;
 @property (readonly) NSArray<NSString *> *summary;
 @property (readonly) NSArray<NSString *> *lines;
 @end
+
+/* What a code beside its password is good for, in plain words. */
+extern NSString *const VKCodeAdvice;
 
 /* A line of the one-time codes. */
 @interface VKCode : NSObject
@@ -395,7 +399,7 @@ typedef void (^VKDone)(NSError *_Nullable error);
 /* Bring in codes from such text. */
 - (void) importCodes: (NSString *)text done: (void (^)(VKReport *_Nullable, NSError *_Nullable))done;
 /* Every login with a site and a sign-in name, whatever the list shows now. Only
- * those two, the key and hasCode are filled in. */
+ * those two, the key, hasCode and hasPassword are filled in. */
 - (NSArray<VKRow *> *) loginsToSuggest;
 /* Another number whenever the list was read anew. A search doesn't change it. */
 @property (readonly) NSUInteger listNumber;

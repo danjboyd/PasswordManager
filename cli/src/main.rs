@@ -31,7 +31,8 @@ vault: a password manager that keeps everything in one encrypted file.
   vault edit NAME              Change an entry
   vault rm NAME                Delete an entry. It can be brought back for 30 days
   vault undelete NAME          Bring a deleted entry back
-  vault import FILE            Bring in a KeePass or CSV file
+  vault import FILE            Bring in a KeePass or CSV file, or one-time codes
+                               from GNOME Authenticator's backup
   vault export FILE            Write a .kdbx, .csv or .vaultcopy file
   vault check                  Verify every signature and hash
   vault open COPY [COMMAND]    Read a saved copy: list, get, export or check

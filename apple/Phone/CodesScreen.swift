@@ -161,6 +161,7 @@ private struct AddCodes: View {
                 PhotosPicker(selection: $picked, matching: .images) { Text("Use a picture") }.buttonStyle(CroButton())
                 Text("Point the camera at the QR code a site shows when you turn on codes there.")
                 Text("From Google Authenticator: choose Transfer accounts there, then Export, and scan each code. It has to be on another phone’s screen; from this one, use a picture. GNOME Authenticator’s backup comes in under Settings, Bring in a file.")
+                Text(VKCodeAdvice)
             }
             .font(Look.text(16)).foregroundStyle(Look.ink).padding(20)
         }

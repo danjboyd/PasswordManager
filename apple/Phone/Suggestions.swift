@@ -39,15 +39,16 @@ enum Suggestions {
         if let seen, seen == (vault.listNumber, gives) { return }
         seen = (vault.listNumber, gives)
         let rows = gives ? vault.loginsToSuggest() : []
-        let now = rows.map { "\($0.key) \($0.site) \($0.username) \($0.hasCode)" }
+        let now = rows.map { "\($0.key) \($0.site) \($0.username) \($0.hasCode) \($0.hasPassword)" }
         guard now != last else { return }
         last = now
         // iOS offers a code only from an app that said which logins have one.
         let all: [any ASCredentialIdentity] = rows.flatMap { r -> [any ASCredentialIdentity] in
             let site = ASCredentialServiceIdentifier(identifier: r.site, type: r.site.contains("/") ? .URL : .domain)
-            let password = ASPasswordCredentialIdentity(serviceIdentifier: site, user: r.username, recordIdentifier: r.key)
-            return r.hasCode ? [password, ASOneTimeCodeCredentialIdentity(serviceIdentifier: site, label: r.username, recordIdentifier: r.key)]
-                : [password]
+            var gives: [any ASCredentialIdentity] = []
+            if r.hasPassword { gives.append(ASPasswordCredentialIdentity(serviceIdentifier: site, user: r.username, recordIdentifier: r.key)) }
+            if r.hasCode { gives.append(ASOneTimeCodeCredentialIdentity(serviceIdentifier: site, label: r.username, recordIdentifier: r.key)) }
+            return gives
         }
         Task {
             let store = ASCredentialIdentityStore.shared

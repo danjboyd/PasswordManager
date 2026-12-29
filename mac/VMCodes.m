@@ -279,9 +279,9 @@ VMShowReport(NSWindow *w, VKReport *r, BOOL inFile)
     [_list selectRowIndexes: [NSIndexSet indexSetWithIndex: 0] byExtendingSelection: NO];
   [_nothing setHidden: [codes count] > 0];
   [_nothing setStringValue: [[_searchField stringValue] length] > 0 ? @"No code matches."
-    : @"Codes from your logins show up here. Vault makes them itself, like Google Authenticator.\n\n"
+    : [NSString stringWithFormat: @"Codes from your logins show up here. Vault makes them itself, like Google Authenticator.\n\n"
       @"Copy a picture of the QR code a site shows and paste it here. Or bring in your codes: in Google"
-      @" Authenticator, choose Transfer accounts and photograph each QR code; in GNOME Authenticator, choose Backup."];
+      @" Authenticator, choose Transfer accounts and photograph each QR code; in GNOME Authenticator, choose Backup.\n\n%@", VKCodeAdvice]];
 }
 
 /* Each second. */

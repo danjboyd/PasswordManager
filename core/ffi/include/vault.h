@@ -194,6 +194,7 @@ typedef struct VaultRow {
   uint64_t changed;         /* seconds since 1970, or 0 */
   VaultBytes title, username, category, network, site;
   bool has_code;            /* there's a one-time code */
+  bool has_password;        /* it was ever set */
 } VaultRow;
 
 /* Every entry, sorted by title, or every deleted one. */

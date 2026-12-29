@@ -130,6 +130,7 @@ VTIsPicture(NSString *path)
       [lines addSubview: [self sentence: @"Take a screenshot of the QR code a site shows and paste it here. Or bring"
         @" in your codes: in Google Authenticator, choose Transfer accounts and photograph each QR code; in GNOME"
         @" Authenticator, choose Backup."]];
+      [lines addSubview: [self sentence: VKCodeAdvice]];
     }
   for (VKCode *c in [rows count] > mostRows ? [rows subarrayWithRange: NSMakeRange(0, mostRows)] : rows)
     [lines addSubview: [self lineForCode: c]];
@@ -155,7 +156,7 @@ VTIsPicture(NSString *path)
   VTHide(l, @"under", [under length] == 0);
   [l tr_setAccessibilityLabel: [NSString stringWithFormat: @"Copy the code for %@", c.row.title]];
   [l setToolTip: @"Click to copy the code"];
-  [(TRBoxView *)l tr_setClickTarget: nil handler: ^{ [me copyCode: c]; }];
+  [(TRBoxView *)l tr_setClickTarget: nil handler: ^{ [me giveCode: c]; }];
   [open setTarget: self];
   [open setAction: @selector(openCode:)];
   [open setTag: (NSInteger)[_codeRows count]];
@@ -181,7 +182,7 @@ VTIsPicture(NSString *path)
     }
 }
 
-- (void) copyCode: (VKCode *)c
+- (void) giveCode: (VKCode *)c
 {
   NSError *error = nil;
 
@@ -192,7 +193,7 @@ VTIsPicture(NSString *path)
 - (void) copyFirstCode
 {
   if ([_codeRows count] > 0)
-    [self copyCode: _codeRows[0][0]];
+    [self giveCode: _codeRows[0][0]];
 }
 
 - (IBAction) openCode: (id)sender

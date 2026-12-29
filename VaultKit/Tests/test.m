@@ -1098,6 +1098,8 @@ main(int argc, char **argv)
               CHECK([c.text length] == 7 && c.left > 0 && c.left <= 30 && c.part > 0 && c.part <= 1);
             }
         CHECK([[v codesMatching: @"ann bank"] count] == 1);
+        for (VKRow *r in [v loginsToSuggest])
+          CHECK(r.hasPassword);
         CHECK([[v codeForKey: books left: &left lasts: NULL] length] == 6 && left > 0 && left <= 30);
         CHECK([[v entryForKey: bank] codeCounts] && ![[v entryForKey: books] codeCounts]);
         /* RFC 4226's own second and third. */

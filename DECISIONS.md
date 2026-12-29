@@ -709,6 +709,20 @@ Apple's test library runs inside the app and writes down what's on the screen. W
 - **An entry's outline says whether it has a one-time code** (field 10). iOS and macOS offer a code only from an app that listed which logins have one, and opening every secret to find out would break a rule of the spec. The server can't read the mark: the outline is sealed like the rest. An entry from before gets it at its next change.
 - **Two rows in Settings that Apple's check calls clipped aren't.** We looked at them in three sizes of letters, and every word is whole.
 
+## One-time codes in place of an authenticator app (Dec 28, 2026)
+
+The owner asked for this. The spec had codes only as a field of a login.
+
+- **Every code on one screen,** in all apps. A code without a password is an ordinary login with the rest empty, so it syncs, shares and exports like any other.
+- **Two new fields:** 10 says in the sealed outline that there's a code, 30 is how often a counting code was used. An older Vault keeps both without understanding them.
+- **The count is stored first.** A crash in between skips a code, which sites allow for. The other way round, a code would come twice and be refused.
+- **Codes from Google Authenticator and GNOME Authenticator.** Google's QR code isn't documented by Google. We read the fields everyone knows and refuse the rest, with a line in the report.
+- **Codes of MD5 and of seconds under 1 are refused,** and Steam's own kind too.
+- **The QR reader is `rqrr`.** Our fuzzer stopped it within seconds with a damaged picture, so a panic in it now counts as "no code here". It runs without `unsafe` code of its own.
+- **A copied picture is fetched by Vault itself on Linux** (`core/clip/src/picture.rs`). The clipboard library would have brought 18 more libraries. GNUstep decodes the PNG.
+- **Password and code in one place** is a trade. It still helps against a password that leaked from a site or was used twice. It doesn't help against someone who opens the vault. The screen says so before the first code is added.
+- **Offering codes to Safari** needs the mark in the outline. iOS asks for a password for every login it's told of, so an entry with only a code is offered for codes and not for passwords.
+
 ## The page in real browsers (Dec 24, 2026)
 
 Tried in Firefox 153 and Chromium 156 on Debian 13, with the code read from a picture of the screen and the password sent by the command. It arrived, and Show, Copy and Done work. After Done, a minute, or leaving and pressing Back, the password is gone, and a code can't be used twice. Not tried: Safari, Windows, a phone's camera, or a real certificate (it was `http://localhost`).

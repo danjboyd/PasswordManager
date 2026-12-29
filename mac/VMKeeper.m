@@ -140,9 +140,10 @@ static NSString *const suggestionsOff = @"suggestions-off";
         ASCredentialServiceIdentifier *site = [[ASCredentialServiceIdentifier alloc] initWithIdentifier: r.site
           type: url ? ASCredentialServiceIdentifierTypeURL : ASCredentialServiceIdentifierTypeDomain];
 
-        [now addObject: @[r.key, r.site, r.username, @(r.hasCode)]];
-        [all addObject: [[ASPasswordCredentialIdentity alloc] initWithServiceIdentifier: site
-          user: r.username recordIdentifier: r.key]];
+        [now addObject: @[r.key, r.site, r.username, @(r.hasCode), @(r.hasPassword)]];
+        if (r.hasPassword)
+          [all addObject: [[ASPasswordCredentialIdentity alloc] initWithServiceIdentifier: site
+            user: r.username recordIdentifier: r.key]];
         /* macOS offers a code only from an app that said which logins have one. */
         if (r.hasCode)
           [all addObject: [[ASOneTimeCodeCredentialIdentity alloc] initWithServiceIdentifier: site

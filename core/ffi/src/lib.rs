@@ -916,6 +916,7 @@ pub struct VaultRow {
     network: VaultBytes,
     site: VaultBytes,
     has_code: bool,
+    has_password: bool,
 }
 
 #[unsafe(no_mangle)]
@@ -1010,6 +1011,7 @@ pub unsafe extern "C" fn vault_list_row(
                 .first()
                 .map_or(VaultBytes::NONE, |t| VaultBytes::of(t.as_bytes())),
             has_code: s.has_code(),
+            has_password: s.time(field::PASSWORD_CHANGED).is_some(),
         };
         // SAFETY: vault.h's contract.
         unsafe { put(out, row) };

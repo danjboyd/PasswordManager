@@ -463,6 +463,19 @@ There is no edit mode. Clicking or tapping a value edits it.
 - Selecting another entry while adding MUST NOT lose anything. The draft stays at the top of the list as **New password** until it’s saved or discarded.
 - Categories stay out of sight until the user makes one. After that, the list groups by them.
 
+### One-time codes
+
+**One-time codes** shows every code the vault can make, so nobody needs Google Authenticator beside it. Each line has the entry’s name, the code, and the time it has left.
+
+- A click or tap copies the code. So does Return, for the first one that matches the search.
+- A login may have only a code and no password. Codes for sites without a login in the vault arrive that way.
+- Codes that count instead of using the time (HOTP) are supported. The new count MUST be stored before the code is given, so that no code is given twice. When devices disagree, the highest count holds.
+- A code is added from a QR code: with the camera on an iPhone, from a copied picture or a file elsewhere. Typing the site’s setup key stays possible.
+- The secret a code comes from MUST NOT be shown on this screen or copied from it.
+- An entry’s sealed outline says whether it has a code. The screen opens only those entries, and only when a new code is due.
+
+A code in the same vault as its password protects against a password that leaked elsewhere, and not against someone who can open the vault. The apps’ help MUST say so. Whoever wants the two apart keeps codes in another app.
+
 ### Password advice
 
 - Strength appears only while someone types their own password, using zxcvbn on the device.
@@ -513,6 +526,7 @@ One GNUstep app serves both systems, drawn by the Cromatica theme and pack. The 
 | Return | Copy password, or keep an edit |
 | Ctrl+B | Copy username |
 | Ctrl+T | Copy one-time code |
+| Ctrl+Shift+T | Show all one-time codes |
 | Ctrl+N | Add |
 | Ctrl+Z | Undo |
 | Delete | Delete the selected entry |
@@ -636,9 +650,12 @@ Secrets MUST NOT be accepted as command arguments, because other programs can re
 | Saved copy | Yes | Yes | One encrypted file, documented with test vectors |
 | CSV | Yes | Yes, after a warning | For other password managers |
 | Apple credential transfer | Yes | Yes | iOS and macOS 26, using the FIDO [Credential Exchange Format](https://fidoalliance.org/specs/cx/cxf-v1.0-ps-errata-20260309.html) |
+| Google Authenticator’s export QR codes | Yes | No | From a picture or the camera. It says which of several codes are still missing. |
+| GNOME Authenticator’s backup (addresses as text) | Yes | No | Steam’s own kind isn’t supported and is listed. |
 
 - Import MUST finish with a list of anything it couldn’t bring, such as attachments or custom fields moved to notes. It never changes the original file.
 - Importing the same file twice MUST NOT create duplicates.
+- A code goes into the login it belongs to if exactly one in the person’s own vault has the same username and site and no code yet. Otherwise it becomes an entry. The report names each login it changed.
 - The Rust `keepass` crate still marks [writing KDBX as experimental](https://docs.rs/crate/keepass/latest). Test every export by opening it in KeePassXC.
 
 ### Copying to OpenVault
