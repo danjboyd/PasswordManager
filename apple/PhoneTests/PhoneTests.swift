@@ -590,8 +590,8 @@ final class PhoneTests: XCTestCase {
         app.buttons["Add someone…"].tap()
         app.buttons["Scan it"].tap()
         // The keyboard comes up as the form opens, and a tap can miss.
-        if !saying("That isn’t somebody’s code.").waitForExistence(timeout: 10) { app.buttons["Scan it"].tap() }
-        sees("That isn’t somebody’s code.")
+        if !saying("That isn’t somebody’s sharing code.").waitForExistence(timeout: 10) { app.buttons["Scan it"].tap() }
+        sees("That isn’t somebody’s sharing code.")
         try draw(lab("person"), at: seen)
         app.buttons["Scan it"].tap()
         let theirs = app.descendants(matching: .any)["form-0"]
@@ -866,7 +866,9 @@ final class PhoneTests: XCTestCase {
         add(a)
         print("TIMES " + words)
         XCTAssertLessThan(typing, 150, words)
-        XCTAssertLessThan(codes[0], 400, words)     // it was 682 when every row was made at once
+        // GitHub's Macs differ by more than twice, so it's held against the opening
+        // of the vault. When every row was made at once, it was 682 against 227.
+        XCTAssertLessThan(codes[0], max(400, opening[0]), words)
         XCTAssertLessThan(fillTyping, 150, words)
         XCTAssertLessThan(filling[2], 120, words)
     }
