@@ -1082,6 +1082,43 @@ final class PhoneTests: XCTestCase {
         XCTAssertFalse(app.buttons["Undo"].exists, "the offer has gone")
     }
 
+    /// Somebody shares a vault while a new entry is typed.
+    func testKeyboardStaysWhenSomethingArrives() {
+        start("arrives")
+        makeVault()
+        tabs.settings.tap()
+        app.buttons["Use it…"].firstMatch.tap()
+        form([lab("invitation")])
+        sees("Synced")
+        starting("Vaults and people").tap()
+        sees("Your code,")
+        let label = saying("Your code,").label
+        let code = label.range(of: "[0-9A-Z]{4}(-[0-9A-Z]{4}){4}", options: .regularExpression).map { String(label[$0]) } ?? ""
+        XCTAssertFalse(code.isEmpty, label)
+        app.buttons["back"].tap()
+        tabs.vault.tap()
+        // What was said about the sign-in has run out by then.
+        Thread.sleep(forTimeInterval: 32)
+        app.buttons["New"].tap()
+        let name = app.textFields["new-1"]
+        type("Gy", into: name)
+        _ = lab("family?\(code)")
+        let shared = Date()
+        var seen: [String] = []
+        while shared.timeIntervalSinceNow > -25 {
+            seen.append("\(Int(-shared.timeIntervalSinceNow)) s: \(name.isTyped)")
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertTrue(name.isTyped, "\(seen)")
+        name.typeText("m")
+        XCTAssertEqual(name.value as? String, "Gym")
+        app.buttons["Cancel"].tap()
+        app.buttons["Discard"].tap()
+        tabs.settings.tap()
+        starting("Vaults and people").tap()
+        XCTAssertTrue(saying("Family").waitForExistence(timeout: 2), "it had arrived by then")
+    }
+
     func testLargestLetters() {
         start("large", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
