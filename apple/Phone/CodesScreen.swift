@@ -11,7 +11,7 @@ struct CodesScreen: View {
     @State private var codes: [VKCode] = []
     /// How many there's room for. The rest come as someone scrolls.
     @State private var room = CodesScreen.page
-    private static let page = 60
+    private static let page = 24
     @State private var adding: Adding?
     @FocusState private var typing: Bool
 
@@ -21,7 +21,7 @@ struct CodesScreen: View {
         ScrollViewReader { reader in
             List {
                 // More are made well before the last one is in sight.
-                let more = codes.count > room ? codes[room - Self.page / 2].row.key : nil
+                let more = codes.count > room ? codes[room - Self.page / 3].row.key : nil
                 ForEach(codes.prefix(room), id: \.row.key) { c in
                     row(c).onAppear { if c.row.key == more { room += Self.page } }
                 }

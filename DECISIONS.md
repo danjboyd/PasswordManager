@@ -749,7 +749,7 @@ Left as it was: the red main buttons, which are Cromatica's, and that a message 
 
 ## 1,000 one-time codes among 5,000 entries (Dec 29, 2026)
 
-On Linux a letter in the search took 260 ms of processor time on the screen with the codes, because every code found was worked out and 200 rows were made anew. Now only a code that's shown opens its entry, and a search shows 25 rows at most: 56 ms. Without the codes on the screen a letter takes 24 ms. The app uses 131 MB with them and 109 MB without. The large vault in the Mac's and the iPhone's tests has 1,000 codes from now on. On the Mac a letter takes 7 to 13 ms there. In the iPhone simulator, opening the codes held the screen up for 0.7 s, because all 1,000 rows were made at once. Now it makes 60 and adds more as someone scrolls.
+On Linux a letter in the search took 260 ms of processor time on the screen with the codes, because every code found was worked out and 200 rows were made anew. Now only a code that's shown opens its entry, and a search shows 25 rows at most: 56 ms. Without the codes on the screen a letter takes 24 ms. The app uses 131 MB with them and 109 MB without. The large vault in the Mac's and the iPhone's tests has 1,000 codes from now on. On the Mac a letter takes 7 to 13 ms there. In the iPhone simulator, opening the codes held the screen up for 0.7 s, because all 1,000 rows were made at once. Now it makes 24 and adds more as someone scrolls.
 
 ## A new password isn't lost on the way to the site (Dec 29, 2026)
 
@@ -759,7 +759,7 @@ Someone who saw Vault for the first time used it for a day's errands. What came 
 - **What's refused stays in its field,** with the reason under it, in an entry and in a new one.
 - **On the screen with the one-time codes, Control-V does what "Paste a code" does.** It went into the search and showed the key there.
 - **After deleting, the keyboard is in the search.** It stayed on the next entry's Delete button.
-- **On an iPhone, what a server sends waits while someone types.** Drawing the screens again closed the keyboard over a form. It's drawn as soon as no field has the cursor. Vault asks the screen for that once a second and doesn't count on iOS's keyboard notices: in one test run what was sent never showed. Locking never waits.
+- **On an iPhone, what a server sends waits while someone types.** Drawing the screens again closed the keyboard over a form. It's drawn as soon as no field has the cursor. Vault asks the screen for that once a second and doesn't count on iOS's keyboard notices, so it's also right with a keyboard on a cable. Locking never waits.
 - **In a small window Tab goes from the search into the entry.** There was no way in without a mouse.
 - **An earlier password says how long it was used** ("Until 12 Dec"). It said when it was set, which read as when it was replaced.
 - **A message about a change names the entry,** because clicking elsewhere saves too.

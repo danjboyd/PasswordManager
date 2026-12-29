@@ -60,6 +60,8 @@ struct Small {
     at: String,
     lab: Lab,
     people: BTreeMap<&'static str, Session>,
+    /// The Family made last: each test makes its own.
+    family: Option<vault_model::VaultId>,
     expired: bool,
     sick: bool,
     sends: BTreeMap<String, Send>,
@@ -101,14 +103,6 @@ impl Small {
             .or_insert_with(|| lab.person(name, &format!("{name}'s computer")))
     }
 
-    fn family(&mut self) -> vault_model::VaultId {
-        let all = self.person("Bo").vaults();
-        all.iter()
-            .find(|v| v.name.as_deref() == Some("Family"))
-            .expect("no Family yet")
-            .id
-    }
-
     fn lab(&mut self, what: &str, more: &str) -> Answer {
         let mut line = self.lab.line();
         match what {
@@ -126,10 +120,11 @@ impl Small {
                 }
                 bo.sync(&mut line).unwrap();
                 bo.share(&mut line, v, more, Role::Owner, "Anna").unwrap();
+                self.family = Some(v);
                 words("shared")
             }
             "rescue" => {
-                let v = self.family();
+                let v = self.family.expect("no Family yet");
                 let code = self.lab.server.borrow_mut().invite();
                 let (mut company, _) = company::start(&mut line, &self.at, &[], &code, 3).unwrap();
                 let who = company.person_code();
@@ -355,6 +350,7 @@ fn main() {
         at: format!("http://localhost:{port}"),
         lab: Lab::new(),
         people: BTreeMap::new(),
+        family: None,
         expired: false,
         sick: false,
         sends: BTreeMap::new(),
