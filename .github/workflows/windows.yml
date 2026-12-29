@@ -96,7 +96,7 @@ jobs:
       - name: Trellis
         if: "!cancelled()"
         run: |
-          . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/gnustep-trellis.git ../trellis; cd ../trellis; git checkout -q $TRELLIS; make hot_reload=no 2>&1 | tail -30 || true
+          . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/gnustep-trellis.git ../trellis; cd ../trellis; git checkout -q $TRELLIS; git apply "$OLDPWD/.github/trellis-scale.patch"; make hot_reload=no 2>&1 | tail -30 || true
           # Its benchmark tool doesn't link here. The app needs only these.
           ls obj/libTrellis.dll* obj/libTrellisEngine.dll* || ls obj
       - name: gnustep-packager

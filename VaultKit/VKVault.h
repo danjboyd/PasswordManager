@@ -453,6 +453,13 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (nullable NSString *) saveDraft: (NSError **)error;
 - (BOOL) setText: (NSString *)text forField: (VKField)field
            ofKey: (NSString *)key error: (NSError **)error;
+/* A new password that was typed or copied but doesn't replace the old one yet.
+ * It's kept like the draft, also while Vault is locked, until it replaces the
+ * old one or nil takes its place. -keepDraft writes it down at once, for one
+ * that was copied: the site may have it already. */
+- (nullable NSString *) waitingPasswordForKey: (NSString *)key;
+- (void) keepWaitingPassword: (nullable NSString *)password forKey: (NSString *)key;
+- (void) keepDraft;
 - (BOOL) deleteKey: (NSString *)key error: (NSError **)error;
 - (BOOL) restoreKey: (NSString *)key error: (NSError **)error;
 - (BOOL) purgeKey: (NSString *)key error: (NSError **)error;

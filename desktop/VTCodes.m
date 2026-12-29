@@ -208,7 +208,8 @@ VTIsPicture(NSString *path)
 {
   if (text == nil)
     {
-      [_vault say: @"Copy a picture of a QR code first. There’s none on the clipboard."];
+      [_vault say: @"There’s no QR code on the clipboard. If you have a setup key, open its login and choose"
+        @" + One-time code."];
       return;
     }
   [_vault importCodes: text done: ^(VKReport *report, NSError *error) {
@@ -233,6 +234,23 @@ VTIsPicture(NSString *path)
 - (void) pasteCodeNow
 {
   [self importText: [VKVault copiedCodesWithDecoder: ^(NSData *png) { return textIn(png); }]];
+}
+
+/* Control-V does the same on this screen, if there's a code to paste. */
+- (BOOL) pastesCode
+{
+  NSText *t = (id)[_window firstResponder];
+  NSString *text;
+
+  if (![_vault isUnlocked] || ![_panel isEqual: @"codes"] || [TRDialog shownDialogForWindow: _window] != nil
+      || ([t isKindOfClass: [NSText class]] && [[t string] length] > 0))
+    return NO;
+  text = [VKVault copiedCodesWithDecoder: ^(NSData *png) { return textIn(png); }];
+
+  if (text == nil)
+    return NO;
+  [self importText: text];
+  return YES;
 }
 
 - (IBAction) bringInCodes: (id)sender { [self next: @selector(bringInCodesNow)]; }

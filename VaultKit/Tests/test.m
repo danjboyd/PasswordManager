@@ -850,6 +850,36 @@ main(int argc, char **argv)
       [v discardDraft];
       CHECK(v.draft == nil && [v.rows count] == 0);
 
+      /* A new password that was typed or copied waits, with a draft or without. */
+      {
+        NSString *k = add(v, @{@(VKFieldTitle): @"Waits", @(VKFieldPassword): @"the old one"});
+
+        [v keepWaitingPassword: @"the new one" forKey: k];
+        SAME([v waitingPasswordForKey: k], @"the new one");
+        SAME([[v entryForKey: k] textForField: VKFieldPassword], @"the old one");
+        [v lock];
+        CHECK([v waitingPasswordForKey: k] == nil);
+        CHECK(await(^(VKDone r) { [v unlockWithPassphrase: pass done: r]; }) == nil);
+        CHECK(v.draft == nil);
+        SAME([v waitingPasswordForKey: k], @"the new one");
+        SAME(v.message, @"The new password for Waits isn’t in use yet.");
+        [[v startDraft] setText: @"beside it" forField: VKFieldTitle];
+        [v lock];
+        CHECK(await(^(VKDone r) { [v unlockWithPassphrase: pass done: r]; }) == nil);
+        SAME([v.draft textForField: VKFieldTitle], @"beside it");
+        [v discardDraft];
+        SAME([v waitingPasswordForKey: k], @"the new one");
+        CHECK([v setText: @"the new one" forField: VKFieldPassword ofKey: k error: &e]);
+        CHECK([v waitingPasswordForKey: k] == nil);
+        [v keepWaitingPassword: @"never mind" forKey: k];
+        [v keepWaitingPassword: nil forKey: k];
+        [v lock];
+        CHECK(await(^(VKDone r) { [v unlockWithPassphrase: pass done: r]; }) == nil);
+        CHECK([v waitingPasswordForKey: k] == nil && v.draft == nil);
+        CHECK([v deleteKey: k error: &e]);
+        CHECK([v purgeKey: k error: &e]);
+      }
+
       /* Searching ignores case and accents, and titles that start with it lead. */
       mail = add(v, @{@(VKFieldTitle): @"Mail", @(VKFieldUsername): @"ada@example.com",
                       @(VKFieldSite): @"https://mail.example/, web.example"});
@@ -904,7 +934,8 @@ main(int argc, char **argv)
       /* Editing, history and undo. */
       made = [[v entryForKey: mail] textForField: VKFieldPassword];
       CHECK([v setText: @"typed" forField: VKFieldPassword ofKey: mail error: NULL]);
-      SAME(v.message, @"Password replaced.");
+      SAME(v.message, @"Mail: password replaced.");
+      SAME([(VKEarlier *)[v entryForKey: mail].earlier[0] when], @"Until today");
       SAME([[v entryForKey: mail] earlierPassword: 0], made);
       CHECK([[v entryForKey: mail].earlier count] == 1);
       SAME([v undo: NULL], mail);

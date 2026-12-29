@@ -135,6 +135,14 @@ final class PhoneTests: XCTestCase {
         app.buttons["field-20"].tap()
         XCTAssertTrue(app.buttons["Replace password"].waitForExistence(timeout: 5))
         picture("6-replace")
+        // Copied, on the way to the site: it's still there after coming back.
+        let made = app.textFields["new-password"].value as? String
+        app.buttons["Copy new password"].tap()
+        app.buttons["back"].tap()
+        sees("The new password for Electric company is kept, but not in use yet.")
+        app.buttons["row-Electric company"].tap()
+        XCTAssertTrue(app.buttons["Replace password"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["new-password"].value as? String, made)
         app.buttons["Cancel"].tap()
 
         app.buttons["back"].tap()

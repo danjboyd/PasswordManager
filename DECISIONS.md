@@ -61,7 +61,7 @@ The owner also accepted these five additions to the spec:
 | Tool | Version |
 | --- | --- |
 | GNUstep | gnustep-cli v0.1.16, patched variant |
-| Trellis | v0.13.4, commit 4f45cfa7 |
+| Trellis | v0.13.4, commit 4f45cfa7, with `.github/trellis-scale.patch` |
 | gnustep-packager | v0.1.21 |
 | Performance Dashboard | v0.1.16 |
 | Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) at 5280b3a |
@@ -453,7 +453,7 @@ A second agent attacked the code for several servers and the PIN, and proved wha
 
 - 5,000 entries come in from a file in 2 to 3 seconds. This failed before: every imported secret took its own locked page, and Linux lets a program lock 2,048. Drafts made from a file are now wiped but not locked, as the file itself can't be.
 - With 5,000 entries, the Linux app shows the result of each letter typed in Search in about 40 ms, and uses 130 MB.
-- The Linux app follows the desktop's scale and text size, which desktops give together as `Xft.dpi`. Everything grows, not only the text. It reads this when it starts.
+- The Linux app follows the desktop's scale and text size, which desktops give together as `Xft.dpi`. Everything grows, not only the text. It reads this when it starts. At 125% and 150% Vault crashed right after unlocking until Dec 29: Trellis's list and its scroller sent each other round without end. Our patch stops that, Trellis's agent has it, and `desktop/Tests/scale.sh` tries seven scales.
 - Laid out right to left, nothing is cut off. The text itself stays at the left of its place, and Cromatica's slanted shapes don't turn round. There's no translation yet, so nobody sees this.
 - On Windows, a program can lock little memory and keep only 512 blocks out of crash reports. OpenVault's pull request 8 fixes a failure when threads compete, and we use it since Dec 28.
 
@@ -724,6 +724,18 @@ The owner asked for this. The spec had codes only as a field of a login.
 - **A copied picture is fetched by Vault itself on Linux** (`core/clip/src/picture.rs`). The clipboard library would have brought 18 more libraries. GNUstep decodes the PNG.
 - **Password and code in one place** is a trade. It still helps against a password that leaked from a site or was used twice. It doesn't help against someone who opens the vault. The screen says so before the first code is added.
 - **Offering codes to Safari** needs the mark in the outline. iOS asks for a password for every login it's told of, so an entry with only a code is offered for codes and not for passwords.
+
+## A new password isn't lost on the way to the site (Dec 29, 2026)
+
+Someone who saw Vault for the first time used it for a day's errands. What came of it:
+
+- **A new password that was typed or copied waits,** encrypted beside the unfinished new entry, until "Replace password" puts it in place or Cancel drops it. Before, going to another entry or a lock lost it, and the site might have had it already. Copying writes it down at once.
+- **What's refused stays in its field,** with the reason under it, in an entry and in a new one.
+- **On the screen with the one-time codes, Control-V does what "Paste a code" does.** It went into the search and showed the key there.
+- **After deleting, the keyboard is in the search.** It stayed on the next entry's Delete button.
+- **In a small window Tab goes from the search into the entry.** There was no way in without a mouse.
+- **An earlier password says how long it was used** ("Until 12 Dec"). It said when it was set, which read as when it was replaced.
+- **A message about a change names the entry,** because clicking elsewhere saves too.
 
 ## The page in real browsers (Dec 24, 2026)
 

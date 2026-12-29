@@ -358,6 +358,27 @@ same(VaultBytes a, VaultBytes b)
   return a.length == b.length && (a.length == 0 || memcmp(a.data, b.data, a.length) == 0);
 }
 
+/* "Until 12 Dec". A label has no room for more. */
+static NSString *
+until(NSTimeInterval seconds, NSDate *now)
+{
+  NSArray *months = @[@"Jan", @"Feb", @"Mar", @"Apr", @"May", @"Jun", @"Jul", @"Aug", @"Sep", @"Oct", @"Nov", @"Dec"];
+  NSCalendarUnit units = NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay;
+  NSDateComponents *a, *b;
+  NSString *month;
+
+  if (seconds <= 0)
+    return @"Earlier";
+  a = [[NSCalendar currentCalendar] components: units fromDate: [NSDate dateWithTimeIntervalSince1970: seconds]];
+  b = [[NSCalendar currentCalendar] components: units fromDate: now];
+  month = [a month] >= 1 && [a month] <= 12 ? months[(NSUInteger)[a month] - 1] : @"";
+  if ([a year] == [b year] && [a month] == [b month] && [a day] == [b day])
+    return @"Until today";
+  if ([now timeIntervalSince1970] - seconds < 300 * 86400.0)
+    return [NSString stringWithFormat: @"Until %ld %@", (long)[a day], month];
+  return [NSString stringWithFormat: @"Until %@ %ld", month, (long)[a year]];
+}
+
 - (NSArray *) earlier
 {
   NSMutableArray *all = [NSMutableArray array];
@@ -378,7 +399,11 @@ same(VaultBytes a, VaultBytes b)
         continue;
       e = [VKEarlier new];
       e.index = (NSInteger)i;
-      e.when = VKAgo((NSTimeInterval)t, now);
+      /* A value carries the time it was set. It lasted until the next one was. */
+      t = vault_entry_password_changed(_entry);
+      if (i > 0)
+        (void)vault_entry_earlier(_entry, VAULT_PASSWORD, i - 1, &t);
+      e.when = until((NSTimeInterval)t, now);
       [all addObject: e];
     }
   return all;
@@ -455,10 +480,9 @@ same(VaultBytes a, VaultBytes b)
 }
 
 /* For the encrypted setting that keeps it through a lock. */
-- (NSString *) archived
+- (NSDictionary *) archived
 {
   NSMutableDictionary *d = [NSMutableDictionary dictionary];
-  NSData *json;
 
   for (NSNumber *f in _text)
     d[[f stringValue]] = _text[f];
@@ -467,18 +491,39 @@ same(VaultBytes a, VaultBytes b)
     d[@"vault"] = _vaultKey;
   if (_made != nil)
     d[@"made"] = _made;
-  json = [NSJSONSerialization dataWithJSONObject: d options: 0 error: NULL];
-  return [[NSString alloc] initWithData: json encoding: NSUTF8StringEncoding];
+  return d;
 }
 
-+ (instancetype) fromArchived: (VaultBytes)b
+static NSDictionary *
+readJSON(VaultBytes b)
 {
   NSData *json = [NSData dataWithBytesNoCopy: (void *)(uintptr_t)b.data length: b.length
                                 freeWhenDone: NO];
   NSDictionary *d = [NSJSONSerialization JSONObjectWithData: json options: 0 error: NULL];
+
+  return [d isKindOfClass: [NSDictionary class]] ? d : nil;
+}
+
+static NSMutableDictionary *
+waitingIn(VaultBytes b)
+{
+  NSDictionary *all = readJSON(b)[@"waiting"];
+  NSMutableDictionary *d = [NSMutableDictionary dictionary];
+
+  if ([all isKindOfClass: [NSDictionary class]])
+    for (NSString *k in all)
+      if ([all[k] isKindOfClass: [NSString class]])
+        d[k] = all[k];
+  return d;
+}
+
++ (instancetype) fromArchived: (VaultBytes)b
+{
+  NSDictionary *d = readJSON(b);
   VKDraft *draft;
 
-  if (![d isKindOfClass: [NSDictionary class]])
+  /* New passwords can be waiting without a draft. */
+  if (d[@"kind"] == nil)
     return nil;
   draft = [self new];
   for (NSString *k in d)
@@ -780,6 +825,7 @@ VKPageAddress(NSString *address)
 @end
 
 static NSString *const draftKey = @"draft";
+static NSString *const waitingKey = @"waiting";        /* in the draft's setting */
 static NSString *const knownKey = @"recovery-known";   /* codes, by vault */
 static const NSUInteger undoMost = 50;
 
@@ -799,6 +845,7 @@ static const NSUInteger undoMost = 50;
   VaultHello *_hello;         /* the held key, until the app ends */
   BOOL _hasHello;
   NSString *_tool;
+  NSMutableDictionary *_waiting;  /* new passwords, by entry */
   BOOL _undoes;               /* _message is about the newest undo */
   NSArray *_all;              /* VKRow, sorted, for _showsDeleted */
   NSArray *_shown;            /* after the search, with the draft */
@@ -852,6 +899,7 @@ static const NSUInteger undoMost = 50;
   _search = @"";
   _showsDeleted = NO;
   _draft = nil;
+  _waiting = [NSMutableDictionary dictionary];
   _secondsLeft = 0;
   _vaults = @[];
   _shownVault = nil;
@@ -939,7 +987,10 @@ static const NSUInteger undoMost = 50;
 
       _session = [result[1] pointerValue];
       if (vault_setting(_session, [draftKey UTF8String], &kept) == VAULT_OK)
-        _draft = [VKDraft fromArchived: vault_text_bytes(kept)];
+        {
+          _draft = [VKDraft fromArchived: vault_text_bytes(kept)];
+          _waiting = waitingIn(vault_text_bytes(kept));
+        }
       vault_text_free(kept);
       kept = NULL;
       _lockAfter = 300;
@@ -949,6 +1000,9 @@ static const NSUInteger undoMost = 50;
       [self userIsHere];
       [self readServers];
       [self reload];
+      for (NSString *k in _waiting)
+        if ([[self titleOf: k] length] > 0)
+          [self say: [NSString stringWithFormat: @"The new password for %@ isn’t in use yet.", [self titleOf: k]]];
     }
   ((VKDone)result[2])(error);
   [self changed];
@@ -1406,7 +1460,7 @@ taken(VaultText *t)
   for (VKServer *v in _servers)
     [v stop];
   /* Never wait here: something else may have the vault. */
-  (void)VKWithBytes([_draft isTouched] ? [_draft archived] : @"", ^(VaultBytes b) {
+  (void)VKWithBytes([self unfinished], ^(VaultBytes b) {
     vault_session_free_keeping(self->_session, [draftKey UTF8String], b);
     return VAULT_OK;
   });
@@ -1416,10 +1470,26 @@ taken(VaultText *t)
                                                       object: self];
 }
 
+/* The draft and the new passwords that wait. Nothing, if there's neither: an
+ * empty value removes the setting. */
+- (NSString *) unfinished
+{
+  NSMutableDictionary *d = [NSMutableDictionary dictionary];
+  NSData *json;
+
+  if ([_draft isTouched])
+    [d addEntriesFromDictionary: [_draft archived]];
+  if ([_waiting count] > 0)
+    d[waitingKey] = _waiting;
+  if ([d count] == 0)
+    return @"";
+  json = [NSJSONSerialization dataWithJSONObject: d options: 0 error: NULL];
+  return [[NSString alloc] initWithData: json encoding: NSUTF8StringEncoding];
+}
+
 - (void) keepDraft
 {
-  /* An empty value removes it. */
-  (void)VKWithBytes([_draft isTouched] ? [_draft archived] : @"", ^(VaultBytes b) {
+  (void)VKWithBytes([self unfinished], ^(VaultBytes b) {
     return vault_set_setting(self->_session, [draftKey UTF8String], b);
   });
 }
@@ -1757,7 +1827,7 @@ taken(VaultText *t)
 {
   _draft = nil;
   if (_session != NULL)
-    (void)vault_set_setting(_session, [draftKey UTF8String], (VaultBytes){ NULL, 0 });
+    [self keepDraft];
   [self filter];
   [self changed];
 }
@@ -1902,11 +1972,17 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   vault_edit_free(edit);
   if (!VKCheck(s, error))
     return NO;
+  if (f == VKFieldPassword)
+    [self keepWaitingPassword: nil forKey: key];
   if (changed)
     {
-      NSString *what = f == VKFieldPassword ? @"Password replaced."
-        : [NSString stringWithFormat: [text length] > 0 ? @"%@ changed." : @"%@ removed.",
-                    VKFieldLabel(f)];
+      /* Clicking elsewhere keeps a change too, so say whose it was. */
+      NSString *label = VKFieldLabel(f), *what;
+
+      if (![label hasPrefix: @"Wi-Fi"])
+        label = [[[label substringToIndex: 1] lowercaseString] stringByAppendingString: [label substringFromIndex: 1]];
+      what = [NSString stringWithFormat: f == VKFieldPassword && [text length] > 0 ? @"%@: %@ replaced."
+        : [text length] > 0 ? @"%@: %@ changed." : @"%@: %@ removed.", [self titleOf: key], label];
 
       [self did: what undo: undo];
     }
@@ -1926,6 +2002,7 @@ setField(VaultEdit *edit, VKField f, NSString *text)
 
   if (!VKCheck(vault_delete(_session, &i, &undo), error))
     return NO;
+  [self keepWaitingPassword: nil forKey: key];
   [self did: [NSString stringWithFormat: @"Deleted %@. It can be brought back for 30 days.", title]
        undo: undo];
   return YES;
@@ -2617,6 +2694,24 @@ setField(VaultEdit *edit, VKField f, NSString *text)
   [[self mainServer] addRecoveryCode: done];
 }
 
+- (NSString *) waitingPasswordForKey: (NSString *)key
+{
+  return key != nil ? _waiting[key] : nil;
+}
+
+- (void) keepWaitingPassword: (NSString *)password forKey: (NSString *)key
+{
+  if (_session == NULL || key == nil)
+    return;
+  if ([password length] > 0)
+    _waiting[key] = [password copy];
+  else if (_waiting[key] != nil)
+    {
+      [_waiting removeObjectForKey: key];
+      [self keepDraft];
+    }
+}
+
 - (void) wakeAll
 {
   for (VKServer *v in _servers)
@@ -3111,6 +3206,12 @@ vaultError(VaultStatus s)
     }
   undo.isMove = YES;
   undo.move = moved;
+  /* It keeps waiting under the new key. */
+  if (_waiting[key] != nil)
+    {
+      _waiting[VKKeyOf(moved.added.entry)] = _waiting[key];
+      [self keepWaitingPassword: nil forKey: key];
+    }
   [self did: [NSString stringWithFormat: @"Moved %@ to %@.", title, [self vaultForKey: vault].name]
     undoing: undo];
   return VKKeyOf(moved.added.entry);

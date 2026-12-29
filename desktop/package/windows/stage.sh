@@ -71,6 +71,7 @@ cat >"$licenses/GNUstep.txt" <<'END'
 GNUstep's base, gui and back libraries, Copyright the Free Software Foundation,
 Inc., Trellis and the Cromatica theme: LGPL-2.1-or-later, see LGPL-2.1.txt.
 Cromatica has changes for Windows: .github/cromatica-windows.patch in our source.
+Trellis has a change of ours: .github/trellis-scale.patch in our source.
 The tools gdnc, gpbs, make_services and defaults: GPL-3.0-or-later.
 libobjc2, Copyright David Chisnall and contributors: MIT.
 libdispatch, Copyright Apple Inc. and the Swift project authors: Apache-2.0

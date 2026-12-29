@@ -72,6 +72,7 @@ group(NSMenu *menu, NSString *title)
   /* Also Control-C while no text is selected. */
   add(m, @"Copy password", @selector(copyMain:), @"C", NSControlKeyMask | NSShiftKeyMask, _main);
   add(m, @"Copy sign-in name", @selector(copyUsername:), @"b", NSControlKeyMask, _main);
+  add(m, @"Change password", @selector(changePassword:), @"", 0, _main);
   add(m, @"Copy one-time code", @selector(copyCode:), @"t", NSControlKeyMask, _main);
   add(m, @"Move to another vault…", @selector(moveEntry:), @"", 0, _main);
   /* Only where there's an OpenVault to copy to. */
@@ -88,7 +89,7 @@ group(NSMenu *menu, NSString *title)
   m = group(menu, @"Edit");
   add(m, @"Cut", @selector(cutText:), @"x", NSControlKeyMask, self);
   add(m, @"Copy", @selector(copyText:), @"c", NSControlKeyMask, self);
-  add(m, @"Paste", @selector(paste:), @"v", NSControlKeyMask, nil);
+  add(m, @"Paste", @selector(pasteText:), @"v", NSControlKeyMask, self);
   /* The menu under the right button would name keys that Vault doesn't have. */
   for (NSMenuItem *i in [[NSTextView defaultMenu] itemArray])
     [i setKeyEquivalent: @""];
@@ -213,6 +214,12 @@ group(NSMenu *menu, NSString *title)
     [_main copyWords: [[t string] substringWithRange: [t selectedRange]]];
   else
     [_main copyMain: sender];
+}
+
+- (IBAction) pasteText: (id)sender
+{
+  if (![_main pastesCode])
+    [NSApp sendAction: @selector(paste:) to: nil from: sender];
 }
 
 - (IBAction) cutText: (id)sender

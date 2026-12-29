@@ -326,7 +326,10 @@
 
 <template id="hint"><row class="hint-row"><text id="reuse" class="hint"/><button id="another" class="small" action="makeAnother:">Make another</button></row></template>
 
-<template id="risk-why"><row class="hint-row"><text id="words" class="hint"/></row></template>
+<template id="risk-why"><row class="hint-row"><text id="words" class="hint"/><button id="change" class="small" action="changePassword:">Change password</button></row></template>
+
+<!-- Why a field can't be kept, under it. -->
+<template id="why-not"><row class="hint-row"><text id="words" class="hint" style="color: var(--tr-cro-ink, CanvasText)"/></row></template>
 
 <template id="report-line"><column class="report"><text id="words" class="report-words"/></column></template>
 
@@ -377,7 +380,7 @@
   <row class="foot-row">
     <label id="help" class="quiet grow" wraps="yes">Click a code to copy it.</label>
     <button class="big-button" action="bringInCodes:">Bring in…</button>
-    <button class="big-button" kind="primary" action="pasteCode:">Paste a QR code</button>
+    <button class="big-button" kind="primary" action="pasteCode:">Paste a code</button>
   </row>
 </template>
 
@@ -572,7 +575,8 @@
      over old text looks doubled. */
   .names { flex: 1; min-width: 0; background-color: var(--tr-cro-sidebar, var(--tr-sidebar)); }
   .chosen { padding-top: 0; padding-bottom: 0; }
-  .chosen .names { align-self: stretch; justify-content: center; -tr-theme-style: CromaticaPlaneShaped-petrol; background-color: var(--tr-cro-petrol-face, #195d6c); }
+  /* Not a plane of its own: high contrast would draw an outline around it. */
+  .chosen .names { align-self: stretch; justify-content: center; background-color: transparent; }
   .line .names { background-color: var(--tr-cro-editor, Canvas); }
   .person { padding: 6px 0; }
   .name { font-size: 17px; color: var(--tr-cro-ink, CanvasText); }

@@ -43,6 +43,7 @@ NSString *const VMDraftKey = @"draft";
   NSStackView *_lines;
   NSView *_plane;
   VKField _editing;              /* 0 when nothing is */
+  NSString *_refused;            /* what couldn't be kept in that field */
   NSControl *_field;             /* what's being typed in */
   NSTextView *_area;             /* or this, for notes */
   NSString *_generated;          /* the new password offered for an old one */
@@ -98,19 +99,26 @@ NSString *const VMDraftKey = @"draft";
       [self refresh];
       return;
     }
+  /* Leaving a new password that was typed or copied doesn't lose it. */
+  if (_generated != nil && [_vault waitingPasswordForKey: _key] != nil && [_vault rowForKey: _key] != nil)
+    [_vault say: [NSString stringWithFormat: @"The new password for %@ is kept, but not in use yet.",
+                           [_vault rowForKey: _key].title]];
   [self commit];
+  _refused = nil;
   _key = [key copy];
   [_shown removeAllObjects];
   [_asked removeAllObjects];
-  _generated = nil;
+  _generated = key == nil || [_vault showsDeleted] ? nil : [_vault waitingPasswordForKey: key];
   _showsEarlier = NO;
   [self build];
 }
 
 - (void) refresh
 {
-  if (_editing == 0 && _generated == nil && ![_key isEqual: VMDraftKey])
-    [self build];
+  if (_editing != 0 || _generated != nil || [_key isEqual: VMDraftKey])
+    return;
+  _generated = _key == nil || [_vault showsDeleted] ? nil : [_vault waitingPasswordForKey: _key];
+  [self build];
 }
 
 - (BOOL) check: (BOOL)ok error: (NSError *)error
@@ -233,14 +241,14 @@ NSString *const VMDraftKey = @"draft";
   [self head: e.title kind: e.kind
        click: deleted ? nil : ^{ [me editField: VKFieldTitle]; } where: where];
   if (_editing == VKFieldTitle)
-    [self input: VKFieldTitle text: e.title];
+    [self input: VKFieldTitle text: _refused ?: e.title];
   for (NSNumber *n in VKFieldsOfKind(e.kind))
     {
       VKField f = [n integerValue];
       NSArray *choices = [e choicesForField: f];
 
       if (f == _editing)
-        [self input: f text: [e textForField: f]];
+        [self input: f text: _refused ?: [e textForField: f]];
       else if ([choices count] > 1 && !deleted)
         [self choices: choices of: f];
       else if (![e hasField: f] && ![main containsObject: n])
@@ -458,6 +466,7 @@ NSString *const VMDraftKey = @"draft";
     _generated = [_vault generatePassword];
   else
     _editing = f;
+  _refused = nil;
   [self build];
   if (_area != nil)
     [[_area window] makeFirstResponder: _area];
@@ -517,13 +526,25 @@ NSString *const VMDraftKey = @"draft";
   NSError *error = nil;
 
   _generated = nil;
+  _refused = nil;
   if (f == 0)
     return;
   /* First: taking the field away calls back here. */
   _editing = 0;
-  if (text != nil && ![text isEqual: [[_vault entryForKey: _key] textForField: f]])
-    (void)[self check: [_vault setText: text forField: f ofKey: _key error: &error] error: error];
+  if (text != nil && ![text isEqual: [[_vault entryForKey: _key] textForField: f]]
+      && ![self check: [_vault setText: text forField: f ofKey: _key error: &error] error: error])
+    _refused = text;
   [self performSelector: @selector(build) withObject: nil afterDelay: 0];
+}
+
+/* What's refused stays there to be put right. The reason is said below. */
+- (void) commitHere
+{
+  VKField f = _editing;
+
+  [self commit];
+  if (_refused != nil)
+    _editing = f;
 }
 
 - (void) cancelOperation: (id)sender
@@ -531,7 +552,10 @@ NSString *const VMDraftKey = @"draft";
   (void)sender;
   if (_editing == 0 && _generated == nil)
     return;
+  if (_generated != nil)
+    [_vault keepWaitingPassword: nil forKey: _key];
   _editing = 0;
+  _refused = nil;
   _generated = nil;
   [self performSelector: @selector(build) withObject: nil afterDelay: 0];
 }
@@ -569,8 +593,11 @@ NSString *const VMDraftKey = @"draft";
         [(VMPlane *)_plane setTitle: [[f stringValue] length] > 0 ? [f stringValue] : @"New password"];
     }
   else if (_generated != nil)
-    [self adviseOn: [f stringValue] typed: ![[f stringValue] isEqual: _generated] except: _key
-          fallback: @"Change it on the site first."];
+    {
+      [_vault keepWaitingPassword: [f stringValue] forKey: _key];
+      [self adviseOn: [f stringValue] typed: ![[f stringValue] isEqual: _generated] except: _key
+            fallback: @"Change it on the site first."];
+    }
 }
 
 - (void) textDidChange: (NSNotification *)n
@@ -584,13 +611,13 @@ NSString *const VMDraftKey = @"draft";
 - (void) controlTextDidEndEditing: (NSNotification *)n
 {
   if ([n object] == _field && _editing != 0)
-    [self commit];
+    [self commitHere];
 }
 
 - (void) textDidEndEditing: (NSNotification *)n
 {
   if ([n object] == _area && _editing != 0)
-    [self commit];
+    [self commitHere];
 }
 
 /* ---- Adding ---- */
@@ -756,7 +783,11 @@ NSString *const VMDraftKey = @"draft";
   NSError *error = nil;
 
   (void)sender;
-  (void)[self check: [_vault copyText: [_field stringValue] named: @"New password" error: &error] error: error];
+  if (![self check: [_vault copyText: [_field stringValue] named: @"New password" error: &error] error: error])
+    return;
+  /* The site may have it from now on. */
+  [_vault keepWaitingPassword: [_field stringValue] forKey: _key];
+  [_vault keepDraft];
 }
 
 - (void) copyChoice: (NSButton *)b

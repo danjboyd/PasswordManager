@@ -5,7 +5,7 @@
 @interface VTFirst () <NSTextFieldDelegate>
 @property (nonatomic, strong) NSButton *startButton, *backButton, *goButton, *saveButton, *doneButton, *codeButton, *printButton, *keepassButton, *peekButton;
 @property (nonatomic, strong) NSTextField *codeField, *serverField, *passphraseField, *againField, *passphrasePlain, *againPlain;
-@property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading, *unlockLabel;
+@property (nonatomic, strong) NSTextField *advice, *problem, *codeLabel, *strength, *heading, *passphraseLabel, *unlockLabel;
 @property (nonatomic, strong) TRDialog *fingerprint, *browserDialog;
 @property (nonatomic, strong) TRBoxView *codeBox, *serverBox, *paper, *otherWay, *helloWay;
 - (IBAction) start: (id)sender;
@@ -230,6 +230,8 @@
   if ([_window showScreen: @"Passphrase" owner: self] == nil)
     return;
   [_passphraseField setDelegate: self];
+  if (_recovers || _forgot)
+    [_passphraseLabel setStringValue: @"New passphrase"];
   if (_joins)
     {
       [(TRBoxView *)[_serverBox superview] setHidden: NO forSubview: _serverBox];

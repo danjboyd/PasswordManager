@@ -32,6 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) addEntry: (nullable id)sender;
 /// Copy some of the text in a field. It leaves the clipboard like a password.
 - (BOOL) copyWords: (NSString *)words;
+- (IBAction) changePassword: (nullable id)sender;
 - (IBAction) copyMain: (nullable id)sender;
 - (IBAction) copyUsername: (nullable id)sender;
 - (IBAction) copyCode: (nullable id)sender;
@@ -42,6 +43,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) exportCSV: (nullable id)sender;
 - (IBAction) saveCopy: (nullable id)sender;
 - (IBAction) makeRecoveryCode: (nullable id)sender;
+@end
+
+@interface VTMain (InCodes)       /* VTCodes.m has it */
+/// A code that was copied, on the screen with the codes. NO if there's none.
+- (BOOL) pastesCode;
 @end
 
 NS_ASSUME_NONNULL_END

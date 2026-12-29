@@ -52,7 +52,13 @@ struct EntryScreen: View {
             }
         }
         .accessibilityAction(.escape) { keep(); dismiss() }
-        .onDisappear { keep() }
+        .onAppear { if fresh == nil, !vault.showsDeleted { fresh = vault.waitingPassword(forKey: key) } }
+        .onDisappear {
+            keep()
+            if fresh != nil, vault.waitingPassword(forKey: key) != nil, let e = vault.entry(key) {
+                vault.say("The new password for \(e.title) is kept, but not in use yet.")
+            }
+        }
         .sheet(isPresented: $guest) { GuestSheet(key: key) }
         .onChange(of: typing) { _, now in if !now { keep() } }
         .onChange(of: text) { vault.userIsHere() }
@@ -289,7 +295,10 @@ struct EntryScreen: View {
         let now = text
         editing = nil
         text = ""
-        if vault.isUnlocked, let e = vault.entry(key), e.text(f) != now { _ = vault.set(text: now, field: f, of: key) }
+        if vault.isUnlocked, let e = vault.entry(key), e.text(f) != now {
+            // What's refused stays there to be put right. The reason is said below.
+            if !vault.set(text: now, field: f, of: key) { editing = f; text = now }
+        }
     }
 
     private func input(_ f: VKField) -> some View {
@@ -310,7 +319,7 @@ struct EntryScreen: View {
     }
 
     private var replacement: some View {
-        let new = Binding(get: { fresh ?? "" }, set: { fresh = $0 })
+        let new = Binding(get: { fresh ?? "" }, set: { if $0 != fresh { vault.keepWaitingPassword($0, forKey: key) }; fresh = $0 })
         let advice = vault.advice(on: fresh ?? "", typed: fresh != offered, except: key)
 
         return VStack(alignment: .leading, spacing: 5) {
@@ -319,7 +328,11 @@ struct EntryScreen: View {
                 TextField("New password", text: new).secretTyping().croField(focused: true)
                     .accessibilityIdentifier("new-password")
                 Junction(parts: [.init(symbol: "doc.on.doc", says: "Copy new password", family: .ivory) {
-                    _ = vault.copy(text: fresh ?? "", name: "New password")
+                    if vault.copy(text: fresh ?? "", name: "New password") {
+                        // The site may have it from now on.
+                        vault.keepWaitingPassword(fresh, forKey: key)
+                        vault.keepDraft()
+                    }
                 }])
             }
             if fresh != offered { Strength(password: fresh ?? "") }
@@ -332,7 +345,7 @@ struct EntryScreen: View {
         }
     }
 
-    private var cancel: some View { Button("Cancel") { fresh = nil }.buttonStyle(CroButton()) }
+    private var cancel: some View { Button("Cancel") { vault.keepWaitingPassword(nil, forKey: key); fresh = nil }.buttonStyle(CroButton()) }
     private var replace: some View {
         Button("Replace password") {
             if vault.set(text: fresh ?? "", field: .password, of: key) {

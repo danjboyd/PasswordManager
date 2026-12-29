@@ -21,6 +21,9 @@ NS_ASSUME_NONNULL_BEGIN
   NSView *_backBox;
   NSView *_input;             /* its field or text area */
   NSString *_offered;         /* that one, as we made it */
+  NSString *_refused;         /* what couldn't be kept in that field, and why */
+  NSString *_whyNot;
+  VKField _wrongField;        /* the draft's, for _whyNot */
   NSString *_generated;       /* the new password offered while replacing */
   NSTextField *_codeLabel;    /* shows the running one-time code */
   NSMutableSet *_asked;       /* optional fields opened while adding */
@@ -115,6 +118,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void) buildCard;
 - (void) rebuildLater;
 - (void) commitEdit;
+- (void) keepEdit;
+- (void) focusCard;
+- (void) focusDraft: (VKField)field;
+- (NSView *) whyNot;
 - (void) refreshList;
 - (void) selectionMoved;
 - (void) selectKey: (nullable NSString *)key;

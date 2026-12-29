@@ -268,8 +268,12 @@ def walk():
     time.sleep(0.3)
     if not look().get("focus"):
         fail("changing a value", "after Escape the keyboard is nowhere")
+    keeps_a_new_password()
+    refuses()
     keys("ctrl+Delete")
     time.sleep(0.5)
+    if look().get("focus", {}).get("name") != "Search":
+        fail("deleting", "the keyboard stays where the space bar deletes the next one")
     around("after deleting")
     keys("ctrl+f", "Escape")
     for top, item in (("Show", "Recently deleted"), ("Show", "Health"), ("Settings", "Server and computers"),
@@ -317,9 +321,76 @@ def walk():
     write(PASS)
     keys("Return")
     until("unlocking", "Invented Card")
+    narrow()
     if os.environ.get("SMALL_SERVER"):
         with_server()
     print("ok   everything can be done without a mouse" if bad == 0 else f"{bad} things to fix")
+
+
+def keeps_a_new_password():
+    """One that was copied, on the way to the site, isn't lost before it's in use."""
+    menu("Passwords", "Change password")
+    time.sleep(0.4)
+    keys("ctrl+a")
+    write("copied it 1 time")
+    tab_to("copyNew:")
+    keys("Return")
+    takes("copied it 1 time", "copying a new password")
+    keys("ctrl+f", "ctrl+a", "Escape", "Down")
+    until("leaving a new password", "The new password for Invented Login is kept, but not in use yet.")
+    keys("ctrl+l")
+    until("locking", "Vault is locked")
+    write(PASS)
+    keys("Return")
+    until("unlocking", "The new password for Invented Login isn’t in use yet.")
+    write("Login")
+    time.sleep(0.4)
+    if "copied it 1 time" not in look()["words"]:
+        fail("a new password", "it's gone after locking")
+    keys("Return")
+    time.sleep(0.4)
+    if "copied it 1 time" not in look()["words"]:
+        fail("a new password", "Return in the search put it in place")
+    press("replacePassword:")
+    until("putting it in place", "Invented Login: password replaced.")
+
+
+def refuses():
+    """What can't be kept stays in its field, with the reason."""
+    tab_to("Add more")
+    keys("space")
+    time.sleep(0.4)
+    write("123456")
+    keys("Return")
+    said = until("a six-digit code as a key", "That can’t make one-time codes.")
+    if said.get("focus", {}).get("name") != "One-time code" or "123456" not in said["words"]:
+        fail("a refused key", "it isn't there to be put right")
+    # The card is made anew each time, so this can't count its stops.
+    for to in ("cancelEdit:", "saveEdit:", "One-time code"):
+        tab_to(to)
+        if "123456" not in look()["words"]:
+            fail("a refused key", "it's gone once the keyboard moves on")
+    keys("Escape", "ctrl+f")
+
+
+def narrow():
+    """In a small window the list and the card take turns."""
+    w = subprocess.run(["xdotool", "getwindowfocus"], env=env, check=False, capture_output=True, text=True).stdout.strip()
+    subprocess.run(["xdotool", "windowsize", w, "640", "560"], env=env, check=False)
+    time.sleep(1)
+    keys("ctrl+f")
+    write("Card")
+    time.sleep(0.4)
+    if any(v["name"].startswith("Change ") for v in look()["use"]):
+        return fail("a small window", "it didn't get small")
+    keys("Tab")
+    time.sleep(0.3)
+    if not any(v["name"].startswith("Change ") for v in look()["use"]):
+        fail("a small window", "Tab doesn't open the entry")
+    around("an entry in a small window")
+    subprocess.run(["xdotool", "windowsize", w, "900", "700"], env=env, check=False)
+    time.sleep(1)
+    keys("Escape", "ctrl+f", "ctrl+a", "BackSpace")
 
 
 def copied(*args, text=b""):
@@ -347,7 +418,7 @@ def codes():
         fail("no codes", "it doesn't say what a code beside its password is good for")
     copied(text=b"nothing to see")
     press("pasteCode:")
-    until("pasting something else", "Copy a picture of a QR code first. There’s none on the clipboard.")
+    until("pasting something else", "There’s no QR code on the clipboard.")
     copied(text=b"otpauth://hotp/Old%20Token:anna?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=1\n"
                 b"otpauth://totp/Invented%20Books:anna?secret=MFRGGZDFMZTWQ2LK")
     press("pasteCode:")
@@ -355,7 +426,7 @@ def codes():
     time.sleep(0.5)
     around("two codes")
     copied("-t", "image/png", "-i", HERE + "/../code.png")
-    press("pasteCode:")
+    keys("ctrl+f", "ctrl+v")
     until("pasting a picture", "Brought in 1 code.")
     time.sleep(0.5)
     around("three codes")

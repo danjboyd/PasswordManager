@@ -33,7 +33,7 @@ Some tests compare our files with KeePassXC's own command, so they need
 
 It needs clang, a GNUstep built for ARC, and a built
 [Trellis](https://github.com/danjboyd/gnustep-trellis) checkout at the commit in
-DECISIONS.md. Source `GNUstep.sh` first.
+DECISIONS.md, with `.github/trellis-scale.patch` applied. Source `GNUstep.sh` first.
 
 ```sh
 cargo build -p vault-ffi -p vault --features vault-ffi/tpm

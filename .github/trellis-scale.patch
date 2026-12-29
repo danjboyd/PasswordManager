@@ -1,0 +1,31 @@
+diff --git a/Source/View/TRVirtualBox.m b/Source/View/TRVirtualBox.m
+index 1c088824..a1a98ce5 100644
+--- a/Source/View/TRVirtualBox.m
++++ b/Source/View/TRVirtualBox.m
+@@ -93,6 +93,7 @@
+   NSMutableDictionary<NSNumber *, NSView *> *_realized;    /* index -> view */
+   NSMutableIndexSet *_measuredSincePlace;   /* items whose content was (re)measured */
+   NSMapTable *_viewKinds;                                  /* view -> kind name */
++  int _tiling;
+   BOOL _needsReload, _updating, _hasKeyViews, _keyLoopDirty;
+   NSRange _visible, _loopVisible;
+   __weak NSView *_lastFocused;
+@@ -150,9 +151,17 @@
+    device pixels (GNUstep). */
+ - (void)tile
+ {
++  /* Tiling changes the clip view's size, which can show or hide the
++     auto-hiding scroller, which tiles again. Where the content just fits
++     that went back and forth until the stack overflowed, here (snapping,
++     at 1.25x and 1.5x) and in gnustep-gui itself. The second time round
++     has the scroller's new state; more adds nothing. */
++  if (_tiling >= 2) return;
++  _tiling++;
+   [super tile];
+   TRMirrorScrollPartsIfRightToLeft(self);
+-  TRSnapClipViewToDevicePixels(self);
++  if (_tiling == 1) TRSnapClipViewToDevicePixels(self);
++  _tiling--;
+ }
+ 
+ - (instancetype)initWithFrame:(NSRect)frame

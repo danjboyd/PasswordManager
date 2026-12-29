@@ -15,7 +15,7 @@
         <field id="serverField" class="field" placeholder="https://passwords.example"/>
       </column>
       <column class="one">
-        <row class="over"><label class="k" label-for="passphraseField">Passphrase</label><spacer/><label id="strength" class="k strength" wraps="no"/></row>
+        <row class="over"><label class="k" id="passphraseLabel" label-for="passphraseField">Passphrase</label><spacer/><label id="strength" class="k strength" wraps="no"/></row>
         <row class="line">
           <field id="passphraseField" class="field" secure="yes"/>
           <field id="passphrasePlain" class="field" hidden="yes"/>

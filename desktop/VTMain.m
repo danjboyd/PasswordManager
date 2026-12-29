@@ -1,6 +1,7 @@
 #include <objc/runtime.h>
 #import "VTMainPrivate.h"
 #import <GNUstepGUI/GSTheme.h>
+#import "vault.h"
 
 /* The card can ask for the name too, which isn't one of a kind's fields. */
 static NSString *const draftKey = @"draft";
@@ -74,6 +75,8 @@ static NSString *const draftKey = @"draft";
 - (void) screenWillGo
 {
   _editing = 0;
+  _wrongField = 0;
+  _refused = _whyNot = nil;
   _input = nil;
   _codeLabel = nil;
   _generated = _offered = nil;
@@ -183,6 +186,14 @@ isTyping(id responder)
       [self escape];
       return YES;
     }
+  /* In a narrow window the card waits behind the list. Tab goes on to it. */
+  if (c == '\t' && mods == 0 && searching && _narrow && !_cardInFront && _selected != nil)
+    {
+      _cardInFront = YES;
+      [self fitWidth];
+      [self focusCard];
+      return YES;
+    }
   if ((c == '\t' || c == NSBackTabCharacter) && mods == 0 && ![r isKindOfClass: [NSView class]])
     {
       [_window makeFirstResponder: _searchField];        /* nothing has the keyboard */
@@ -215,12 +226,12 @@ isTyping(id responder)
         return NO;                       /* a value: Return starts the edit */
       if ([_selected isEqual: draftKey] && (typing || !searching))
         [self saveDraft: nil];
-      else if (_generated != nil)
+      else if (_generated != nil && !searching)
         [self replacePassword: nil];
       else if (typing)
         {
           _backTo = _editing;
-          [self commitEdit];
+          [self keepEdit];
         }
       else
         [self copyMain: nil];
@@ -251,7 +262,12 @@ isTyping(id responder)
 
 - (void) escape
 {
-  if (_editing != 0 || _generated != nil)
+  id r = [_window firstResponder];
+  BOOL searching = r == _searchField || ([r isKindOfClass: [NSText class]] && [(NSText *)r delegate] == (id)_searchField);
+
+  /* In the search field it's about the search. A new password that was copied
+     can be on its way to the site. */
+  if (_editing != 0 || (_generated != nil && !(searching && [_vault waitingPasswordForKey: _selected] != nil)))
     {
       _backTo = _editing != 0 ? _editing : VKFieldPassword;
       [self cancelEdit: nil];
@@ -478,6 +494,13 @@ planeOfKind(VKKind kind)
     @" background-color: var(--tr-cro-%@-face)", f, f];
 }
 
+/* Letters on such a plane: light, but dark on saffron in high contrast. */
+static NSString *
+lettersOnKind(VKKind kind)
+{
+  return [NSString stringWithFormat: @"color: var(--tr-cro-on-%@, #fffdf6)", familyOfKind(kind)];
+}
+
 - (void) virtualBox: (TRVirtualBox *)box configureView: (NSView *)view atIndex: (NSInteger)i
 {
   id item = _items[(NSUInteger)i];
@@ -568,15 +591,28 @@ planeOfKind(VKKind kind)
                              || [c characterAtIndex: 0] == NSDownArrowFunctionKey);
 }
 
+/* Leaving a new password that was typed or copied doesn't lose it. */
+- (void) sayWaiting
+{
+  if (_generated != nil && [_vault waitingPasswordForKey: _selected] != nil && [_vault rowForKey: _selected] != nil)
+    [_vault say: [NSString stringWithFormat: @"The new password for %@ is kept, but not in use yet.",
+                           [_vault rowForKey: _selected].title]];
+}
+
 /* Selecting something else keeps an edit and leaves a draft where it is. */
 - (void) selectKey: (NSString *)key
 {
   if (_editing != 0)
     [self commitEdit];
-  _generated = _offered = nil;
+  if (![_selected isEqual: key])
+    [self sayWaiting];
+  _input = nil;
+  _refused = nil;
   _fromSeen = NO;
   _risk = nil;
   _selected = [key copy];
+  _offered = nil;
+  _generated = [_vault showsDeleted] ? nil : [_vault waitingPasswordForKey: _selected];
   _reportLines = nil;
   _panel = nil;
   _showsEarlier = NO;
@@ -708,6 +744,15 @@ collectStops(NSView *box, NSMutableArray *found)
     }
 }
 
+- (void) focusCard
+{
+  NSMutableArray *stops = [NSMutableArray array];
+
+  collectStops(_cardHolder, stops);
+  if ([stops count] > 0)
+    [_window makeFirstResponder: stops[0]];
+}
+
 static BOOL
 sameStop(NSView *a, NSView *b)
 {
@@ -794,6 +839,8 @@ sameStop(NSView *a, NSView *b)
   [VTFind(card, @"title") setStringValue: title];
   [[VTFind(card, @"title") cell] setLineBreakMode: NSLineBreakByTruncatingTail];
   [(TRBoxView *)VTFind(card, @"plane") setStyleDeclarations: planeOfKind(kind)];
+  [(TRBoxView *)VTFind(card, @"plane") setStyleDeclarations: lettersOnKind(kind)
+                                                 forSubview: VTFind(card, @"title")];
   [_cardHolder addSubview: card];
   return card;
 }
@@ -1043,6 +1090,7 @@ inFours(NSString *number)
   NSView *l = [self make: @"risk-why"];
 
   [VTFind(l, @"words") setStringValue: _risk.why];
+  VTAim(l, self, 0);
   return l;
 }
 
@@ -1138,8 +1186,6 @@ ringColour(void)
     {
       [input setStringValue: text];
       [input setTag: field];
-      if (field == VKFieldOneTimeCode)
-        [[input cell] setPlaceholderString: @"The setup key the site shows"];
     }
   [input setDelegate: self];
   [input tr_setAccessibilityLabel: VKFieldLabel(field)];
@@ -1153,13 +1199,71 @@ ringColour(void)
   NSView *f = [self make: @"edit-foot"];
 
   VTAim(f, self, 0);
-  [lines addSubview: [self inputFor: field text: text]];
+  [lines addSubview: [self inputFor: field text: _refused ?: text]];
+  if (_refused != nil)
+    [lines addSubview: [self whyNot]];
+  else if (field == VKFieldOneTimeCode)
+    [lines addSubview: [self aboutKey]];
   [lines addSubview: f];
 }
 
 - (IBAction) saveEdit: (id)sender
 {
+  [self keepEdit];
+}
+
+/* What's refused stays there to be put right, with the reason under it. */
+- (BOOL) commitRefused
+{
+  VKField field = _editing;
+
   [self commitEdit];
+  if (_refused == nil || field == 0)
+    return NO;
+  [NSObject cancelPreviousPerformRequestsWithTarget: self selector: @selector(rebuild) object: nil];
+  _editing = field;
+  [_vault say: @""];
+  return YES;
+}
+
+- (void) keepEdit
+{
+  if (![self commitRefused])
+    return;
+  [self buildCard];
+  [self focusInput];
+}
+
+/* The keyboard is going somewhere else, and the field is busy with that. */
+- (void) keepLeaving
+{
+  if ([self commitRefused])
+    [self performSelector: @selector(buildCard) withObject: nil afterDelay: 0];
+}
+
+- (IBAction) changePassword: (id)sender
+{
+  VKRow *r = _selected != nil ? [_vault rowForKey: _selected] : nil;
+
+  if (r != nil && ![r isDraft] && _generated == nil && (r.kind == VKKindLogin || r.kind == VKKindWiFi))
+    [self edit: VKFieldPassword];
+}
+
+- (NSView *) whyNot
+{
+  NSView *l = [self make: @"why-not"];
+
+  [VTFind(l, @"words") setStringValue: _whyNot];
+  return l;
+}
+
+/* The cursor hides a field's own grey words. */
+- (NSView *) aboutKey
+{
+  NSView *l = [self make: @"why-not"];
+
+  [VTFind(l, @"words") setStringValue: @"The setup key, which the site shows beside its QR code."];
+  return l;
 }
 
 - (void) edit: (VKField)field
@@ -1173,6 +1277,7 @@ ringColour(void)
     _generated = _offered = [_vault generatePassword];
   else
     _editing = field;
+  _refused = nil;
   [self buildCard];
   [self focusInput];
 }
@@ -1198,6 +1303,7 @@ textIn(id input)
   NSString *text, *key = _selected;
   NSError *error = nil;
 
+  _refused = nil;
   if (field == 0 || _input == nil)
     return;
   /* Leave _editing at 0 first: taking the keyboard away calls back here. */
@@ -1206,8 +1312,12 @@ textIn(id input)
     [(NSTextField *)_input validateEditing];
   text = textIn(_input);
   _input = nil;
-  if (![text isEqual: [[_vault entryForKey: key] textForField: field]])
-    (void)[self check: [_vault setText: text forField: field ofKey: key error: &error] error: error];
+  if (![text isEqual: [[_vault entryForKey: key] textForField: field]]
+      && ![self check: [_vault setText: text forField: field ofKey: key error: &error] error: error])
+    {
+      _refused = text;
+      _whyNot = [error localizedDescription] ?: @"That didn’t work.";
+    }
   [self rebuildLater];
 }
 
@@ -1222,7 +1332,7 @@ textIn(id input)
 {
   if ([_window screenOwner] != self)
     return;
-  if (_editing != 0 || _generated != nil)
+  if (_editing != 0 || (_generated != nil && _input != nil))
     return;
   _backBox = nil;
   [self buildCard];
@@ -1238,9 +1348,12 @@ textIn(id input)
 
 - (IBAction) cancelEdit: (id)sender
 {
+  if (_generated != nil)
+    [_vault keepWaitingPassword: nil forKey: _selected];
   _editing = 0;
   _generated = _offered = nil;
   _input = nil;
+  _refused = nil;
   if ([self backToSeen: NO])
     return;
   [self rebuildLater];
@@ -1290,11 +1403,18 @@ textIn(id input)
   else if (_generated != nil && f == _input)
     {
       _generated = text;
+      [_vault keepWaitingPassword: text forKey: _selected];
       [self hintReuse: text under: _cardHolder except: _selected];
     }
   else if ([_selected isEqual: draftKey])
     {
       [[_vault draft] setText: text forField: [f tag]];
+      /* It's being put right. The row stays, so that nothing moves. */
+      if (_wrongField == [f tag])
+        {
+          _wrongField = 0;
+          [VTFind(_cardHolder, @"words") setStringValue: @""];
+        }
       if ([f tag] == VKFieldPassword)
         [self hintDraft];
     }
@@ -1330,6 +1450,7 @@ textIn(id input)
   if (_generated != nil)
     {
       f = (NSTextField *)_input;
+      [_vault keepWaitingPassword: nil forKey: _selected];
       _generated = _offered = [_vault generatePassword];
       [f setStringValue: _generated];
       [self hintReuse: _generated under: _cardHolder except: _selected];
@@ -1381,9 +1502,9 @@ textIn(id input)
 - (void) commitSoon
 {
   if ([[NSApp currentEvent] type] == NSLeftMouseDown)
-    [self performSelector: @selector(commitEdit) withObject: nil afterDelay: 0.2];
+    [self performSelector: @selector(keepLeaving) withObject: nil afterDelay: 0.2];
   else
-    [self commitEdit];
+    [self keepLeaving];
 }
 
 - (void) controlTextDidEndEditing: (NSNotification *)n
@@ -1444,6 +1565,8 @@ textIn(id input)
   if ((h = [self lineForDraftVault]) != nil)
     [lines addSubview: h];
   [lines addSubview: [self inputFor: VKFieldTitle text: [d textForField: VKFieldTitle]]];
+  if (_wrongField == VKFieldTitle)
+    [lines addSubview: [self whyNot]];
   for (NSNumber *n in VKFieldsOfKind(d.kind))
     {
       NSString *text = [d textForField: [n integerValue]];
@@ -1454,6 +1577,10 @@ textIn(id input)
           continue;
         }
       [lines addSubview: [self inputFor: [n integerValue] text: text]];
+      if (_wrongField == [n integerValue])
+        [lines addSubview: [self whyNot]];
+      else if ([n integerValue] == VKFieldOneTimeCode)
+        [lines addSubview: [self aboutKey]];
       if ([n integerValue] == VKFieldPassword && d.kind == VKKindLogin)
         {
           h = [self make: @"hint"];
@@ -1532,6 +1659,7 @@ textIn(id input)
 - (IBAction) discardDraft: (id)sender
 {
   [_vault discardDraft];
+  _wrongField = 0;
   [_asked removeAllObjects];
   [self refreshList];
   _cardInFront = NO;
@@ -1549,18 +1677,21 @@ textIn(id input)
     return;
   [_window makeFirstResponder: nil];
   key = [_vault saveDraft: &error];
-  if (![self check: key != nil error: error])
+  _wrongField = 0;
+  if (key == nil && [error code] == VAULT_BAD_ARGUMENT)
     {
-      if ([[[_vault draft] textForField: VKFieldTitle] length] == 0)
-        [_window makeFirstResponder: [self draftInput: VKFieldTitle]];
-      else if ([_vault draft].kind == VKKindCard)
-        [_window makeFirstResponder: [self draftInput: VKFieldCardExpiry]];
-      else if ([[[_vault draft] textForField: VKFieldOneTimeCode] length] > 0)
-        [_window makeFirstResponder: [self draftInput: VKFieldOneTimeCode]];
-      else
-        [_window makeFirstResponder: [self draftInput: VKFieldTitle]];
+      VKDraft *d = [_vault draft];
+
+      _wrongField = [[d textForField: VKFieldTitle] length] == 0 ? VKFieldTitle
+        : d.kind == VKKindCard ? VKFieldCardExpiry
+        : [[d textForField: VKFieldOneTimeCode] length] > 0 ? VKFieldOneTimeCode : VKFieldTitle;
+      _whyNot = [error localizedDescription];
+      [self buildCard];
+      [self focusDraft: _wrongField];
       return;
     }
+  if (![self check: key != nil error: error])
+    return;
   [_asked removeAllObjects];
   [self refreshList];
   /* What was just added has to be seen. */
@@ -1572,6 +1703,15 @@ textIn(id input)
     }
   [self selectKey: key];
   [_window makeFirstResponder: _searchField];
+}
+
+- (void) focusDraft: (VKField)field
+{
+  id input = [self draftInput: field];
+
+  [_window makeFirstResponder: input];
+  if ([input isKindOfClass: [NSTextField class]])
+    [input selectText: nil];
 }
 
 /* ---- What the card's buttons do ---- */
@@ -1619,8 +1759,12 @@ textIn(id input)
   NSError *error = nil;
 
   (void)sender;
-  if ([_generated length] > 0)
-    [self check: [_vault copyText: _generated named: @"New password" error: &error] error: error];
+  if ([_generated length] == 0
+      || ![self check: [_vault copyText: _generated named: @"New password" error: &error] error: error])
+    return;
+  /* The site may have it from now on. */
+  [_vault keepWaitingPassword: _generated forKey: _selected];
+  [_vault keepDraft];
 }
 
 - (IBAction) copyMain: (id)sender
@@ -1714,6 +1858,8 @@ textIn(id input)
   while (i >= 0 && ![_items[(NSUInteger)i] isKindOfClass: [VKRow class]])
     i--;
   [self selectKey: i >= 0 ? [_items[(NSUInteger)i] key] : [self firstKey]];
+  /* The next entry has the same button there, for the space bar too. */
+  [_window makeFirstResponder: _searchField];
   if (_narrow && _cardInFront)
     [self showList: nil];
 }
@@ -1813,6 +1959,7 @@ textIn(id input)
     [self commitEdit];
   if ([_vault showsDeleted])
     [self showDeletedNow: NO];
+  [self sayWaiting];
   _generated = _offered = nil;
   _selected = nil;
   _reportLines = nil;
@@ -2161,6 +2308,8 @@ textIn(id input)
     return entry && ![_vault showsDeleted];
   if (a == @selector(copyMain:))
     return entry;
+  if (a == @selector(changePassword:))
+    return entry && ![_vault showsDeleted] && _generated == nil && (r.kind == VKKindLogin || r.kind == VKKindWiFi);
   if (a == @selector(copyUsername:))
     return entry && [r.username length] > 0;
   if (a == @selector(copyCode:))
