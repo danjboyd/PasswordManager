@@ -48,6 +48,8 @@ NS_ASSUME_NONNULL_BEGIN
   NSString *_page;            /* the sign-in page that's open in the browser */
   BOOL _reportsCodes;         /* Done leads to the codes */
   NSMutableArray *_codeRows;  /* what "codes" shows: each VKCode and its line */
+  NSMutableArray *_codeSpare; /* in a search: hidden lines for the next letter */
+  NSView *_codeMore;          /* below them: how many more there are */
   NSArray *_risks;            /* what Health found, or nil while it looks */
   BOOL _easy;                 /* they know that the new passphrase is easy to guess */
   VKRisk *_risk;              /* of the entry that was opened from there */
@@ -221,6 +223,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (IBAction) showCodes: (nullable id)sender;
 - (void) buildCodes;
 - (void) refreshCodes;
+- (BOOL) refillCodes;
 - (void) copyFirstCode;
 - (void) bringInPicture: (NSString *)path;
 - (IBAction) pasteCode: (nullable id)sender;

@@ -753,6 +753,7 @@ On Linux a letter in the search took 260 ms of processor time on the screen with
 
 - **The `vault` command drops the invisible mark that PowerShell can put in front of what it pipes.** It was kept as part of the passphrase, so a vault made that way opened with the same pipe and never by typing. A Windows test with 5,000 entries found it.
 - **On GitHub's Windows machine:** opening takes 1.7 s of processor time and 112 MB, the list 41 ms for each letter, and the codes 143 ms for each letter with 138 MB. The codes are over the 50 ms of the spec there, and just over it on Linux (56 ms).
+- **Then the lines were kept.** A letter of a search now fills the 25 lines that are there with other entries, and lines that wait hold no names. On Linux that's 27 ms for each letter. The keyboard test checks that a line that held another entry copies and opens the new one.
 
 ## Text drawn over itself on scaled screens (Dec 29, 2026)
 

@@ -11,8 +11,11 @@ two and a half minutes. Build the app first, and source GNUstep.sh. With
 $SMALL_SERVER (core/sync/examples/small-server.rs) it also goes through what
 needs a server.
 """
+import base64
+import hmac
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -403,10 +406,20 @@ def takes(code, where):
     for _ in range(50):
         has = subprocess.run(["xclip", "-o", "-selection", "clipboard"], env=env, check=False,
                              capture_output=True, text=True).stdout
-        if has == code:
+        if has == code or has in code and isinstance(code, tuple):
             return
         time.sleep(0.1)
     fail(where, f"the clipboard has {has!r}, not {code}")
+
+
+def totp(secret):
+    h = hmac.new(base64.b32decode(secret), struct.pack(">Q", int(time.time()) // 30), "sha1").digest()
+    at = h[-1] & 15
+    return f"{(struct.unpack('>I', h[at:at + 4])[0] & 0x7fffffff) % 1000000:06}"
+
+
+def shown():
+    return look()["words"]
 
 
 def codes():
@@ -430,6 +443,34 @@ def codes():
     until("pasting a picture", "Brought in 1 code.")
     time.sleep(0.5)
     around("three codes")
+    # With each letter the lines there are filled anew. Each has to be the new
+    # entry's in full: its words, the code that's copied, and where it leads.
+    keys("ctrl+f")
+    for _ in range(2):
+        write("ol")
+        time.sleep(0.4)
+        if any("Invented Books" in w for w in shown()) or "Old Token" not in shown():
+            fail("a search of codes", f"only Old Token should be there: {shown()}")
+        keys("ctrl+a")
+        write("bo")
+        time.sleep(0.4)
+        if any("Old Token" in w for w in shown()) or "Invented Books" not in shown():
+            fail("a search of codes", f"only Invented Books should be there: {shown()}")
+        now = totp("MFRGGZDFMZTWQ2LK")
+        keys("Return")
+        takes((now, totp("MFRGGZDFMZTWQ2LK")), "the first line, after another entry was in it")
+        keys("ctrl+a")
+    write("o")
+    time.sleep(0.4)
+    if not {"Old Token", "Invented Books"} <= set(shown()):
+        fail("a search of codes", f"both should be there: {shown()}")
+    tab_to("Open Old Token")
+    keys("Return")
+    time.sleep(0.5)
+    if not any("Old Token" in w for w in look()["words"]) or any("Paste a code" in w for w in look()["words"]):
+        fail("a search of codes", "the arrow led elsewhere")
+    keys("ctrl+f", "Escape", "ctrl+shift+t")
+    time.sleep(0.5)
     keys("ctrl+f")
     write("token")
     time.sleep(0.4)

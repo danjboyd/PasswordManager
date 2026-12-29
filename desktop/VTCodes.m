@@ -123,6 +123,8 @@ VTIsPicture(NSString *path)
   NSUInteger mostRows = searching ? mostFound : mostOfAll;
 
   _codeRows = [NSMutableArray array];
+  _codeSpare = nil;
+  _codeMore = nil;
   if ([rows count] == 0 && searching)
     [lines addSubview: [self sentence: [NSString stringWithFormat: @"No code matches “%@”.", [_vault search]]]];
   else if ([rows count] == 0)
@@ -136,9 +138,11 @@ VTIsPicture(NSString *path)
     }
   for (VKCode *c in [rows count] > mostRows ? [rows subarrayWithRange: NSMakeRange(0, mostRows)] : rows)
     [lines addSubview: [self lineForCode: c]];
-  if ([rows count] > mostRows)
-    [lines addSubview: [self sentence: [NSString stringWithFormat: searching ? @"%lu more. Type more to find them." : @"%lu more. Search to find them.",
-      (unsigned long)([rows count] - mostRows)]]];
+  _codeMore = [self sentence: [self moreThan: mostRows of: [rows count]]];
+  [lines addSubview: _codeMore];
+  [lines setHidden: [rows count] <= mostRows forSubview: _codeMore];
+  if (searching && [rows count] > 0)
+    _codeSpare = [NSMutableArray array];
   f = [self footOf: card made: @"codes-foot"];
   VTAim(f, self, 0);
   if ([rows count] == 0)
@@ -146,9 +150,71 @@ VTIsPicture(NSString *path)
   [self refreshCodes];
 }
 
+- (NSString *) moreThan: (NSUInteger)shown of: (NSUInteger)all
+{
+  if (all <= shown)
+    return @"";
+  return [NSString stringWithFormat: shown == mostFound ? @"%lu more. Type more to find them." : @"%lu more. Search to find them.",
+    (unsigned long)(all - shown)];
+}
+
+/* The next letter of a search. The lines are there already, and making them
+ * anew took most of the time. */
+- (BOOL) refillCodes
+{
+  NSArray *rows;
+  NSUInteger show, had = [_codeRows count];
+  TRBoxView *lines = (TRBoxView *)[_codeMore superview];
+  NSMutableArray *views = [NSMutableArray array];
+
+  if (_codeSpare == nil || lines == nil || ![_panel isEqual: @"codes"] || [[_vault search] length] == 0)
+    return NO;
+  rows = [_vault codesMatching: nil];
+  show = MIN([rows count], mostFound);
+  if (show == 0)
+    return NO;
+  for (NSArray *pair in _codeRows)
+    [views addObject: pair[1]];
+  [views addObjectsFromArray: _codeSpare];
+  [_codeRows removeAllObjects];
+  [_codeSpare removeAllObjects];
+  for (NSUInteger i = 0; i < show; i++)
+    {
+      NSView *l = i < [views count] ? views[i] : [self make: @"code-row"];
+
+      [self fill: l with: rows[i]];
+      if (i >= [views count])
+        [lines addSubview: l positioned: NSWindowBelow relativeTo: _codeMore];
+      else if (i >= had)
+        [lines setHidden: NO forSubview: l];
+    }
+  for (NSUInteger i = show; i < [views count]; i++)
+    {
+      /* A line that waits holds no names. */
+      for (NSString *part in @[@"name", @"under", @"code", @"seconds"])
+        [VTFind(views[i], part) setStringValue: @""];
+      [views[i] tr_setAccessibilityLabel: @""];
+      [VTFind(views[i], @"openEntry") tr_setAccessibilityLabel: @""];
+      [(TRBoxView *)views[i] tr_setClickTarget: nil handler: nil];
+      [lines setHidden: YES forSubview: views[i]];
+      [_codeSpare addObject: views[i]];
+    }
+  [VTFind(_codeMore, @"words") setStringValue: [self moreThan: show of: [rows count]]];
+  [lines setHidden: [rows count] <= show forSubview: _codeMore];
+  [self refreshCodes];
+  return YES;
+}
+
 - (NSView *) lineForCode: (VKCode *)c
 {
   NSView *l = [self make: @"code-row"];
+
+  [self fill: l with: c];
+  return l;
+}
+
+- (void) fill: (NSView *)l with: (VKCode *)c
+{
   NSString *under = [_vault subtitleOf: c.row];
   __weak VTMain *me = self;
   NSButton *open = VTFind(l, @"openEntry");
@@ -164,7 +230,6 @@ VTIsPicture(NSString *path)
   [open setTag: (NSInteger)[_codeRows count]];
   [open tr_setAccessibilityLabel: [@"Open " stringByAppendingString: c.row.title]];
   [_codeRows addObject: @[c, l]];
-  return l;
 }
 
 - (void) refreshCodes

@@ -1477,7 +1477,8 @@ textIn(id input)
   if ([_panel isEqual: @"codes"])
     {
       [_list reloadData];
-      [self buildCard];
+      if (![self refillCodes])
+        [self buildCard];
       return;
     }
   if (_narrow && _cardInFront)
