@@ -11,6 +11,12 @@ keys invented passphrase{ENTER}
 wait 5000
 cpu opened
 shot 01-list
+# Nothing below counts unless it's open.
+keys {DOWN}
+keys ^c
+wait 800
+must [System.Windows.Forms.Clipboard]::GetText() -match '^invented-\d{4}$'
+cpu copied
 keys ^f
 wait 800
 cpu search

@@ -48,8 +48,16 @@ fn read(whole: bool) -> io::Result<Blob> {
     let all = locked_blob(buf);
     let end = all.as_slice().get(..at).unwrap_or_default();
     let end = end.strip_suffix(b"\n").unwrap_or(end);
-    let end = end.strip_suffix(b"\r").unwrap_or(end).len();
-    Ok(all.slice(0, end).unwrap_or(all))
+    let end = end.strip_suffix(b"\r").unwrap_or(end);
+    // PowerShell can put this invisible mark in front of what it pipes. Kept in
+    // a passphrase, it made a vault that nobody could open by typing.
+    let start = if end.starts_with("\u{feff}".as_bytes()) {
+        3
+    } else {
+        0
+    };
+    let end = end.len();
+    Ok(all.slice(start, end).unwrap_or(all))
 }
 
 /// Ask for a secret without showing it.

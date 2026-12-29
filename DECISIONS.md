@@ -750,6 +750,7 @@ Left as it was: the red main buttons, which are Cromatica's, and that a message 
 ## 1,000 one-time codes among 5,000 entries (Dec 29, 2026)
 
 On Linux a letter in the search took 260 ms of processor time on the screen with the codes, because every code found was worked out and 200 rows were made anew. Now only a code that's shown opens its entry, and a search shows 25 rows at most: 56 ms. Without the codes on the screen a letter takes 24 ms. The app uses 131 MB with them and 109 MB without. The large vault in the Mac's and the iPhone's tests has 1,000 codes from now on. On the Mac a letter takes 7 to 13 ms there. In the iPhone simulator, opening the codes held the screen up for 0.7 s, because all 1,000 rows were made at once. Now it makes 24 and adds more as someone scrolls.
+- **The `vault` command drops the invisible mark that PowerShell can put in front of what it pipes.** It was kept as part of the passphrase, so a vault made that way opened with the same pipe and never by typing. A Windows test with 5,000 entries found it.
 
 ## A new password isn't lost on the way to the site (Dec 29, 2026)
 

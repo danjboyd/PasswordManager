@@ -149,6 +149,16 @@ fn a_day_at_the_command_line() {
     assert_eq!(v.ok(&["list"], "third one").lines().count(), 3);
 }
 
+/// PowerShell can put an invisible mark in front, and ends lines its own way.
+#[test]
+fn what_powershell_pipes_is_what_was_typed() {
+    let v = Vault(tempfile::tempdir().unwrap());
+    v.ok(&["start"], &format!("\u{feff}{PASS}\r\n{PASS}\r\n"));
+    v.ok(&["check"], PASS);
+    v.ok(&["check"], &format!("\u{feff}{PASS}\r\n"));
+    assert!(!v.try_it(&["check"], "\u{feff}").0);
+}
+
 #[test]
 fn csv_in_and_out() {
     let v = Vault::new();
