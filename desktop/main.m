@@ -119,7 +119,7 @@ group(NSMenu *menu, NSString *title)
                                vaultTool: tool ?: @""];
 #ifdef _WIN32
   if (tool != nil)
-    (void)vault_paste_through([tool fileSystemRepresentation]);
+    (void)vault_paste_through([tool UTF8String]);
 #endif
   _window = [[VTWindow alloc] initWithContentRect: NSMakeRect(120, 120, 900, 640)
                                         styleMask: NSTitledWindowMask | NSClosableWindowMask

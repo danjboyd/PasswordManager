@@ -8,6 +8,7 @@
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 #include <stdlib.h>
+#include <wchar.h>
 #import "VTAlone.h"
 
 static void
@@ -89,7 +90,7 @@ static NSString *
 whole(NSString *path)
 {
 #ifdef _WIN32
-  wchar_t *w = _wfullpath(NULL, (const wchar_t *)[path cStringUsingEncoding: NSUnicodeStringEncoding], 0);
+  wchar_t *w = _wfullpath(NULL, (const wchar_t *)[path fileSystemRepresentation], 0);
   NSString *s = w ? [NSString stringWithCharacters: (const unichar *)w length: wcslen(w)] : nil;
 
   free(w);
