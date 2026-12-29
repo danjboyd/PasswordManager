@@ -52,6 +52,8 @@ NSString *VKPageAddress(NSString *address);
 /* NULL while it's locked. */
 - (nullable VaultSession *) session;
 - (void) changed;
+/* The same, but a sync brought it. */
+- (void) arrived;
 /* Read the entries again, or only the vaults and who's in them. */
 - (void) reload;
 - (void) readVaults;

@@ -275,8 +275,9 @@ final class Model: ObservableObject {
     }
     #endif
 
-    /// A message that ran out can wait for the keyboard to go: drawing the
-    /// screens under a sheet again took the keyboard from whoever was typing in it.
+    /// A message that ran out can wait for the keyboard to go, and so can what a
+    /// server sent: drawing the screens under a sheet again took the keyboard
+    /// from whoever was typing in it.
     private func followKeyboard() {
         let center = NotificationCenter.default
         center.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
@@ -307,7 +308,7 @@ final class Model: ObservableObject {
     func look() {
         if isQuiet { return }
         // Locking never waits.
-        if isTicking, types, isOpen == vault.isUnlocked { isLate = true; return }
+        if isTicking || vault.isArriving, types, isOpen == vault.isUnlocked { isLate = true; return }
         isLate = false
         changes += 1
         if isOpen != vault.isUnlocked { isOpen = vault.isUnlocked }

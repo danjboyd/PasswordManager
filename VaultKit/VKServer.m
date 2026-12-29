@@ -169,7 +169,7 @@
       || ![problem isEqual: _problem])
     {
       _problem = problem;
-      [vault changed];
+      [vault arrived];
     }
 }
 

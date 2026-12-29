@@ -346,6 +346,9 @@ typedef void (^VKDone)(NSError *_Nullable error);
 @property (readonly) BOOL exists;            /* there's a file to unlock */
 @property (readonly) BOOL isUnlocked;
 @property (readonly) BOOL isBusy;            /* creating or unlocking */
+/* YES while VKVaultDidChange tells of something that a server sent. A screen may
+ * then wait with drawing itself again until nobody types. */
+@property (readonly) BOOL isArriving;
 
 /* These work in the background and call back on the main thread. The strings
  * are the user's typing; the core's copies are wiped. */

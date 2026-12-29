@@ -946,6 +946,13 @@ static const NSUInteger undoMost = 50;
   return _session != NULL;
 }
 
+- (void) arrived
+{
+  _isArriving = YES;
+  [self changed];
+  _isArriving = NO;
+}
+
 - (void) changed
 {
   [[NSNotificationCenter defaultCenter] postNotificationName: VKVaultDidChangeNotification
