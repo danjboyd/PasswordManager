@@ -352,7 +352,7 @@ people(VMApp *app, NSString *entry)
   [settings showTab: 3];
   check(until(^{ return says(s, @"Family"); }), @"a vault that someone shares appears");
   picture(s, @"22-vaults");
-  press(s, @"Show… your code");
+  press(s, @"Show… your sharing code");
   check(says([s attachedSheet], code), @"it shows this person's code");
   {
     /* What a phone would see, read by the system. */
