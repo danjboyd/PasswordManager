@@ -125,6 +125,31 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
    apps can call each other's objects, and we take Vault out of that by replacing methods
    of the toolkit. Is there another way in, through X11, the accessibility bus or files?
 
+21. **One-time codes** (`core/store/src/onetime.rs`, `core/convert`). Codes that count store
+   the next number before they show one, and the higher number wins when two computers
+   meet. A code can sit beside its password, which the app says weakens it against someone
+   who opens the vault. Is that said plainly enough, and can a server learn who has codes?
+
+## Each promise, and what shows it
+
+One row for each row of the [threat table](SPEC.md#threat-model). Tests are named by their
+function: `cargo test NAME` runs one. Those in *italics* need a server
+(`server/test-server.sh`). "Not shown" is what we know our tests leave open.
+
+| Threat | Tests to read first | Not shown |
+| --- | --- | --- |
+| Server's database stolen or read | `nothing_planted_is_in_files_or_in_memory_after_locking`, *`a_hostile_client_gets_nothing_past_the_server`*, `contents_open_only_where_they_belong` | What sizes and times say about a person over months. Sizes are rounded (`sizes`), times aren't hidden |
+| Server changes, invents or replays | `a_lying_server_is_caught_and_nothing_it_says_is_kept`, `a_header_needs_both_signatures_and_its_label`, `a_rollback_is_never_silent`, `different_pasts_for_different_devices_are_caught`, `fuzz/` (`hostile`, `server`) | A proof. These are attacks we thought of, or that fuzzing found |
+| Server hides recent changes | `a_rollback_is_never_silent`, `two_histories_are_noticed_even_after_a_restore`, `a_restored_server_loses_nothing` | A device that is cut off for good, as the spec says |
+| Stolen work account | *`people_join_with_a_work_account_and_sign_in_again_each_month`*, *`a_removed_computer_and_strangers_are_shut_out`*, `only_the_right_state_is_heard` | A real Entra tenant. The tests bring their own provider |
+| False device or member | `pairing_resists_the_server`, *`a_pairing_code_works_once_and_not_after_ten_minutes`*, `others_cant_put_a_server_on_the_list`, `a_shared_vault_cannot_take_the_name_of_yours` | Whether people really compare the 20 characters |
+| Lost computer, locked | `stopping_at_any_step_leaves_a_vault_that_opens`, `a_pin_opens_the_vault_until_a_restart_or_too_many_wrong_ones`, `the_chip_itself_stops_guessing`, `another_chip_cannot_open_it` | A physical TPM, a real Secure Enclave and real Hello hardware. The TPM is a simulated one |
+| Traffic recorded now, broken later | `sealed_wrapped_and_signed` and the vectors in `format/` | The strength of X-Wing itself, and OpenVault's use of it |
+| Malware while unlocked | Nothing is claimed. `desktop/Tests/alone` and `desktop/Tests/memory` show what we do about the easy ways | Most ways |
+| Watched borrowed computer | `one_password_goes_to_the_page_with_the_code`, `nothing_goes_to_another_key_or_opens_elsewhere`, *`one_password_reaches_a_page_and_then_its_gone`* | The page in Safari |
+| Removed member | `someone_removed_reads_nothing_written_later`, `a_removed_device_cant_undo_its_removal`, `a_removed_device_and_the_server_together_add_nothing`, `passwords_that_others_saw_are_listed_until_they_change` | Every order of removals and restores. This is where we found the most |
+| Malicious update | `desktop/package/update-walk.sh` refuses a changed file on Linux. `desktop/package/reproduce.sh` builds twice and compares | A changed file on Windows, where only the good one was tried. The release key's care, because there's no key yet |
+
 ## What we've done ourselves
 
 - A simulator has merged over 50 million random histories on several devices.
@@ -146,7 +171,8 @@ and RustCrypto. OpenVault hasn't had an outside review either, so its `crypto` a
 - The Mac and iPhone apps have run only on GitHub's Macs and in Apple's simulator. Touch ID
   and Face ID haven't been tried on real hardware, and neither has a physical TPM.
 - Windows Hello is built and off by default. It has met only a stand-in, not real hardware.
-- Updating is built and switched off: there's no release key and no signed release yet.
+- Updating is built and tested against a server of our own, and switched off: there's no
+  release key and no signed release yet.
 
 A review now would cover the core before more is built on it. The apps would need their own.
 
