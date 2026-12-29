@@ -358,9 +358,11 @@ final class PhoneTests: XCTestCase {
         type("anna@example.com", into: app.textFields["new-4"])
         type("localhost", into: app.textFields["new-5"])
         let field = app.textFields["new-20"]
-        field.tap()
+        // At its end: a tap in the middle can leave what stands after it.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 60))
         field.typeText("Invented-Fill-Word-3")
+        XCTAssertEqual(field.value as? String, "Invented-Fill-Word-3", "nothing of the suggested password is left")
         app.buttons["Save"].tap()
         app.buttons["back"].tap()
         tabs.settings.tap()
