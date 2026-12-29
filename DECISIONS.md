@@ -691,7 +691,7 @@ We searched the simulator app's memory for planted words, and found two that Vau
 - **A copied password.** iOS takes it off the clipboard after 30 seconds, but an app's own memory holds what it handed over until something else is copied. Vault now takes that back too, or when it's next in front. If something else was copied in the meantime, that stays.
 - **A passphrase that was refused.** The text field kept it, even once it was empty. A refusal now brings a new field.
 
-Apple's test library runs inside the app and writes down what's on the screen. Words inside such lines are counted apart. The same goes for the log: Apple's accessibility messages hold a title there, marked as sensitive, which only the simulator shows. In the test, a password that was copied just before a crash was still in a file of iOS's own clipboard.
+Apple's test library runs inside the app and writes down what's on the screen. Words inside such lines are counted apart. On Dec 29 repeated runs found names in parts of such lines that weren't recognized, which looked like a leftover of Vault's. The search now knows those too. The same goes for the log: Apple's accessibility messages hold a title there, marked as sensitive, which only the simulator shows. In the test, a password that was copied just before a crash was still in a file of iOS's own clipboard.
 
 ## No other program can talk to an open vault (Dec 28, 2026)
 

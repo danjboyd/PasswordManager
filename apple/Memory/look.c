@@ -12,16 +12,41 @@ enum { piece = 1 << 20, longest = 512 };
 
 /* Apple's test library runs inside the app too. It writes what's on the screen
  * as lines like: Button, 0x1182cda40, label: 'Mail' <AX element pid: 758, elementOrHash.elementID: 44.7>.
- * Such a line around a word means that the test left it, and not the app. */
+ * or, in a longer list, like: Button, identifier: 'field-5', label: 'Site', value: mail.example,
+ * Such a line around a word means that the test left it, and not the app. Often
+ * only a part of the line is left, so what counts is what's right beside the
+ * word, with nothing but readable characters in between. */
 static int
-from_the_test(const unsigned char *b, size_t from, size_t to)
+has(const unsigned char *b, size_t from, size_t to, const char *mark)
 {
-  static const char mark[] = "<AX element pid: ";
+  size_t len = strlen(mark);
 
-  for (; from + sizeof(mark) - 1 <= to; from++)
-    if (memcmp(b + from, mark, sizeof(mark) - 1) == 0)
+  for (; from + len <= to; from++)
+    if (memcmp(b + from, mark, len) == 0)
       return 1;
   return 0;
+}
+
+static int
+readable(unsigned char c)
+{
+  return c >= 32 && c < 127;
+}
+
+/* The word is at at..end in b, which has got bytes. */
+static int
+from_the_test(const unsigned char *b, size_t at, size_t end, size_t got)
+{
+  size_t from = at, to = end;
+
+  if (has(b, at > 200 ? at - 200 : 0, at + 300 < got ? at + 300 : got, "<AX element pid: "))
+    return 1;
+  while (from > 0 && at - from < 200 && readable(b[from - 1]))
+    from--;
+  while (to < got && to - end < 200 && readable(b[to]))
+    to++;
+  return has(b, from, at, "label: '") || has(b, from, at, "value: ")
+         || has(b, from, at, "identifier: '") || has(b, end, to, "' <AX ");
 }
 
 int
@@ -86,7 +111,7 @@ main(int argc, char **argv)
                       k++;
                     if (k < len)
                       continue;
-                    if (wide == 1 && from_the_test(buffer, j > 200 ? j - 200 : 0, j + 300 < got ? j + 300 : got))
+                    if (wide == 1 && from_the_test(buffer, j, j + len, got))
                       {
                         tests++;
                         continue;
