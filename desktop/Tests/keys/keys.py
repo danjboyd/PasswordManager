@@ -325,9 +325,15 @@ def copied(*args, text=b""):
     subprocess.run(["xclip", "-selection", "clipboard", *args], input=text, env=env, check=True)
 
 
-def on_clipboard():
-    return subprocess.run(["xclip", "-o", "-selection", "clipboard"], env=env, check=True,
-                          capture_output=True, text=True).stdout
+def takes(code, where):
+    """Wait for this on the clipboard."""
+    for _ in range(50):
+        has = subprocess.run(["xclip", "-o", "-selection", "clipboard"], env=env, check=False,
+                             capture_output=True, text=True).stdout
+        if has == code:
+            return
+        time.sleep(0.1)
+    fail(where, f"the clipboard has {has!r}, not {code}")
 
 
 def codes():
@@ -342,19 +348,19 @@ def codes():
                 b"otpauth://totp/Invented%20Books:anna?secret=MFRGGZDFMZTWQ2LK")
     press("pasteCode:")
     until("pasting two codes", "Brought in 2 codes.")
+    time.sleep(0.5)
     around("two codes")
     copied("-t", "image/png", "-i", HERE + "/../code.png")
     press("pasteCode:")
     until("pasting a picture", "Brought in 1 code.")
+    time.sleep(0.5)
     around("three codes")
     keys("ctrl+f")
     write("token")
     time.sleep(0.4)
     for code in ("287082", "359152"):
         keys("Return")
-        time.sleep(0.8)
-        if on_clipboard() != code:
-            fail("codes that count", f"Return in the search copied {on_clipboard()!r}, not {code}")
+        takes(code, "Return in the search of codes")
     if "359 152" not in look()["words"]:
         fail("codes that count", "the code isn't shown")
     tab_to("Open Old Token")
@@ -362,9 +368,7 @@ def codes():
     time.sleep(0.5)
     around("an entry with a code")
     keys("ctrl+t")
-    time.sleep(0.8)
-    if on_clipboard() != "969429":
-        fail("codes that count", f"Ctrl+T copied {on_clipboard()!r}")
+    takes("969429", "Ctrl+T on a code that counts")
     keys("ctrl+f", "Escape")
 
 

@@ -123,6 +123,18 @@ extern NSString *const VKVaultDidChangeNotification;
 @property (readonly) NSArray<NSString *> *lines;
 @end
 
+/* A line of the one-time codes. */
+@interface VKCode : NSObject
+@property (readonly) VKRow *row;
+/* "287 082", or for one that counts what to do. */
+@property (readonly) NSString *text;
+/* Seconds, and which part of its time that is, from 1 to 0. 0 if it counts. */
+@property (readonly) NSInteger left;
+@property (readonly) double part;
+/* What's true now, each second. The entry is only opened for a new code. */
+- (void) refresh;
+@end
+
 /* ---- Health ------------------------------------------------------------ */
 
 @interface VKRisk : NSObject
@@ -367,9 +379,11 @@ typedef void (^VKDone)(NSError *_Nullable error);
 - (void) openToFillWithHeldKey: (NSMutableData *)key done: (VKDone)done;
 /* The logins that belong to a web page's owner, the page's own host first. */
 - (NSArray<VKRow *> *) rowsForPage: (NSString *)page;
-/* The rows shown now that have a one-time code. */
-@property (readonly) NSArray<VKRow *> *rowsWithCodes;
-/* Its code for this moment, as [VKEntry codeNow:], while the entry stays closed.
+/* The entries that have a one-time code: those the list shows, or with `words`
+ * all that have them in their name, sign-in name or site. */
+- (NSArray<VKCode *> *) codesMatching: (nullable NSString *)words;
+- (BOOL) copyCode: (VKCode *)code error: (NSError **)error;
+/* An entry's code for this moment, as [VKEntry codeNow:], while the entry stays closed.
  * For one that counts, the last one given since unlocking, or nothing yet. */
 - (nullable NSString *) codeForKey: (NSString *)key left: (nullable NSInteger *)left
                              lasts: (nullable NSInteger *)lasts;

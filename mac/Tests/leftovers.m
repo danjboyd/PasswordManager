@@ -3,7 +3,8 @@
  *   leftovers-test FONTS-FOLDER WORDS
  * The words come turned (each byte xor 0x55, in hex), so that looking for them
  * doesn't plant them: password, title, user name, site, note, passphrase, a
- * password to type, and the names of a shared vault and of someone in it. They're typed letter by letter. */
+ * password to type, and the names of a shared vault and of someone in it, a
+ * passphrase with a slip, and how to make a one-time code. They're typed letter by letter. */
 #import <AppKit/AppKit.h>
 #import <CoreText/CoreText.h>
 #import <objc/runtime.h>
@@ -332,6 +333,11 @@ visit(VMApp *app)
   key(w, @"f", 3, NSEventModifierFlagCommand);
   rest(0.3);
   type(w, 2);
+  rest(0.5);
+  [app showCodes: nil];
+  rest(1.5);
+  check([app.codes.list numberOfRows] == 1, "the codes are shown");
+  key([app.codes window], @"\r", 36, 0);
   rest(0.5);
   [app showSettings: nil];
   for (int i = 0; i < 4; i++)

@@ -761,8 +761,8 @@
   NSOpenPanel *p = [NSOpenPanel openPanel];
 
   (void)sender;
-  [p setMessage: @"A KeePass file, or a CSV file from another password manager"];
-  [p setAllowedContentTypes: @[[UTType typeWithFilenameExtension: @"kdbx"], UTTypeCommaSeparatedText]];
+  [p setMessage: @"A KeePass file, a CSV file from another password manager, or GNOME Authenticator’s backup"];
+  [p setAllowedContentTypes: @[[UTType typeWithFilenameExtension: @"kdbx"], UTTypeCommaSeparatedText, UTTypePlainText]];
   [p beginSheetModalForWindow: [self window] completionHandler: ^(NSModalResponse r) {
     NSString *path = [[p URL] path];
 
@@ -782,14 +782,8 @@
 - (void) bringIn: (NSString *)path password: (NSString *)password
 {
   [_vault importFile: path password: password done: ^(VKReport *report, NSError *error) {
-    if (![self check: report != nil error: error] || [report.lines count] == 0)
-      return;
-    NSAlert *a = [NSAlert new];
-
-    [a setMessageText: [NSString stringWithFormat: @"%ld added, %ld already here", (long)report.added,
-      (long)report.already]];
-    [a setInformativeText: [report.lines componentsJoinedByString: @"\n"]];
-    [a beginSheetModalForWindow: [self window] completionHandler: nil];
+    if ([self check: report != nil error: error])
+      VMShowReport([self window], report, YES);
   }];
 }
 

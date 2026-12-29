@@ -992,9 +992,10 @@ inFours(NSString *number)
   if (c == nil)
     text = @"Vault doesn’t know this kind of code";
   else if (left == 0)
-    text = [c length] > 0 ? VTHalves(c) : @"Copy gives a new code each time";
+    text = [c length] > 0 ? c : @"Copy gives a new code each time";
   else
-    text = [NSString stringWithFormat: @"%@   %ld s", VTHalves(c), (long)left];
+    text = [NSString stringWithFormat: @"%@ %@   %ld s", [c substringToIndex: [c length] / 2],
+      [c substringFromIndex: [c length] / 2], (long)left];
   if (![text isEqual: [_codeLabel stringValue]])
     [_codeLabel setStringValue: text];
 }

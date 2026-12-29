@@ -44,7 +44,7 @@ NS_ASSUME_NONNULL_BEGIN
   BOOL _fromSeen;             /* go back there after this one */
   NSString *_page;            /* the sign-in page that's open in the browser */
   BOOL _reportsCodes;         /* Done leads to the codes */
-  NSMutableArray *_codeRows;  /* what "codes" shows: its lines, and until when each code works */
+  NSMutableArray *_codeRows;  /* what "codes" shows: each VKCode and its line */
   NSArray *_risks;            /* what Health found, or nil while it looks */
   BOOL _easy;                 /* they know that the new passphrase is easy to guess */
   VKRisk *_risk;              /* of the entry that was opened from there */
@@ -224,8 +224,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) double left;      /* from 1 to 0 */
 @end
 
-/* "287082" as "287 082" */
-NSString *VTHalves(NSString *code);
 BOOL VTIsPicture(NSString *path);
 
 /* Hide or show the view with this ID, inside its box. */

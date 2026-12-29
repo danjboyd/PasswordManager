@@ -72,6 +72,7 @@ group(NSMenu *bar, NSString *title)
   [add(m, @"Recently Deleted", @selector(toggleDeleted:), @"d", _main)
     setKeyEquivalentModifierMask: cmd | shift];
   [add(m, @"Password Health", @selector(showHealth:), @"h", _main) setKeyEquivalentModifierMask: cmd | shift];
+  add(m, @"One-Time Codes", @selector(showCodes:), @"T", self);
   [m addItem: [NSMenuItem separatorItem]];
   [add(m, @"Enter Full Screen", @selector(toggleFullScreen:), @"f", nil)
     setKeyEquivalentModifierMask: cmd | NSEventModifierFlagControl];
@@ -116,6 +117,7 @@ group(NSMenu *bar, NSString *title)
   _timer = [NSTimer timerWithTimeInterval: 1 repeats: YES block: ^(NSTimer *t) {
     (void)t;
     [vault tick];
+    [me.codes tick];
   }];
   [[NSRunLoop currentRunLoop] addTimer: _timer forMode: NSRunLoopCommonModes];
   _watch = [NSEvent addLocalMonitorForEventsMatchingMask: NSEventMaskKeyDown | NSEventMaskLeftMouseDown
@@ -130,6 +132,7 @@ group(NSMenu *bar, NSString *title)
     queue: nil usingBlock: ^(NSNotification *c) {
       (void)c;
       [me forgetSettings];
+      [me forgetCodes];
       [me forgetTyped];
     }];
   for (NSString *name in @[NSWorkspaceWillSleepNotification, NSWorkspaceScreensDidSleepNotification,
@@ -150,6 +153,22 @@ group(NSMenu *bar, NSString *title)
   /* And once more for what was still being drawn. */
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(),
     ^{ [me forgetMeasuredText]; });
+}
+
+- (IBAction) showCodes: (id)sender
+{
+  if (![_vault isUnlocked])
+    return;
+  if (_codes == nil)
+    _codes = [[VMCodes alloc] initWithVault: _vault];
+  [_codes refresh];
+  [_codes showWindow: sender];
+}
+
+- (void) forgetCodes
+{
+  [_codes clear];
+  _codes = nil;
 }
 
 - (void) forgetSettings

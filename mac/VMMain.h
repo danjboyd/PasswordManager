@@ -52,6 +52,24 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly) VMVaults *vaults;
 @end
 
+/* The window with the one-time codes. */
+@interface VMCodes : NSWindowController <NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate>
+- (instancetype) initWithVault: (VKVault *)vault;
+@property (readonly) NSTableView *list;
+@property (readonly) NSSearchField *searchField;
+- (void) refresh;
+- (void) tick;
+- (void) clear;
+- (IBAction) copyChosen: (nullable id)sender;
+- (IBAction) pasteCode: (nullable id)sender;
+- (IBAction) bringIn: (nullable id)sender;
+@end
+
+/* What the QR codes in a picture say. nil without any, or if it's no picture. */
+NSString *_Nullable VMCodesIn(NSURL *file);
+/* What was brought in, if there's more to say than how much. */
+void VMShowReport(NSWindow *window, VKReport *report, BOOL inFile);
+
 /* Make a recovery code and show it once, with a button that prints it.
  * `problem` is empty when it worked. */
 /* This person's code, to scan or to read out. */

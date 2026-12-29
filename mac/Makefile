@@ -7,7 +7,7 @@ SIGN := -
 ROOT := ..
 RUST := $(ROOT)/target/release
 KIT := $(addprefix $(ROOT)/VaultKit/,VKVault.m VKServer.m VKWords.m VKSync.m)
-APP := VMApp.m VMMain.m VMCard.m VMFirst.m VMSettings.m VMLook.m VMKeeper.m VMChoose.m VMPage.m VMServers.m VMVaults.m $(ROOT)/desktop/VTSquares.m
+APP := VMApp.m VMMain.m VMCard.m VMFirst.m VMSettings.m VMLook.m VMKeeper.m VMChoose.m VMPage.m VMServers.m VMVaults.m VMCodes.m $(ROOT)/desktop/VTSquares.m
 FILL := Fill/VFController.m VMChoose.m VMKeeper.m VMLook.m
 FLAGS := -fobjc-arc -Wall -Wextra -Werror -O2 -g -mmacosx-version-min=26.0 -I. -I$(ROOT)/VaultKit -I$(ROOT)/desktop \
   -I$(ROOT)/core/ffi/include

@@ -44,14 +44,6 @@ static const NSUInteger mostRows = 200;
 
 @end
 
-NSString *
-VTHalves(NSString *code)
-{
-  NSUInteger half = [code length] / 2;
-
-  return [NSString stringWithFormat: @"%@ %@", [code substringToIndex: half], [code substringFromIndex: half]];
-}
-
 /* The points of a picture as greys, for the QR codes in it. */
 static NSString *
 textIn(NSData *file)
@@ -125,7 +117,7 @@ VTIsPicture(NSString *path)
 {
   NSView *card = [self cardTitled: @"One-time codes" kind: VKKindLogin], *f;
   TRBoxView *lines = VTFind(card, @"lines");
-  NSArray *rows = [_vault rowsWithCodes];
+  NSArray *rows = [_vault codesMatching: nil];
   BOOL searching = [[_vault search] length] > 0;
 
   _codeRows = [NSMutableArray array];
@@ -139,8 +131,8 @@ VTIsPicture(NSString *path)
         @" in your codes: in Google Authenticator, choose Transfer accounts and photograph each QR code; in GNOME"
         @" Authenticator, choose Backup."]];
     }
-  for (VKRow *r in [rows count] > mostRows ? [rows subarrayWithRange: NSMakeRange(0, mostRows)] : rows)
-    [lines addSubview: [self lineForCode: r]];
+  for (VKCode *c in [rows count] > mostRows ? [rows subarrayWithRange: NSMakeRange(0, mostRows)] : rows)
+    [lines addSubview: [self lineForCode: c]];
   if ([rows count] > mostRows)
     [lines addSubview: [self sentence: [NSString stringWithFormat: @"%lu more. Search to find them.",
       (unsigned long)([rows count] - mostRows)]]];
@@ -151,76 +143,56 @@ VTIsPicture(NSString *path)
   [self refreshCodes];
 }
 
-- (NSView *) lineForCode: (VKRow *)r
+- (NSView *) lineForCode: (VKCode *)c
 {
   NSView *l = [self make: @"code-row"];
-  NSString *key = r.key, *under = [_vault subtitleOf: r];
+  NSString *under = [_vault subtitleOf: c.row];
   __weak VTMain *me = self;
   NSButton *open = VTFind(l, @"openEntry");
 
-  [VTFind(l, @"name") setStringValue: r.title];
+  [VTFind(l, @"name") setStringValue: c.row.title];
   [VTFind(l, @"under") setStringValue: under];
   VTHide(l, @"under", [under length] == 0);
-  [l tr_setAccessibilityLabel: [NSString stringWithFormat: @"Copy the code for %@", r.title]];
+  [l tr_setAccessibilityLabel: [NSString stringWithFormat: @"Copy the code for %@", c.row.title]];
   [l setToolTip: @"Click to copy the code"];
-  [(TRBoxView *)l tr_setClickTarget: nil handler: ^{ [me copyCodeOf: key]; }];
+  [(TRBoxView *)l tr_setClickTarget: nil handler: ^{ [me copyCode: c]; }];
   [open setTarget: self];
   [open setAction: @selector(openCode:)];
   [open setTag: (NSInteger)[_codeRows count]];
-  [open tr_setAccessibilityLabel: [@"Open " stringByAppendingString: r.title]];
-  [_codeRows addObject: [@{ @"key": key, @"line": l } mutableCopy]];
+  [open tr_setAccessibilityLabel: [@"Open " stringByAppendingString: c.row.title]];
+  [_codeRows addObject: @[c, l]];
   return l;
 }
 
-/* Each code is only worked out once for its half minute. */
 - (void) refreshCodes
 {
-  NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
-
   if (![_panel isEqual: @"codes"])
     return;
-  for (NSMutableDictionary *d in _codeRows)
+  for (NSArray *pair in _codeRows)
     {
-      NSView *l = d[@"line"];
-      NSTextField *code = VTFind(l, @"code"), *seconds = VTFind(l, @"seconds");
-      VTClock *clock = VTFind(l, @"clock");
-      double until = [d[@"until"] doubleValue], left;
+      VKCode *c = pair[0];
+      NSTextField *code = VTFind(pair[1], @"code");
 
-      if (d[@"until"] == nil || (until > 0 && now >= until))
-        {
-          NSInteger n = 0, all = 0;
-          NSString *c = [_vault codeForKey: d[@"key"] left: &n lasts: &all];
-
-          if (c == nil)
-            [code setStringValue: @"Not a kind Vault knows"];
-          else
-            [code setStringValue: [c length] == 0 ? @"New code" : VTHalves(c)];
-          until = n > 0 ? floor(now) + (double)n : 0;
-          d[@"until"] = @(until);
-          d[@"period"] = @(all);
-        }
-      left = until > 0 ? until - floor(now) : 0;
-      [clock setLeft: left / MAX(1, [d[@"period"] doubleValue])];
-      [seconds setStringValue: until == 0 ? @"" : [NSString stringWithFormat: @"%.0f s", left]];
+      [c refresh];
+      if (![[code stringValue] isEqual: c.text])
+        [code setStringValue: c.text];
+      [(VTClock *)VTFind(pair[1], @"clock") setLeft: c.part];
+      [VTFind(pair[1], @"seconds") setStringValue: c.left == 0 ? @"" : [NSString stringWithFormat: @"%ld s", (long)c.left]];
     }
 }
 
-- (void) copyCodeOf: (NSString *)key
+- (void) copyCode: (VKCode *)c
 {
   NSError *error = nil;
 
-  (void)[self check: [_vault copyField: VKFieldOneTimeCode ofKey: key error: &error] error: error];
-  /* One that counts has another code now. */
-  for (NSMutableDictionary *d in _codeRows)
-    if ([d[@"key"] isEqual: key] && [d[@"until"] doubleValue] == 0)
-      [d removeObjectForKey: @"until"];
+  (void)[self check: [_vault copyCode: c error: &error] error: error];
   [self refreshCodes];
 }
 
 - (void) copyFirstCode
 {
   if ([_codeRows count] > 0)
-    [self copyCodeOf: _codeRows[0][@"key"]];
+    [self copyCode: _codeRows[0][0]];
 }
 
 - (IBAction) openCode: (id)sender
@@ -228,7 +200,7 @@ VTIsPicture(NSString *path)
   NSUInteger i = (NSUInteger)[sender tag];
 
   if (i < [_codeRows count])
-    [self selectKey: _codeRows[i][@"key"]];
+    [self selectKey: ((VKCode *)_codeRows[i][0]).row.key];
 }
 
 - (void) importText: (NSString *)text

@@ -296,8 +296,9 @@ NSString *const VMDraftKey = @"draft";
 
   if (_code == nil || _key == nil)
     return;
-  c = [[_vault entryForKey: _key] codeNow: &left];
+  c = [_vault codeForKey: _key left: &left lasts: NULL];
   [_code setStringValue: c == nil ? @"Vault doesn’t know this kind of code"
+    : left == 0 ? ([c length] > 0 ? c : @"Copy gives a new code each time")
     : [NSString stringWithFormat: @"%@ %@   %ld s", [c substringToIndex: [c length] / 2],
         [c substringFromIndex: [c length] / 2], (long)left]];
 }

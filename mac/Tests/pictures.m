@@ -246,6 +246,62 @@ answer(NSWindow *w, NSArray *texts, NSString *go)
   press(s, go);
 }
 
+/* A QR code on the clipboard, as a copied screenshot. */
+static void
+copySquares(NSString *text)
+{
+  CIFilter *f = [CIFilter filterWithName: @"CIQRCodeGenerator"];
+  CIImage *i;
+  NSCIImageRep *r;
+  NSImage *n;
+
+  [f setValue: [text dataUsingEncoding: NSUTF8StringEncoding] forKey: @"inputMessage"];
+  i = [[f outputImage] imageByApplyingTransform: CGAffineTransformMakeScale(8, 8)];
+  r = [NSCIImageRep imageRepWithCIImage: i];
+  n = [[NSImage alloc] initWithSize: NSMakeSize([r size].width + 80, [r size].height + 80)];
+  [n lockFocus];
+  [[NSColor whiteColor] set];
+  NSRectFill(NSMakeRect(0, 0, [n size].width, [n size].height));
+  [r drawInRect: NSMakeRect(40, 40, [r size].width, [r size].height)];
+  [n unlockFocus];
+  [[NSPasteboard generalPasteboard] clearContents];
+  [[NSPasteboard generalPasteboard] writeObjects: @[n]];
+}
+
+/* The window with the one-time codes. */
+static void
+codes(VMApp *app)
+{
+  NSPasteboard *p = [NSPasteboard generalPasteboard];
+  NSWindow *w;
+  VMCodes *c;
+
+  [app showCodes: nil];
+  c = app.codes;
+  w = [c window];
+  picture(w, @"16-codes-none");
+  copySquares(@"otpauth://totp/Invented%20Books:anna?secret=MFRGGZDFMZTWQ2LK&issuer=Invented%20Books");
+  press(w, @"Paste QR Code");
+  check(until(^{ return (BOOL)([c.list numberOfRows] == 1); }), @"a copied QR code becomes a code");
+  [p clearContents];
+  [p setString: @"otpauth://hotp/Old%20Token:7?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&counter=1" forType: NSPasteboardTypeString];
+  press(w, @"Paste QR Code");
+  check(until(^{ return (BOOL)([c.list numberOfRows] == 2); }), @"and so does a copied address");
+  picture(w, @"17-codes");
+  [w makeFirstResponder: c.searchField];
+  [[w fieldEditor: NO forObject: nil] insertText: @"token"];
+  rest(0.3);
+  check([c.list numberOfRows] == 1, @"typing searches the codes");
+  for (NSString *code in @[@"287082", @"359152"])
+    {
+      [c copyChosen: nil];
+      check(until(^{ return [[p stringForType: NSPasteboardTypeString] isEqual: code]; }), @"one that counts gives its next code");
+    }
+  check(says(w, @"359 152"), @"and shows it");
+  picture(w, @"18-codes-found");
+  [w orderOut: nil];
+}
+
 /* Servers, shared vaults and a work account, with people who really answer. */
 static void
 people(VMApp *app, NSString *entry)
@@ -520,6 +576,7 @@ run(VMApp *app)
   [[app.settings window] orderOut: nil];
 
   fillFrom(v);
+  codes(app);
   people(app, mail);
   mail = nil;
   for (VKRow *r in [v rows])

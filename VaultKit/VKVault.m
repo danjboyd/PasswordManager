@@ -208,6 +208,55 @@ VKAgo(NSTimeInterval seconds, NSDate *now)
 
 @end
 
+@interface VKCode ()
+- (instancetype) initWithRow: (VKRow *)row vault: (VKVault *)vault;
+/* One that counts has another code now. */
+- (void) forget;
+@end
+
+@implementation VKCode
+{
+  __weak VKVault *_vault;
+  NSTimeInterval _until;      /* when to look again: 0 for one that counts, -1 for now */
+  NSInteger _lasts;
+}
+
+- (instancetype) initWithRow: (VKRow *)row vault: (VKVault *)vault
+{
+  if ((self = [super init]) == nil)
+    return nil;
+  _row = row;
+  _vault = vault;
+  _text = @"";
+  [self forget];
+  return self;
+}
+
+- (void) forget
+{
+  _until = -1;
+  [self refresh];
+}
+
+- (void) refresh
+{
+  NSTimeInterval now = floor([[NSDate date] timeIntervalSince1970]);
+
+  if (_until != 0 && now >= _until)
+    {
+      NSString *c = [_vault codeForKey: _row.key left: &_left lasts: &_lasts];
+
+      _until = c != nil && _left > 0 ? now + (double)_left : 0;
+      _text = c == nil ? @"Not a kind Vault knows" : [c length] == 0 ? @"New code"
+        : [NSString stringWithFormat: @"%@ %@", [c substringToIndex: [c length] / 2],
+            [c substringFromIndex: [c length] / 2]];
+    }
+  _left = _until > 0 ? (NSInteger)(_until - now) : 0;
+  _part = _lasts > 0 ? (double)_left / (double)_lasts : 0;
+}
+
+@end
+
 @interface VKEntry ()
 @property (copy) NSString *changedBy;
 @end
@@ -1091,14 +1140,31 @@ static const NSUInteger undoMost = 50;
   _onlyReads = YES;              /* before it's open: that ends on this thread */
 }
 
-- (NSArray *) rowsWithCodes
+- (NSArray *) codesMatching: (NSString *)words
 {
   NSMutableArray *a = [NSMutableArray array];
+  NSArray *want = [[VKFolded(words ?: @"") componentsSeparatedByCharactersInSet:
+    [NSCharacterSet whitespaceCharacterSet]]
+    filteredArrayUsingPredicate: [NSPredicate predicateWithFormat: @"length > 0"]];
 
-  for (VKRow *r in [self rows])
-    if (r.hasCode)
-      [a addObject: r];
+  for (VKRow *r in words == nil ? [self rows] : _all)
+    {
+      BOOL all = r.hasCode;
+
+      for (NSString *w in want)
+        all = all && [r has: [w UTF8String]];
+      if (all)
+        [a addObject: [[VKCode alloc] initWithRow: r vault: self]];
+    }
   return a;
+}
+
+- (BOOL) copyCode: (VKCode *)code error: (NSError **)error
+{
+  BOOL ok = [self copyField: VKFieldOneTimeCode ofKey: code.row.key error: error];
+
+  [code forget];
+  return ok;
 }
 
 - (NSString *) codeForKey: (NSString *)key left: (NSInteger *)left lasts: (NSInteger *)lasts

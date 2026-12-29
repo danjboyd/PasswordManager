@@ -1075,7 +1075,7 @@ main(int argc, char **argv)
 
         [v setShowsDeleted: NO];
         [v setSearch: @""];
-        CHECK([[v rowsWithCodes] count] == 0);
+        CHECK([[v codesMatching: nil] count] == 0);
         [v importCodes: two done: ^(VKReport *r, NSError *why) { CHECK(why == nil); got = r; }];
         CHECK(got.added == 2 && [got.lines count] == 0);
         [v importCodes: two done: ^(VKReport *r, NSError *why) { CHECK(why == nil); got = r; }];
@@ -1084,12 +1084,20 @@ main(int argc, char **argv)
           CHECK(r == nil);
           SAME([why localizedDescription], @"There’s no one-time code in that.");
         }];
-        CHECK([[v rowsWithCodes] count] == 2);
-        for (VKRow *r in [v rowsWithCodes])
-          if ([r.title isEqual: @"Bank"])
-            bank = r.key;
+        CHECK([[v codesMatching: nil] count] == 2);
+        for (VKCode *c in [v codesMatching: @"anna"])
+          if ([c.row.title isEqual: @"Bank"])
+            {
+              bank = c.row.key;
+              SAME(c.text, @"New code");
+              CHECK(c.left == 0 && c.part == 0);
+            }
           else
-            books = r.key;
+            {
+              books = c.row.key;
+              CHECK([c.text length] == 7 && c.left > 0 && c.left <= 30 && c.part > 0 && c.part <= 1);
+            }
+        CHECK([[v codesMatching: @"ann bank"] count] == 1);
         CHECK([[v codeForKey: books left: &left lasts: NULL] length] == 6 && left > 0 && left <= 30);
         CHECK([[v entryForKey: bank] codeCounts] && ![[v entryForKey: books] codeCounts]);
         /* RFC 4226's own second and third. */
@@ -1101,7 +1109,7 @@ main(int argc, char **argv)
         (void)[v copyField: VKFieldOneTimeCode ofKey: bank error: NULL];
         SAME([v codeForKey: bank left: &left lasts: NULL], @"359152");
         [v setSearch: @"book"];
-        CHECK([[v rowsWithCodes] count] == 1);
+        CHECK([[v codesMatching: nil] count] == 1);
         CHECK([v deleteKey: bank error: NULL] && [v deleteKey: books error: NULL]);
         [v setSearch: @"nothing has this"];
         [v setShowsDeleted: YES];

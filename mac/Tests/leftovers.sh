@@ -5,10 +5,10 @@ set -u
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 words=(Planted-Alpha-7731 "Planted Title Charlie" planted-user-delta planted-echo.test
   "Planted note foxtrot" Planted-Passphrase-golf Planted-Typed-hotel "Planted Vault India" "Planted Person Juliet"
-  Planted-Mistyped-kilo)
+  Planted-Mistyped-kilo KBWGC3TUMVSC2Q3PMRSS22TVNRUWK5BX)
 turned=$(python3 -c "import sys; print(','.join(''.join('%02x' % (b ^ 0x55) for b in s.encode()) for s in sys.argv[1:]))" "${words[@]}")
-printf 'title,username,password,url,notes\n%s,%s,%s,https://%s,%s\n' \
-  "${words[1]}" "${words[2]}" "${words[0]}" "${words[3]}" "${words[4]}" >"$T/in.csv"
+printf 'title,username,password,url,notes,totp\n%s,%s,%s,https://%s,%s,%s\n' \
+  "${words[1]}" "${words[2]}" "${words[0]}" "${words[3]}" "${words[4]}" "${words[10]}" >"$T/in.csv"
 mkdir "$T/home"; export VAULT_FILE=$T/home/v.db VAULT_TOOL=$2
 printf '%s\n%s\n' "${words[5]}" "${words[5]}" | "$2" start >/dev/null 2>&1 || { echo "FAIL no vault"; exit 1; }
 printf '%s\n' "${words[5]}" | "$2" import "$T/in.csv" >/dev/null 2>&1 || { echo "FAIL no import"; exit 1; }
