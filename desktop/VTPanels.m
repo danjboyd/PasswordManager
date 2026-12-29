@@ -138,7 +138,7 @@ take(NSTextField *f)
   for (VKServer *v in all)
     {
       NSString *host = [[NSURL URLWithString: v.address ?: @""] host] ?: @"";
-      NSString *state = v.isElsewhere ? @"Only on your other computers" : v.stateText;
+      NSString *state = v.isElsewhere ? @"Only on your other devices" : v.stateText;
 
       l = [self person: v.title under: [host length] == 0 || [host isEqual: v.title] ? state
         : [NSString stringWithFormat: @"%@. %@", state, host]];
@@ -150,7 +150,7 @@ take(NSTextField *f)
       n++;
     }
   l = [self person: @"Bring my servers with me" under: brings
-    ? @"On. Your other computers know this list" : @"Off. Only this computer knows this list"];
+    ? @"On. Your other devices know this list" : @"Off. Only this computer knows this list"];
   [self on: l button: @"first" title: brings ? @"Turn off" : @"Turn on"
     action: @selector(bringServers:) tag: brings ? 0 : 1];
   [lines addSubview: l];
@@ -186,7 +186,7 @@ take(NSTextField *f)
       NSView *l;
 
       [VTFind(card, @"where") setStringValue: @"Not connected"];
-      [lines addSubview: [self sentence: @"With a server, your passwords are on all your computers,"
+      [lines addSubview: [self sentence: @"With a server, your passwords are on all your devices,"
         @" and you can share some of them. The server can’t read them."]];
       [self addWaysTo: lines];
       l = [self person: @"I had this vault on a server before" under: @"With your recovery code"];
@@ -212,7 +212,7 @@ take(NSTextField *f)
     }
   if (several && address != nil)
     {
-      [lines addSubview: [self fact: @"Your code" value: @"For others here to add you"
+      [lines addSubview: [self fact: @"Your sharing code" value: @"For others here to add you"
                              button: @"Show…" action: @selector(serverCode:) tag: 0]];
       [lines addSubview: [self fact: @"Recovery code" value: server.hasRecoveryCode ? @"You have one"
                              : @"None yet" button: @"New code…" action: @selector(makeRecoveryCode:) tag: 0]];
@@ -312,12 +312,12 @@ take(NSTextField *f)
       [self addWaysTo: lines];
     }
   else
-    [lines addSubview: [self sentence: [NSString stringWithFormat: @"Your other computers use it, at %@.",
+    [lines addSubview: [self sentence: [NSString stringWithFormat: @"Your other devices use it, at %@.",
       _newAddress]]];
-  l = [self person: @"Another computer of mine uses it" under: @"You type a code there"];
+  l = [self person: @"Another device of mine uses it" under: @"You type a code there"];
   [self on: l button: @"first" title: @"Get a code…" action: @selector(pairNew:) tag: 0];
   [lines addSubview: l];
-  l = [self person: @"I have its recovery code" under: @"If you have no such computer any more"];
+  l = [self person: @"I have its recovery code" under: @"If you have no such device any more"];
   [self on: l button: @"first" title: @"Use it…" action: @selector(recoverNew:) tag: 0];
   [lines addSubview: l];
   foot = [self make: @"add-server-foot"];
@@ -357,8 +357,8 @@ take(NSTextField *f)
 {
   NSString *name = _newName;
 
-  [self askAddress: @"Get a code" text: @"The server’s address. It’s on your other computer, under"
-    @" Server and computers." then: ^(NSString *address) {
+  [self askAddress: @"Get a code" text: @"The server’s address. It’s on your other device, under"
+    @" Server and devices." then: ^(NSString *address) {
     __block BOOL stopped = NO;
 
     [self->_vault pairWithServer: address as: name showCode: ^(NSString *code) {
@@ -407,7 +407,7 @@ take(NSTextField *f)
   [self.serverNameField setStringValue: v.hasName ? v.title : @""];
   [[self.serverName.buttons lastObject] setTitle: @"Rename"];
   [self.serverName setTitle: @"Rename the server"];
-  [self.serverName setText: @"Only you see it, on all your computers."];
+  [self.serverName setText: @"Only you see it, on all your devices."];
   [self ask: self.serverName first: self.serverNameField then: ^{
     NSError *error = nil;
 
@@ -425,7 +425,7 @@ take(NSTextField *f)
   if (v == nil || v.isMain)
     return;
   if (v.isElsewhere)
-    text = @"It goes off the list on all your computers. Those that use it go on doing so.";
+    text = @"It goes off the list on all your devices. Those that use it go on doing so.";
   else
     switch (v.loss)
       {
@@ -433,7 +433,7 @@ take(NSTextField *f)
         text = @"Some changes haven’t been sent there yet. They would be lost.";
         break;
       case VKLossAlone:
-        text = @"No other computer of yours uses it and there’s no recovery code for it. You could"
+        text = @"No other device of yours uses it and there’s no recovery code for it. You could"
           @" never open the passwords there again.";
         break;
       case VKLossClosed:
@@ -442,7 +442,7 @@ take(NSTextField *f)
         break;
       default:
         text = @"Its passwords leave this computer. They stay on the server and on your other"
-          @" computers. To come back you need one of those, or its recovery code.";
+          @" devices. To come back you need one of those, or its recovery code.";
         break;
       }
   [self.removeServerDialog setTitle: [NSString stringWithFormat: @"Remove “%@”?", v.title]];
@@ -780,7 +780,7 @@ static const NSTimeInterval lockTimes[] = { 60, 300, 900, 3600 };
 {
   [self clearPanelFields];
   _easy = NO;
-  [self changePassphraseSaying: @"Only this computer uses it. Your other computers keep their own." to: nil];
+  [self changePassphraseSaying: @"Only this computer uses it. Your other devices keep their own." to: nil];
 }
 
 /* `new` was typed before, when only the current one was wrong. */

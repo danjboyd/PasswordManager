@@ -126,7 +126,7 @@ ENGINEERING_LINES = [
     person("Mia", "Owner", small("Remove…")),
     person("Tom", "Can use and change passwords", small("Remove…")),
     person("Ravi", "Can use and change passwords", small("Remove…")),
-    person("Your company can recover this vault", "It takes two people, and everyone here sees it", small("Stop…")),
+    person("Your company can recover this vault", "Two of its administrators together can let someone in", small("Stop…")),
 ]
 ENGINEERING = card("Engineering", "3 passwords · 4 people", ENGINEERING_LINES,
                    big("Rename…"), SPACE, big("Add someone…", "primary"))

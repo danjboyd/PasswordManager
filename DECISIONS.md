@@ -726,6 +726,20 @@ The owner asked for this. The spec had codes only as a field of a login.
 - **Password and code in one place** is a trade. It still helps against a password that leaked from a site or was used twice. It doesn't help against someone who opens the vault. The screen says so before the first code is added.
 - **Offering codes to Safari** needs the mark in the outline. iOS asks for a password for every login it's told of, so an entry with only a code is offered for codes and not for passwords.
 
+## A second look at the Mac and iPhone screens (Dec 29, 2026)
+
+Someone new went through the pictures of both apps. What changed:
+
+- **"Your code" is "Your sharing code" everywhere.** Vault also has one-time codes and a recovery code, and somebody asked for "your code" could read out one of those. The app now says never to ask for them.
+- **"Devices" instead of "computers"** where a phone counts too.
+- **After losing the device, a recovery code alone isn't enough.** It also takes a saved copy or a server. Every app says so now where the code is made. On the Mac that's the first button after starting, and on the iPhone the reminder has a button.
+- **Company recovery said that everyone sees its use.** That isn't so for two administrators who also have the server's data, and the line in the list no longer claims it.
+- **On the iPhone, moving a password to a shared vault asks once more,** because Undo can't make people forget it.
+- **What's wrong with a code no longer replaces the advice** about where to get it from.
+- **Changing a password has a button** on both, and the search field is always there on an iPhone with more than six entries.
+
+Left as it was: the red main buttons, which are Cromatica's, and that a message stays for up to 30 seconds, because one of them says when the clipboard is emptied.
+
 ## 1,000 one-time codes among 5,000 entries (Dec 29, 2026)
 
 On Linux a letter in the search took 260 ms of processor time on the screen with the codes, because every code found was worked out and 200 rows were made anew. Now only a code that's shown opens its entry, and a search shows 25 rows at most: 56 ms. Without the codes on the screen a letter takes 24 ms. The app uses 131 MB with them and 109 MB without. The large vault in the Mac's and the iPhone's tests has 1,000 codes from now on.

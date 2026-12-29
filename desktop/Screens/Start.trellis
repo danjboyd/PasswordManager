@@ -4,12 +4,12 @@
   <window-header title="This computer"/>
   <column class="middle">
     <label class="big">Your passwords, on your computer</label>
-    <text class="say">Nothing to sign up for. You can add a server later to have them on all your computers.</text>
+    <text class="say">Nothing to sign up for. You can add a server later to have them on all your devices.</text>
     <button id="startButton" class="wide" kind="primary" action="start:">Start</button>
     <row class="or"><box class="rule"/><label class="or-words">Already have passwords somewhere?</label><box class="rule"/></row>
     <column class="ways">
       <button class="wide" action="bringIn:">Bring in a KeePass or CSV file…</button>
-      <button class="wide" action="joinOther:">Join my other computer…</button>
+      <button class="wide" action="joinOther:">Join my other device…</button>
       <button class="wide" action="useCopy:">Use a saved copy…</button>
       <button class="wide" action="recover:">Get them back from my server…</button>
     </column>

@@ -97,11 +97,11 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
       return;
     }
   for (VKServer *s in on)
-    [self line: [on count] > 1 ? [@"Your code on " stringByAppendingString: s.title] : @"Your code" under: s.personCode
-       buttons: @[[self button: @"Show…" about: @"your code" act: ^{
+    [self line: [on count] > 1 ? [@"Your sharing code on " stringByAppendingString: s.title] : @"Your sharing code" under: s.personCode
+       buttons: @[[self button: @"Show…" about: @"your sharing code" act: ^{
       VMShowPersonCode([[self view] window], s);
-    }], [self button: @"Copy" about: @"your code" act: ^{
-      [self.vault copyText: s.personCode named: @"Your code" error: NULL];
+    }], [self button: @"Copy" about: @"your sharing code" act: ^{
+      [self.vault copyText: s.personCode named: @"Your sharing code" error: NULL];
     }]]];
   [self words: @"Someone who wants to let you into a vault asks you for it. Show it or read it to them yourself. It isn’t secret."];
   [self buttons: @[[self button: @"New vault…" about: nil act: ^{ [self make: on]; }]]];
@@ -171,14 +171,14 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
 
       b = [self button: @"Stop…" about: @"company recovery" act: ^{ [self remove: company from: v]; }];
       [b setEnabled: works];
-      [self line: @"Your company can recover this vault" under: @"It takes two people, and everyone here sees it"
+      [self line: @"Your company can recover this vault" under: @"Two of its administrators together can let someone in"
          buttons: v.isOwner ? @[b] : @[]];
     }
   else if (v.isOwner && !v.isPrivate)
     {
       b = [self button: @"Allow…" about: @"company recovery" act: ^{ [self allowCompany: v words: nil typed: nil]; }];
       [b setEnabled: works];
-      [self line: @"Company recovery" under: @"For when everyone here has left or lost their computers" buttons: @[b]];
+      [self line: @"Company recovery" under: @"For when everyone here has left or lost their devices" buttons: @[b]];
     }
   if (!v.isOwner)
     return;
@@ -197,9 +197,11 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
 - (void) add: (VKVaultInfo *)v words: (NSString *)words typed: (NSArray *)typed
 {
   [self ask: [NSString stringWithFormat: @"Add someone to %@", v.name]
-       text: words ?: @"Ask them for their code, under Vaults in their Vault, and have them read it to you. Don’t take"
-         @" it from an email: whoever sent it could be someone else."
-     labels: @[@"Their code", @"Their name"] values: typed either: @[@"Can use and change passwords", @"Owner"]
+       text: [words ?: @"" stringByAppendingString: @"Ask them for their sharing code. In their Vault it’s under Vaults, and"
+         @" on an iPhone in Settings, under Vaults and people. Have them read it to you. Never take it from an email,"
+         @" because whoever sent it could be someone else. And never ask for a one-time code or a recovery code: those"
+         @" are secret."]
+     labels: @[@"Their sharing code", @"Their name"] values: typed either: @[@"Can use and change passwords", @"Owner"]
          go: @"Add" then: ^(NSArray *t, NSInteger i) {
     [self.vault letPerson: t[0] named: t[1] as: i == 1 ? VKRoleOwner : VKRoleMember intoVault: v.key
                      done: ^(NSError *e) {
@@ -207,7 +209,7 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
         return;
       /* What was typed stays, with what's wrong with it. */
       if (e != nil)
-        [self add: v words: [e localizedDescription] typed: t];
+        [self add: v words: [[e localizedDescription] stringByAppendingString: @"\n\n"] typed: t];
       else
         [self told: nil else: [NSString stringWithFormat: @"%@ can now use %@.", t[1], v.name]];
     }];
@@ -218,15 +220,16 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
 - (void) allowCompany: (VKVaultInfo *)v words: (NSString *)words typed: (NSArray *)typed
 {
   [self ask: [NSString stringWithFormat: @"Let your company recover %@", v.name]
-       text: words ?: @"Two administrators can then let someone in, who can read everything in it. Everyone in the vault"
-         @" sees that. Whoever has two pieces and also the server’s data can read it without anyone seeing."
+       text: [words ?: @"" stringByAppendingString: @"Your company split its recovery key into pieces, and gave them to"
+         @" its administrators. Any two of them can then let someone in, who can read everything in the vault. Everyone"
+         @" in it sees that. Two who also have the server’s data could read it without anyone seeing."]
      labels: @[@"The code on the pieces"] values: typed either: nil go: @"Allow it" then: ^(NSArray *t, NSInteger i) {
     (void)i;
     [self.vault letPerson: t[0] named: @"Company" as: VKRoleRecovery intoVault: v.key done: ^(NSError *e) {
       if (![self.vault isUnlocked])
         return;
       if (e != nil)
-        [self allowCompany: v words: [e localizedDescription] typed: t];
+        [self allowCompany: v words: [[e localizedDescription] stringByAppendingString: @"\n\n"] typed: t];
       else
         [self told: nil else: [NSString stringWithFormat: @"Your company can recover %@ now.", v.name]];
     }];
@@ -235,7 +238,7 @@ static NSString *passwords(NSInteger n) { return counted((NSUInteger)n, @"passwo
 
 - (void) name: (VKPerson *)p
 {
-  [self ask: @"Name this person" text: [NSString stringWithFormat: @"Only you see it. Their code is %@.", p.code]
+  [self ask: @"Name this person" text: [NSString stringWithFormat: @"Only you see it. Their sharing code is %@.", p.code]
      labels: @[@"Name"] values: nil either: nil go: @"Keep" then: ^(NSArray *t, NSInteger i) {
     NSError *e = nil;
 

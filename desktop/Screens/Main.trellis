@@ -98,8 +98,8 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">It matches</button>
   </dialog>
-  <dialog id="letIn" title="Let in a computer" text="On the new computer, choose Join my other computer. Then type the code it shows.">
-    <field id="letInField" a11y-label="Code on the new computer" style="width: 432px; height: 36px"/>
+  <dialog id="letIn" title="Let in a device" text="On the new device, choose Join my other device. Then type the code it shows.">
+    <field id="letInField" a11y-label="Code on the new device" style="width: 432px; height: 36px"/>
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Go on</button>
   </dialog>
@@ -115,7 +115,7 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Send it back</button>
   </dialog>
-  <dialog id="passphrase" title="Change your passphrase" text="Only this computer uses it. Your other computers keep their own.">
+  <dialog id="passphrase" title="Change your passphrase" text="Only this computer uses it. Your other devices keep their own.">
     <column><label style="font-size: 15px; margin-top: 0px; margin-bottom: 4px">Current passphrase</label>
     <row style="gap: 8px; align-items: center"><field id="currentField" secure="yes" a11y-label="Current passphrase" style="width: 432px; height: 36px"/>
       <field id="currentPlain" hidden="yes" style="width: 432px; height: 36px"/></row>
@@ -159,15 +159,15 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Make it</button>
   </dialog>
-  <dialog id="myCode" title="Your code" text="Read it out to someone who wants to share with you, on the phone or face to face. It isn’t secret.">
-    <column><row style="justify-content: center"><view id="myCodeSquares" type="VTSquares" a11y-label="Your code as a QR code" style="width: 174px; height: 174px"/></row>
+  <dialog id="myCode" title="Your sharing code" text="Read it out to someone who wants to share with you, on the phone or face to face. It isn’t secret.">
+    <column><row style="justify-content: center"><view id="myCodeSquares" type="VTSquares" a11y-label="Your sharing code as a QR code" style="width: 174px; height: 174px"/></row>
     <row><label id="myCodeText" selectable="yes" style="width: 440px; font-size: 24px; font-weight: 500; text-align: center"/></row></column>
     <button id="myCodeCopier" kind="secondary" action="copyMyCode:">Copy</button>
     <button kind="primary" action="noop:">Done</button>
   </dialog>
   <dialog id="addSomeone" title="Add someone" text="">
-    <column><label class="form">Their code</label>
-    <field id="theirCodeField" a11y-label="Their code" style="width: 432px; height: 36px"/>
+    <column><label class="form">Their sharing code</label>
+    <field id="theirCodeField" a11y-label="Their sharing code" style="width: 432px; height: 36px"/>
     <label class="form">What you call them</label>
     <field id="theirNameField" a11y-label="What you call them" style="width: 432px; height: 36px"/>
     <label class="form">They can</label>
@@ -259,7 +259,7 @@
     <button kind="secondary">Cancel</button>
     <button kind="primary" action="noop:">Go on</button>
   </dialog>
-  <dialog id="pairCode" title="Type this on your other computer" text="There, choose Server and computers, open this server, then Let in a computer. This goes on by itself.">
+  <dialog id="pairCode" title="Type this on your other device" text="There, choose Server and devices, open this server, then Let in a device. This goes on by itself.">
     <row><label id="pairCodeText" selectable="yes" style="width: 440px; font-size: 24px; font-weight: 500; text-align: center"/></row>
     <button kind="secondary">Stop</button>
   </dialog>
@@ -410,7 +410,7 @@
 
 <template id="vaults-foot">
   <row class="foot-row">
-    <button id="codeButton" class="big-button" action="showMyCode:">Your code</button>
+    <button id="codeButton" class="big-button" action="showMyCode:">Your sharing code</button>
     <spacer/>
     <button id="connectButton" class="big-button" kind="primary" action="showServer:">Connect to a server</button>
     <button id="newVaultButton" class="big-button" kind="primary" action="makeVault:">New shared vault…</button>
@@ -465,7 +465,7 @@
     <button id="allButton" class="big-button" action="allServers:" hidden="yes">All servers</button>
     <button class="big-button" action="syncNow:">Sync now</button>
     <spacer/>
-    <button id="letInButton" class="big-button" kind="primary" action="letInComputer:">Let in a computer…</button>
+    <button id="letInButton" class="big-button" kind="primary" action="letInComputer:">Let in a device…</button>
     <button id="sendBackButton" class="big-button" kind="primary" action="sendBack:">Send back what it lost…</button>
     <button id="workButton" class="big-button" kind="primary" action="signInAtWork:">Sign in at work…</button>
   </row>

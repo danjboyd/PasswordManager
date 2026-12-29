@@ -276,7 +276,7 @@ def walk():
         fail("deleting", "the keyboard stays where the space bar deletes the next one")
     around("after deleting")
     keys("ctrl+f", "Escape")
-    for top, item in (("Show", "Recently deleted"), ("Show", "Health"), ("Settings", "Server and computers"),
+    for top, item in (("Show", "Recently deleted"), ("Show", "Health"), ("Settings", "Server and devices"),
                       ("Settings", "Locking and passphrase"), ("Show", "Vaults")):
         menu(top, item)
         time.sleep(0.6)
@@ -467,7 +467,7 @@ def with_server():
                 time.sleep(0.1)
         sys.exit("FAIL the small server doesn't answer")
 
-    menu("Settings", "Server and computers")
+    menu("Settings", "Server and devices")
     time.sleep(0.4)
     for button, name in (("connectWork:", "sign in at work"), ("connectAgain:", "connect again")):
         press(button)
@@ -506,7 +506,7 @@ def with_server():
     dialog("rename a vault")
     press("letSomeoneIn:")
     around("add someone")
-    tab_to("Their code")
+    tab_to("Their sharing code")
     write(lab("person"))
     keys("Tab")
     write("Bo Invented")
@@ -515,7 +515,7 @@ def with_server():
     around("people in a vault")
 
     # The company's key in three pieces, and a vault that allows it.
-    menu("Settings", "Server and computers")
+    menu("Settings", "Server and devices")
     time.sleep(0.4)
     press("showCompany:")
     press("startCompany:")

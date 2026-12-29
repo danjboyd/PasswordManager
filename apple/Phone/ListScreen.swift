@@ -44,7 +44,8 @@ struct ListScreen: View {
                         }
                     }
                     if vault.vaults.count > 1, !vault.showsDeleted { chooser }
-                    if searches { field }
+                    // With a few, it comes when the list is pulled down.
+                    if searches || vault.count > 6 { field }
                 }
             }
         }
@@ -103,7 +104,7 @@ struct ListScreen: View {
     private var field: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Look.quiet).accessibilityHidden(true)
-            TextField("Search the vault", text: Binding(get: { search }, set: find))
+            TextField("Search the vault", text: Binding(get: { search }, set: find), prompt: Text("Search the vault").foregroundStyle(Look.quiet))
                 .focused($typing).secretTyping().submitLabel(.search)
                 .accessibilityIdentifier("search")
             if !search.isEmpty {

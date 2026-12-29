@@ -86,7 +86,7 @@ struct FillScreen: View {
                 SectionLabel(words: "For this site", count: best.count).plainRow(Look.canvas).listRowSeparator(.hidden)
                 ForEach(best, id: \.key, content: row)
             }
-            TextField("Search all logins", text: $search)
+            TextField("Search all logins", text: $search, prompt: Text("Search all logins").foregroundStyle(Look.quiet))
                 .focused($typing).secretTyping().croField(focused: typing).padding(14)
                 .accessibilityIdentifier("fill-search").plainRow(Look.canvas).listRowSeparator(.hidden)
             if !search.isEmpty {

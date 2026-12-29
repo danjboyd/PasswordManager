@@ -548,8 +548,8 @@ final class PhoneTests: XCTestCase {
 
         // Bo shares a vault, and the company lets somebody into it.
         starting("Vaults and people").tap()
-        sees("Your code,")
-        let label = saying("Your code,").label
+        sees("Your sharing code,")
+        let label = saying("Your sharing code,").label
         let code = label.range(of: "[0-9A-Z]{4}(-[0-9A-Z]{4}){4}", options: .regularExpression).map { String(label[$0]) } ?? ""
         XCTAssertFalse(code.isEmpty, label)
         app.buttons["Show…"].firstMatch.tap()
@@ -623,6 +623,10 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(to.waitForExistence(timeout: 5))
         picture("58-move")
         to.tap()
+        // The others would know it for good, so one touch isn't enough.
+        XCTAssertTrue(app.alerts.buttons["Move"].waitForExistence(timeout: 5))
+        picture("58b-move-sure")
+        app.alerts.buttons["Move"].tap()
         for _ in 0..<20 where !lab("sees").contains("Rail pass") { Thread.sleep(forTimeInterval: 0.5) }
         XCTAssertTrue(lab("sees").contains("Rail pass"))
         app.buttons["chooser"].tap()
@@ -968,7 +972,7 @@ final class PhoneTests: XCTestCase {
         form([lab("invitation")])
         sees("Synced")
         starting("Vaults and people").tap()
-        sees("Your code")
+        sees("Your sharing code")
         picture("94-rtl-vaults")
     }
 
@@ -1105,8 +1109,8 @@ final class PhoneTests: XCTestCase {
         form([lab("invitation")])
         sees("Synced")
         starting("Vaults and people").tap()
-        sees("Your code,")
-        let label = saying("Your code,").label
+        sees("Your sharing code,")
+        let label = saying("Your sharing code,").label
         let code = label.range(of: "[0-9A-Z]{4}(-[0-9A-Z]{4}){4}", options: .regularExpression).map { String(label[$0]) } ?? ""
         XCTAssertFalse(code.isEmpty, label)
         app.buttons["back"].tap()
@@ -1155,7 +1159,7 @@ final class PhoneTests: XCTestCase {
         let people = starting("Vaults and people")
         scroll(to: people)
         people.tap()
-        sees("Your code")
+        sees("Your sharing code")
         picture("35-large-vaults")
     }
 }

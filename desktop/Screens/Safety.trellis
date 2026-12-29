@@ -9,7 +9,7 @@
       <row class="way">
         <column class="about">
           <label class="what">A recovery code</label>
-          <text class="why">It opens your vault without the passphrase. Write it on paper, because it’s only shown once.</text>
+          <text class="why">It opens your vault without the passphrase. Write it on paper, because it’s only shown once. If this computer is lost, you also need a saved copy or a server.</text>
         </column>
         <button id="codeButton" class="one" action="makeCode:">Make a code</button>
         <button id="printButton" class="one" action="printCode:" hidden="yes">Print it</button>

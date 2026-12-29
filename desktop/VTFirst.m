@@ -235,9 +235,9 @@
   if (_joins)
     {
       [(TRBoxView *)[_serverBox superview] setHidden: NO forSubview: _serverBox];
-      [_heading setStringValue: @"Join your other computer"];
-      [_advice setStringValue: @"Your other computer shows the server’s address under Settings,"
-        @" Server and computers. The passphrase is for this computer only."];
+      [_heading setStringValue: @"Join your other device"];
+      [_advice setStringValue: @"Your other device shows the server’s address under Settings,"
+        @" Server and devices. The passphrase is for this computer only."];
       [_goButton setTitle: @"Show the code"];
       [_window makeFirstResponder: _serverField];
     }
@@ -338,7 +338,7 @@
       [self open];
       /* Where the lost ones are shut out. */
       [NSApp sendAction: @selector(showServer:) to: [self->_window screenOwner] from: nil];
-      [self->_vault say: @"Everything is back. Now remove the computers you lost."];
+      [self->_vault say: @"Everything is back. Now remove the devices you lost."];
     }];
   };
 

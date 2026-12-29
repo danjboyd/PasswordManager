@@ -395,6 +395,14 @@ NSString *const VMDraftKey = @"draft";
       else
         changed = VMLabel(e.changedText, [NSFont systemFontOfSize: 12], [NSColor secondaryLabelColor]);
       foot = [NSStackView stackViewWithViews: @[first, changed, gap]];
+      /* A click on the password does the same, but nobody has to guess that. */
+      if ([e hasField: VKFieldPassword])
+        {
+          NSButton *b = VMButton(@"Change…", self, @selector(changePassword:));
+
+          [b setAccessibilityLabel: @"Change the password"];
+          [foot insertArrangedSubview: b atIndex: 2];
+        }
       if ([[[_vault vaults] filteredArrayUsingPredicate: [NSPredicate predicateWithFormat: @"hasLeft == NO"]] count] > 1)
         [foot insertArrangedSubview: VMButton(@"Move…", nil, @selector(moveEntry:)) atIndex: 1];
       if ([e hasField: f] && [[e choicesForField: f] count] < 2)
@@ -456,6 +464,8 @@ NSString *const VMDraftKey = @"draft";
   [t setContentType: nil];
   return t;
 }
+
+- (void) changePassword: (id)sender { (void)sender; [self editField: VKFieldPassword]; }
 
 - (void) editField: (VKField)f
 {

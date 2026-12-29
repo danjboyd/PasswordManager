@@ -95,7 +95,7 @@ group(NSMenu *menu, NSString *title)
     [i setKeyEquivalent: @""];
   add(m, @"Select all", @selector(selectAll:), @"a", NSControlKeyMask, nil);
   m = group(menu, @"Settings");
-  add(m, @"Server and computers", @selector(showServer:), @"", 0, _main);
+  add(m, @"Server and devices", @selector(showServer:), @"", 0, _main);
   add(m, @"Locking and passphrase", @selector(showLocking:), @"", 0, _main);
   if (_main.update != nil)
     add(m, @"New versions", @selector(showUpdate:), @"", 0, _main);

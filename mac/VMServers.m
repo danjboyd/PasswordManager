@@ -60,7 +60,7 @@
 - (void) drawNone: (VKServer *)s
 {
   [self heading: @"Not connected" back: nil];
-  [self words: @"Your passwords are on this Mac only. With a server they’re on all your computers, and you can"
+  [self words: @"Your passwords are on this Mac only. With a server they’re on all your devices, and you can"
     @" share some of them. It can’t read any."];
   if ([s.problem length] > 0)
     [self words: s.problem];
@@ -79,7 +79,7 @@
       NSString *key = v.key;
 
       if (v.isElsewhere)
-        [self line: v.title under: @"Only on your other computers" buttons: @[
+        [self line: v.title under: @"Only on your other devices" buttons: @[
           [self button: @"Connect…" about: v.title act: ^{
             self->_name = v.title;
             self->_address = v.address;
@@ -93,7 +93,7 @@
   [self line: @"Another server" under: @"Such as one at work beside one at home" buttons: @[
     [self button: @"Add…" about: @"another server" act: ^{ [self add]; }]]];
   if ([all count] > 1)
-    [self line: @"Bring my servers with me" under: brings ? @"On. Your other computers know this list"
+    [self line: @"Bring my servers with me" under: brings ? @"On. Your other devices know this list"
       : @"Off. Only this Mac knows this list" buttons: @[
       [self button: brings ? @"Turn off" : @"Turn on" about: @"Bring my servers with me" act: ^{
         NSError *e = nil;
@@ -139,10 +139,10 @@
       [self waysIn: nil];
     }
   else
-    [self words: [NSString stringWithFormat: @"Your other computers use it, at %@.", _address]];
-  [self line: @"Another computer of mine uses it" under: @"You type a code there" buttons: @[
+    [self words: [NSString stringWithFormat: @"Your other devices use it, at %@.", _address]];
+  [self line: @"Another device of mine uses it" under: @"You type a code there" buttons: @[
     [self button: @"Get a code…" about: nil act: ^{ [self pair: name]; }]]];
-  [self line: @"I have its recovery code" under: @"If you have no such computer any more" buttons: @[
+  [self line: @"I have its recovery code" under: @"If you have no such device any more" buttons: @[
     [self button: @"Use it…" about: @"its recovery code" act: ^{ [self recover: name]; }]]];
 }
 
@@ -215,7 +215,7 @@
 
 - (void) pair: (NSString *)name
 {
-  [self ask: @"Get a code" text: @"The server’s address. It’s on your other computer, in its settings."
+  [self ask: @"Get a code" text: @"The server’s address. It’s on your other device, in its settings."
      labels: @[@"Server’s address"] values: _address != nil ? @[_address] : nil either: nil go: @"Show the code"
        then: ^(NSArray *t, NSInteger i) {
     NSWindow *w = [[self view] window];
@@ -227,7 +227,7 @@
       NSAlert *a = [NSAlert new];
 
       [a setMessageText: code];
-      [a setInformativeText: @"Type this on your other computer, where it says Let a computer in. It works once, for"
+      [a setInformativeText: @"Type this on your other device, where it says Let a device in. It works once, for"
         @" 10 minutes."];
       [a addButtonWithTitle: @"Stop"];
       shown = a;
@@ -281,13 +281,15 @@
       [self line: @"Certificate" under: @"Not the one from before" buttons: @[
         [self button: @"Compare…" about: @"the certificate" act: ^{ [self compare: s]; }]]];
     }
-  [self line: s.stateText under: s.address buttons: @[[self button: @"Sync now" about: nil act: ^{ [s syncNow]; }]]];
+  [self line: s.stateText under: s.address buttons: @[s.state == VKSyncSignIn
+    ? [self button: @"Sign in at work…" about: nil act: ^{ [self signInAgain: s]; }]
+    : [self button: @"Sync now" about: nil act: ^{ [s syncNow]; }]]];
   [self line: @"Name" under: s.hasName ? s.title : @"None yet" buttons: @[
     [self button: @"Rename…" about: @"the server" act: ^{ [self rename: s]; }]]];
-  [self line: @"Your code" under: s.personCode buttons: @[[self button: @"Show…" about: @"your code" act: ^{
+  [self line: @"Your sharing code" under: s.personCode buttons: @[[self button: @"Show…" about: @"your sharing code" act: ^{
     VMShowPersonCode([[self view] window], s);
-  }], [self button: @"Copy" about: @"your code" act: ^{
-    [self.vault copyText: s.personCode named: @"Your code" error: NULL];
+  }], [self button: @"Copy" about: @"your sharing code" act: ^{
+    [self.vault copyText: s.personCode named: @"Your sharing code" error: NULL];
   }]]];
   if (several)
     [self line: @"Recovery code" under: s.hasRecoveryCode ? @"You have one for this server" : @"None yet for this server"
@@ -304,16 +306,14 @@
       [b setEnabled: works];
       [self line: d.name under: d.isThis ? @"This Mac" : d.isRecoveryCode ? @"On paper" : @"" buttons: d.isThis ? @[] : @[b]];
     }
-  if (s.state == VKSyncSignIn)
-    [foot addObject: [self button: @"Sign in at work…" about: nil act: ^{ [self signInAgain: s]; }]];
-  else if (s.state == VKSyncRestored)
+  if (s.state == VKSyncRestored)
     [foot addObject: [self button: @"Send my changes again…" about: nil act: ^{
       [self ask: @"Send your changes again?" text: @"Do this only if whoever runs the server says that it was put back"
         @" from a backup." go: @"Send them again" destroys: NO then: ^{ [s confirmRestored]; }];
     }]];
-  else
+  else if (s.state != VKSyncSignIn)
     {
-      b = [self button: @"Let a computer in…" about: nil act: ^{ [self letIn: s]; }];
+      b = [self button: @"Let a device in…" about: nil act: ^{ [self letIn: s]; }];
       [b setEnabled: works];
       [foot addObject: b];
     }
@@ -324,7 +324,7 @@
 
 - (void) rename: (VKServer *)s
 {
-  [self ask: @"Rename the server" text: @"Only you see it, on all your computers." labels: @[@"Name"]
+  [self ask: @"Rename the server" text: @"Only you see it, on all your devices." labels: @[@"Name"]
      values: @[s.hasName ? s.title : @""] either: nil go: @"Rename" then: ^(NSArray *t, NSInteger i) {
     NSError *e = nil;
 
@@ -357,7 +357,7 @@
 
 - (void) letIn: (VKServer *)s
 {
-  [self ask: @"Let a computer in" text: @"Type the code that your other computer shows." labels: @[@"Code"] values: nil
+  [self ask: @"Let a device in" text: @"Type the code that your other device shows." labels: @[@"Code"] values: nil
      either: nil go: @"Go on" then: ^(NSArray *t, NSInteger i) {
     (void)i;
     [s findComputerWithCode: t[0] done: ^(VKAsking *who, NSError *error) {
@@ -396,7 +396,7 @@
   NSString *text;
 
   if (s.isElsewhere)
-    text = @"It goes off the list on all your computers. Those that use it go on doing so.";
+    text = @"It goes off the list on all your devices. Those that use it go on doing so.";
   else
     switch (s.loss)
       {
@@ -404,14 +404,14 @@
         text = @"Some changes haven’t been sent there yet. They would be lost.";
         break;
       case VKLossAlone:
-        text = @"No other computer of yours uses it and there’s no recovery code for it. You could never open the"
+        text = @"No other device of yours uses it and there’s no recovery code for it. You could never open the"
           @" passwords there again.";
         break;
       case VKLossClosed:
         text = @"Its file on this Mac doesn’t open, so nobody can tell whether something in it hasn’t been sent.";
         break;
       default:
-        text = @"Its passwords leave this Mac. They stay on the server and on your other computers. To come back you"
+        text = @"Its passwords leave this Mac. They stay on the server and on your other devices. To come back you"
           @" need one of those, or its recovery code.";
         break;
       }

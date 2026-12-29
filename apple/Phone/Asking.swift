@@ -104,7 +104,7 @@ private struct FormSheet: View {
             }
             .foregroundStyle(Look.ink).padding(20)
         }
-        .background(Look.canvas)
+        .background(Look.canvas).presentationBackground(Look.canvas)
         .presentationDetents([.medium, .large])
         .onAppear {
             // iOS can say this again, and by then something may be typed.
@@ -150,7 +150,7 @@ private struct FormSheet: View {
             typed.texts[i] = text
             focus = i + 1 < form.fields.count ? i + 1 : nil
         } else {
-            problem = "That isn’t somebody’s code. They find theirs under Vaults."
+            problem = "That isn’t somebody’s sharing code. They find theirs under Vaults."
         }
     }
 }
@@ -165,14 +165,14 @@ struct PersonSheet: View {
         ScrollView {
             VStack(spacing: 18) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text("Your code").font(Look.text(24, .medium, .title2)).accessibilityAddTraits(.isHeader)
+                    Text("Your sharing code").font(Look.text(24, .medium, .title2)).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Button("Done") { dismiss() }.buttonStyle(CroButton())
                 }
                 if let i = Codes.draw(code) {
                     Image(decorative: i, scale: 1).interpolation(.none).resizable().scaledToFit()
                         .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 10)).frame(maxWidth: 300)
-                        .accessibilityElement().accessibilityLabel("Your code as a QR code").accessibilityIdentifier("person-code")
+                        .accessibilityElement().accessibilityLabel("Your sharing code as a QR code").accessibilityIdentifier("person-code")
                 }
                 Text(code).font(.system(.title3, design: .monospaced)).textSelection(.enabled)
                 Text("Someone who wants to share with you scans it with their iPhone, or you read it out to them. It isn’t secret.")
@@ -180,7 +180,7 @@ struct PersonSheet: View {
             }
             .foregroundStyle(Look.ink).padding(20)
         }
-        .background(Look.canvas)
+        .background(Look.canvas).presentationBackground(Look.canvas)
         .onChange(of: model.isOpen) { _, open in if !open { dismiss() } }
     }
 }

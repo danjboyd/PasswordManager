@@ -31,12 +31,12 @@ VKWords(VaultStatus s)
       case VAULT_RESTORED: return @"The server has lost some changes, as after a restored backup.";
       case VAULT_REMOVED: return @"This " VK_HERE @" was removed from the vault’s list of devices.";
       case VAULT_NO_SERVER: return @"This needs a server that can be reached.";
-      case VAULT_DIVERGED: return @"A computer was removed here while the list on the server also changed, so they can’t be joined. Export this vault, pair this " VK_HERE @" as a new one, and import the file there.";
-      case VAULT_NEW_DEVICES: return @"Your list of computers has just grown, so nothing was"
-        @" removed. Look at it again: a lost computer may have let others in.";
+      case VAULT_DIVERGED: return @"A device was removed here while the list on the server also changed, so they can’t be joined. Export this vault, pair this " VK_HERE @" as a new one, and import the file there.";
+      case VAULT_NEW_DEVICES: return @"Your list of devices has just grown, so nothing was"
+        @" removed. Look at it again: a lost device may have let others in.";
       case VAULT_UNVOUCHED: return @"This recovery code can’t show that this vault is yours, so it"
         @" wasn’t used. Someone may have put another one in its place. Try a saved copy, or another"
-        @" of your computers.";
+        @" of your devices.";
       case VAULT_SIGN_IN: return @"Sign in to your work account first.";
       case VAULT_LOCKED: return @"The vault was locked before that was done.";
       case VAULT_BUG: return @"Something went wrong inside Vault. Lock it and unlock it again.";
@@ -191,7 +191,7 @@ VKServerError(VaultStatus s, NSString *reason)
   if (s == VAULT_REFUSED && [reason isEqual: @"code"])
     say = @"That invitation has been used or has expired. Ask for a new one.";
   else if (s == VAULT_REFUSED && [reason isEqual: @"not-found"])
-    say = @"No computer is waiting with that code. Check it, or start again there.";
+    say = @"No device is waiting with that code. Check it, or start again there.";
   else if (s == VAULT_REFUSED && [reason isEqual: @"auth"])
     say = @"The server doesn’t let this " VK_HERE @" in.";
   else if (s == VAULT_REFUSED && [reason isEqual: @"another-server"])

@@ -13,6 +13,7 @@ struct EntryScreen: View {
     @State private var earlier = false
     @State private var asksPurge = false
     @State private var moves = false
+    @State private var moveTo: VKVaultInfo?   // a shared one, to be asked about first
     @State private var guest = false
     @FocusState private var typing: Bool
     @Environment(\.dismiss) private var dismiss
@@ -71,11 +72,17 @@ struct EntryScreen: View {
         .confirmationDialog("Move it to", isPresented: $moves, titleVisibility: .visible) {
             ForEach(others, id: \.key) { v in
                 Button(v.isPrivate ? v.name : "\(v.name) (\(v.crowd))") {
-                    if vault.move(entry: key, to: v.key) != nil { leave() }
+                    if v.isPrivate { move(v) } else { moveTo = v }
                 }
             }
         } message: { Text(whoSees) }
+        .alert("Move it to \(moveTo?.name ?? "")?", isPresented: Binding(get: { moveTo != nil }, set: { if !$0 { moveTo = nil } }), presenting: moveTo) { v in
+            Button("Move") { move(v) }
+            Button("Cancel", role: .cancel) {}
+        } message: { v in Text("\(v.crowd.prefix(1).uppercased() + v.crowd.dropFirst()) will be able to see and change it. Undo can’t make them forget it.") }
     }
+
+    private func move(_ v: VKVaultInfo) { if vault.move(entry: key, to: v.key) != nil { leave() } }
 
     private func sends(_ e: VKEntry) -> Bool {
         (e.kind == .login || e.kind == .wiFi) && e.has(.password) && fresh == nil && !vault.showsDeleted
@@ -224,11 +231,17 @@ struct EntryScreen: View {
         return u
     }
 
+    /// Touching the password does the same, but nobody has to guess that.
+    @ViewBuilder private func change(_ e: VKEntry) -> some View {
+        if !vault.showsDeleted, editing == nil { Button("Change password") { edit(.password, e) }.buttonStyle(CroButton()) }
+    }
+
     /// When it was changed, and behind that the earlier ones.
     @ViewBuilder private func about(_ e: VKEntry) -> some View {
         if e.earlier.isEmpty {
-            label(e.changedText)
+            HStack { label(e.changedText); Spacer(); change(e) }
         } else {
+            HStack {
             Button { earlier.toggle() } label: {
                 HStack(spacing: 6) {
                     label(e.changedText)
@@ -237,6 +250,9 @@ struct EntryScreen: View {
                 .frame(minHeight: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityHint("Shows earlier passwords")
+                Spacer()
+                change(e)
+            }
             if earlier {
                 ForEach(e.earlier, id: \.index) { old in
                     let id = -1 - old.index, open = shown.contains(id)

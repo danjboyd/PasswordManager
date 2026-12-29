@@ -46,7 +46,7 @@ struct Tabs: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
-                MessageBar { path in place = .settings; paths[.settings] = [path] }
+                MessageBar { path in place = .settings; paths[.settings] = path.map { [$0] } ?? [] }
                 TabBar(place: place, tap: tap)
             }
             .background { Look.band.ignoresSafeArea(edges: .bottom) }
@@ -138,7 +138,8 @@ private struct TabBar: View {
 /// What just happened, with Undo while it can be taken back. Before that,
 /// whatever needs this person, with a button that starts it.
 struct MessageBar: View {
-    let open: (String) -> Void
+    /// Something in Settings, or Settings itself.
+    let open: (String?) -> Void
     @EnvironmentObject private var model: Model
 
     var body: some View {
@@ -159,6 +160,7 @@ struct MessageBar: View {
                     Button("Undo") { _ = model.vault.takeBack() }.buttonStyle(CroButton())
                 }
                 Spacer(minLength: 0)
+                if words == "No recovery code yet" { Button("Make one…") { open(nil) }.buttonStyle(CroButton()) }
             }
             .padding(.horizontal, 16).padding(.top, 8)
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)  // it may not cover the page

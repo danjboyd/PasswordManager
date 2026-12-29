@@ -3,8 +3,8 @@
 <column class="screen">
   <window-header title="This computer"/>
   <column class="middle">
-    <label class="big">Type this on your other computer</label>
-    <text class="say">Open Settings there, then Server and computers, and choose Let in a computer. It works once, for 10 minutes. The server never sees it.</text>
+    <label class="big">Type this on your other device</label>
+    <text class="say">Open Settings there, then Server and devices, and choose Let in a device. It works once, for 10 minutes. The server never sees it.</text>
     <box class="paper"><label id="codeLabel" class="code" selectable="yes" wraps="yes"/></box>
     <text id="problem" class="problem">Waiting…</text>
     <button id="backButton" class="one" action="back:">Stop</button>

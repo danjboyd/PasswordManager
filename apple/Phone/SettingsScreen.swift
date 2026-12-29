@@ -42,14 +42,14 @@ struct SettingsScreen: View {
                 tap("Lock now", "") { model.lockNow() }
                 faces
                 section("Recovery")
-                tap("New recovery code", vault.hasRecoveryCode ? "You have one" : "Nobody can help without one if you forget the passphrase") {
+                tap("New recovery code", vault.hasRecoveryCode ? "You have one" : "If you forget the passphrase, nobody can help without one") {
                     sure = Sure(title: "Make a recovery code?", text: vault.hasRecoveryCode
                         ? "You’ll see it once, so have pen and paper ready. The code you have goes on working, until you remove it."
                         : "It opens your vault if you forget the passphrase. You’ll see it once, so have pen and paper ready.", go: "Make a code") {
                         vault.mainServer.newCode { c, why in if let c { code = c } else { words = why } }
                     }
                 }
-                tap("Save an encrypted copy", vault.hasSavedCopy ? "You saved one" : "Your recovery code opens it, without any server", save)
+                tap("Save an encrypted copy", vault.hasSavedCopy ? "You saved one" : "Without a server, you need this and the code if this iPhone is lost", save)
                 section("Passwords")
                 tap("Bring in a file", "KeePass, CSV, or GNOME Authenticator’s backup") { picks = true }
                 tap("Recently deleted", "Kept for a while, then gone") { vault.showsDeleted = true; words = "They’re in the Vault tab now."; model.look() }

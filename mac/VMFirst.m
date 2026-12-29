@@ -160,9 +160,9 @@ static void showNewCode(NSWindow *window, VKServer *server, void (^done)(NSStrin
   [self clear: @"Welcome to Vault"
          text: @"Your passwords stay on this Mac, encrypted. No account and no server are needed."];
   [self way: @"Start" action: @selector(start:) main: YES];
-  [self way: @"Join another computer of yours…" action: @selector(join:) main: NO];
+  [self way: @"Join another device of yours…" action: @selector(join:) main: NO];
   [self way: @"Restore a saved copy…" action: @selector(useCopy:) main: NO];
-  [self way: @"I lost my computers…" action: @selector(recover:) main: NO];
+  [self way: @"I lost my devices…" action: @selector(recover:) main: NO];
 }
 
 - (void) way: (NSString *)title action: (SEL)action main: (BOOL)main
@@ -196,11 +196,11 @@ static void showNewCode(NSWindow *window, VKServer *server, void (^done)(NSStrin
 
 - (void) askFor: (VMWay)way
 {
-  static NSString *const titles[] = { @"Choose a passphrase", @"Join your other computer",
+  static NSString *const titles[] = { @"Choose a passphrase", @"Join your other device",
     @"Restore a saved copy", @"Get everything back", @"Use your recovery code" };
   static NSString *const texts[] = {
     @"It opens the vault on this Mac. Four or more unrelated words are easy to remember and hard to guess.",
-    @"Your other computer shows the server’s address in its settings. The passphrase is for this Mac only.",
+    @"Your other device shows the server’s address in its settings. The passphrase is for this Mac only.",
     @"Type the recovery code you wrote down, then choose the passphrase this Mac’s vault will open with.",
     @"Type your server’s address and the recovery code you wrote down. Then choose a passphrase for this Mac.",
     @"It’s the long code you were shown once, to write on paper. With it you can choose a new passphrase,"
@@ -391,8 +391,8 @@ static void showNewCode(NSWindow *window, VKServer *server, void (^done)(NSStrin
 
     self->_waits = YES;
     self->_stops = NO;
-    [self clear: @"Type this on your other computer"
-           text: @"In its settings, choose Let a computer in. The code works once, for 10 minutes."];
+    [self clear: @"Type this on your other device"
+           text: @"In its settings, choose Let a device in. The code works once, for 10 minutes."];
     l = VMLabel(code, [NSFont monospacedSystemFontOfSize: 20 weight: NSFontWeightMedium], [NSColor labelColor]);
     [l setLineBreakMode: NSLineBreakByWordWrapping];
     [l setMaximumNumberOfLines: 0];
@@ -438,7 +438,7 @@ static void showNewCode(NSWindow *window, VKServer *server, void (^done)(NSStrin
           return;
         }
       [self open];
-      [self->_vault say: @"Everything is back. Now remove the computers you lost, in Settings."];
+      [self->_vault say: @"Everything is back. Now remove the devices you lost, in Settings."];
     }];
   };
 
@@ -474,14 +474,16 @@ static void showNewCode(NSWindow *window, VKServer *server, void (^done)(NSStrin
 - (void) offerWaysBack
 {
   [self clear: @"If you forget the passphrase"
-         text: @"Nobody can reset it. A recovery code on paper brings everything back, with a server or"
-    @" with a saved copy. Both are in Settings too, under Recovery."];
-  [self way: @"Make a recovery code" action: @selector(makeCode:) main: NO];
+         text: @"Nobody can reset it. A recovery code on paper opens this vault without it. If this Mac"
+    @" is lost, you also need a saved copy or a server. Both are in Settings too, under Recovery."];
+  [self way: @"Make a recovery code" action: @selector(makeCode:) main: YES];
   [self way: @"Save a copy in a folder…" action: @selector(saveCopy:) main: NO];
   /* Someone who chose Start may still have passwords elsewhere. */
   if ([[_vault rows] count] == 0)
     [self way: @"Bring in a KeePass file…" action: @selector(finishWithFile:) main: NO];
   [self go: @"Go to my passwords" action: @selector(finish:) back: NO];
+  /* Only one button is the blue one, and first it's the code's. */
+  [_go setKeyEquivalent: @""];
 }
 
 - (void) finish: (id)sender { (void)sender; [self open]; }
@@ -497,7 +499,11 @@ static void showNewCode(NSWindow *window, VKServer *server, void (^done)(NSStrin
 {
   [b setEnabled: NO];
   showNewCode([[self view] window], [_vault mainServer], ^(NSString *problem) {
-    [b setEnabled: [problem length] > 0];
+    BOOL made = [problem length] == 0;
+
+    [b setEnabled: !made];
+    [b setKeyEquivalent: made ? @"" : @"\r"];
+    [self->_go setKeyEquivalent: made ? @"\r" : @""];
     [self->_problem setStringValue: problem];
   });
 }
@@ -578,13 +584,13 @@ VMShowPersonCode(NSWindow *window, VKServer *server)
   q.text = code;
   [q setAccessibilityElement: YES];
   [q setAccessibilityRole: NSAccessibilityImageRole];
-  [q setAccessibilityLabel: @"Your code as a QR code"];
+  [q setAccessibilityLabel: @"Your sharing code as a QR code"];
   [l setSelectable: YES];
   [l setAlignment: NSTextAlignmentCenter];
   [l setFrame: NSMakeRect(0, 4, 232, 20)];
   [both addSubview: q];
   [both addSubview: l];
-  [a setMessageText: @"Your code"];
+  [a setMessageText: @"Your sharing code"];
   [a setInformativeText: @"Someone who wants to share with you scans it with the iPhone app, or you read it out"
     @" to them. It isn’t secret."];
   [a setAccessoryView: both];

@@ -3328,6 +3328,9 @@ vaultError(VaultStatus s)
   } done: ^(NSError *error) {
     if ([error code] == VAULT_EXISTS)
       error = VKSaying(VAULT_EXISTS, @"That’s your own code. Ask them for theirs.");
+    else if (role == VKRoleRecovery && [error code] == VAULT_REFUSED
+             && [[error localizedDescription] hasPrefix: @"Nobody on this server"])
+      error = VKSaying(VAULT_REFUSED, @"That isn’t your company’s recovery code. Check it with your administrator.");
     done(error);
   }];
 }

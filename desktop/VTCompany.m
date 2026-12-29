@@ -55,7 +55,7 @@ inLines(NSString *piece)
   TRBoxView *lines = VTFind(card, @"lines");
   BOOL any = [[self vaultsWithoutCompany: [self server]] count] > 0;
 
-  [lines addSubview: [self sentence: @"For when everyone in a vault has left or lost their computers."
+  [lines addSubview: [self sentence: @"For when everyone in a vault has left or lost their devices."
     @" Two administrators together can let someone in, if the vault allows it. Everyone in the vault"
     @" sees that."]];
   l = [self person: @"Set it up" under: @"Makes a key in pieces, one for each administrator"];
@@ -142,14 +142,16 @@ inLines(NSString *piece)
 
 /* ---- Allowing it ---- */
 
+static NSString *const aboutCompany = @"Your company split its recovery key into pieces, and gave them to its"
+  @" administrators. Any two of them can then let someone in, who can read everything in the vault. Everyone in it"
+  @" sees that. Two who also have the server’s data could read it without anyone seeing.";
+
 - (IBAction) allowCompany: (id)sender
 {
   [self.companyAllowField setStringValue: @""];
   [self fill: self.companyVault titles:
     [[self vaultsWithoutCompany: [self server]] valueForKey: @"name"]];
-  [self allowCompanySaying: @"Two administrators can then let someone in, who can read everything in"
-    @" it. Everyone in the vault sees that. Whoever has two pieces and also the server’s data can read it"
-    @" without anyone seeing."];
+  [self allowCompanySaying: aboutCompany];
 }
 
 - (void) allowCompanySaying: (NSString *)words
@@ -170,7 +172,7 @@ inLines(NSString *piece)
       if (error == nil)
         [self->_vault say: [NSString stringWithFormat: @"Your company can recover %@ now.", v.name]];
       else if ([TRDialog shownDialogForWindow: self->_window] == nil && [self->_panel isEqual: @"company"])
-        [self allowCompanySaying: [error localizedDescription]];
+        [self allowCompanySaying: [NSString stringWithFormat: @"%@\n\n%@", [error localizedDescription], aboutCompany]];
       else
         (void)[self check: NO error: error];
       [self rebuildLater];

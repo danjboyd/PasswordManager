@@ -130,7 +130,7 @@ withServer(NSString *dir, NSString *tool)
   CHECK([a setText: @"Second-2" forField: VKFieldPassword ofKey: [a.rows[0] key] error: NULL]);
   CHECK(until(^{ return [passwordOf(b, @"Mail") isEqual: @"Second-2"]; }));
   CHECK([start timeIntervalSinceNow] > -2);
-  fprintf(stderr, "the other computer showed it after %.0f ms\n", -[start timeIntervalSinceNow] * 1000);
+  fprintf(stderr, "the other device showed it after %.0f ms\n", -[start timeIntervalSinceNow] * 1000);
   add(b, @{@(VKFieldTitle): @"Bank", @(VKFieldPassword): @"Third-3"});
   CHECK(until(^{ return [passwordOf(a, @"Bank") isEqual: @"Third-3"]; }));
 

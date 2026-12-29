@@ -178,9 +178,9 @@ struct ServerScreen: View {
             }
             .buttonStyle(CroButton())
         }
-        FactRow(title: "Your code", under: s.personCode) {
+        FactRow(title: "Your sharing code", under: s.personCode) {
             Button("Show…") { mine = s.personCode }.buttonStyle(CroButton())
-            Button("Copy") { _ = vault.copy(text: s.personCode, name: "Your code") }.buttonStyle(CroButton())
+            Button("Copy") { _ = vault.copy(text: s.personCode, name: "Your sharing code") }.buttonStyle(CroButton())
         }
         Sentence("Others on this server need it to let you into a vault. Read it to them yourself. It isn’t secret.")
         if vault.servers.count > 1 {

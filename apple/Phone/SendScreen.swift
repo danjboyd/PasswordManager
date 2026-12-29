@@ -142,7 +142,9 @@ struct SendSheet: View {
         if key != nil {
             HStack(spacing: 12) {
                 Button("Type it instead") { words = ""; step = .large }.buttonStyle(CroButton())
-                Text("For a computer with no internet").font(Look.text(14, .regular, .footnote)).foregroundStyle(Look.quiet)
+                if let key, vault.server(of: key) != nil {
+                    Text("For a computer with no internet").font(Look.text(14, .regular, .footnote)).foregroundStyle(Look.quiet)
+                }
             }
         }
     }
@@ -163,7 +165,7 @@ struct SendSheet: View {
     @ViewBuilder private func choose(_ s: VKServer) -> some View {
         let all = vault.toSend(on: s, search: wanted)
 
-        TextField("Search", text: $sending.wanted, prompt: Text("Search")).autocorrectionDisabled()
+        TextField("Search", text: $sending.wanted, prompt: Text("Search").foregroundStyle(Look.quiet)).autocorrectionDisabled()
             .textInputAutocapitalization(.never).croField(focused: false).accessibilityIdentifier("send-search")
         if all.isEmpty { quiet("No password on \(s.title) matches.") }
         LazyVStack(spacing: 0) {

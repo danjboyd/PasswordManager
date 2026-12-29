@@ -143,7 +143,7 @@ struct FirstScreen: View {
 
     private func waiting(_ code: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            heading("Type this on your other device", "In its settings, choose Let a computer in. The code works once, for 10 minutes.")
+            heading("Type this on your other device", "In its settings, choose Let a device in. The code works once, for 10 minutes.")
             Text(code).font(.system(.title3, design: .monospaced)).foregroundStyle(Look.ink).textSelection(.disabled)
             Button("Stop") { vault.stopPairing() }.buttonStyle(CroButton())
         }

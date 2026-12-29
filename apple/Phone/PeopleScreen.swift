@@ -47,9 +47,9 @@ struct VaultsScreen: View {
                     Button("New vault…") { make(on) }.buttonStyle(CroButton())
                 }
                 ForEach(on, id: \.key) { s in
-                    FactRow(title: on.count > 1 ? "Your code on \(s.title)" : "Your code", under: s.personCode) {
+                    FactRow(title: on.count > 1 ? "Your sharing code on \(s.title)" : "Your sharing code", under: s.personCode) {
                         Button("Show…") { mine = s.personCode }.buttonStyle(CroButton())
-                        Button("Copy") { _ = vault.copy(text: s.personCode, name: "Your code") }.buttonStyle(CroButton())
+                        Button("Copy") { _ = vault.copy(text: s.personCode, name: "Your sharing code") }.buttonStyle(CroButton())
                     }
                 }
                 Sentence("Someone who wants to let you into a vault asks you for it. Show it or read it to them yourself. It isn’t secret.")
@@ -78,7 +78,7 @@ struct PeopleScreen: View {
     @State private var words = ""
 
     private var vault: VKVault { model.vault }
-    private static let ask = "Ask them for their code, under Vaults in their Vault, and scan it from their screen or have them read it to you. Don’t take it from an email: whoever sent it could be someone else."
+    private static let ask = "Ask them for their sharing code. In their Vault it’s under Vaults, and on an iPhone in Settings, under Vaults and people. Scan it from their screen or have them read it to you. Never take it from an email, because whoever sent it could be someone else. And never ask for a one-time code or a recovery code: those are secret."
 
     var body: some View {
         Page(from: from, back: back) {
@@ -112,7 +112,7 @@ struct PeopleScreen: View {
             }
         }
         if let company = v.recovery {
-            FactRow(title: "Your company can recover this vault", under: "It takes two people, and everyone here sees it") {
+            FactRow(title: "Your company can recover this vault", under: "Two of its administrators together can let someone in") {
                 if v.isOwner { Button("Stop…") { stop(company, v) }.buttonStyle(CroButton()).disabled(!works) }
             }
         }
@@ -133,17 +133,17 @@ struct PeopleScreen: View {
 
     private func add(_ v: VKVaultInfo, _ text: String, _ typed: [String]) {
         form = Typing(title: "Add someone to \(v.name)", text: text,
-                    fields: [.init(label: "Their code", text: typed[0], scans: true), .init(label: "Their name", text: typed[1], capitals: true)],
-                    either: ["Can use it", "Owner"], go: "Add") { t, i in
+                    fields: [.init(label: "Their sharing code", text: typed[0], scans: true), .init(label: "Their name", text: typed[1], capitals: true)],
+                    either: ["Can use and change", "Owner"], go: "Add") { t, i in
             vault.letIn(person: t[0], name: t[1], owner: i == 1, vault: v.key) { why in
                 model.look()
                 // What was typed stays, with what's wrong with it.
-                if why.isEmpty { vault.tell("\(t[1]) can now use \(v.name).") } else if vault.isUnlocked { add(v, why, t) }
+                if why.isEmpty { vault.tell("\(t[1]) can now use \(v.name).") } else if vault.isUnlocked { add(v, why + "\n\n" + Self.ask, t) }
             }
         }
     }
 
-    private static let about = "Two administrators can then let someone in, who can read everything in it. Everyone in the vault sees that. Whoever has two pieces and also the server’s data can read it without anyone seeing."
+    private static let about = "Your company split its recovery key into pieces, and gave them to its administrators. Any two of them can then let someone in, who can read everything in the vault. Everyone in it sees that. Two who also have the server’s data could read it without anyone seeing."
 
     /// Its pieces are made and used in Vault for Linux or Windows.
     private func allow(_ v: VKVaultInfo, _ text: String, _ typed: String) {
@@ -151,13 +151,13 @@ struct PeopleScreen: View {
                     fields: [.init(label: "The code on the pieces", text: typed, scans: true)], go: "Allow it") { t, _ in
             vault.allowCompany(code: t[0], vault: v.key) { why in
                 model.look()
-                if why.isEmpty { vault.tell("Your company can recover \(v.name) now.") } else if vault.isUnlocked { allow(v, why, t[0]) }
+                if why.isEmpty { vault.tell("Your company can recover \(v.name) now.") } else if vault.isUnlocked { allow(v, why + "\n\n" + Self.about, t[0]) }
             }
         }
     }
 
     private func name(_ p: VKPerson) {
-        form = Typing(title: "Name this person", text: "Only you see it. Their code is \(p.code).",
+        form = Typing(title: "Name this person", text: "Only you see it. Their sharing code is \(p.code).",
                     fields: [.init(label: "Name", capitals: true)], go: "Keep") { t, _ in
             _ = vault.call(person: p.code, name: t[0])
             model.look()

@@ -128,12 +128,12 @@
           problem = @"Sign in at work again to keep syncing. Your passwords here still open.";
         if (_state == VKSyncStopped)
           problem = @"The server no longer lets this " VK_HERE @" in. Either it was removed from"
-            @" your list of computers, or the server’s administrator turned your account"
+            @" your list of devices, or the server’s administrator turned your account"
             @" off. Your passwords are still here.";
         break;
       case VAULT_REMOVED:
         _state = VKSyncStopped;
-        problem = @"This " VK_HERE @" was removed from your list of computers, so it gets no more"
+        problem = @"This " VK_HERE @" was removed from your list of devices, so it gets no more"
           @" changes. What it already has is still here.";
         break;
       case VAULT_BAD_SERVER:
@@ -484,7 +484,7 @@
   } done: ^(NSError *error) {
     if ([error code] == VAULT_WRONG_KEY || [error code] == VAULT_BAD_ARGUMENT)
       error = [NSError errorWithDomain: VKErrorDomain code: [error code] userInfo:
-        @{NSLocalizedDescriptionKey: @"That isn’t a whole code. Check it on the other computer."}];
+        @{NSLocalizedDescriptionKey: @"That isn’t a whole code. Check it on the other device."}];
     done(error == nil ? [[VKAsking alloc] initWithAsking: a] : nil, error);
   }];
 }

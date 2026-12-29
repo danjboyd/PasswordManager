@@ -207,7 +207,7 @@ people(VKVaultInfo *v)
 
 - (void) showCodeOn: (VKServer *)server
 {
-  [self showCode: server.personCode titled: @"Your code" text: @"Someone who wants to share with you scans it with"
+  [self showCode: server.personCode titled: @"Your sharing code" text: @"Someone who wants to share with you scans it with"
     @" the iPhone app, or you read it out to them. It isn’t secret."];
 }
 
@@ -285,7 +285,7 @@ people(VKVaultInfo *v)
   if (v.recovery != nil)
     {
       l = [self person: @"Your company can recover this vault"
-                 under: @"It takes two people, and everyone here sees it"];
+                 under: @"Two of its administrators together can let someone in"];
       if (v.isOwner)
         [[self on: l button: @"second" title: @"Stop…" action: @selector(removePerson:)
                tag: (NSInteger)[shown count]] setEnabled: server];
@@ -328,7 +328,7 @@ people(VKVaultInfo *v)
   if (p == nil)
     return;
   [self.personNameField setStringValue: p.hasName ? p.name : @""];
-  [self.namePersonDialog setText: [NSString stringWithFormat: @"Only you see it. Their code is %@.",
+  [self.namePersonDialog setText: [NSString stringWithFormat: @"Only you see it. Their sharing code is %@.",
     p.code]];
   [self ask: self.namePersonDialog first: self.personNameField then: ^{
     NSError *error = nil;
@@ -356,8 +356,9 @@ people(VKVaultInfo *v)
   return NO;
 }
 
-static NSString *const askForCode = @"Ask them to choose Vaults, then Your code, and to read it"
-  @" to you. Don’t take it from an email: whoever sent it could be someone else.";
+static NSString *const askForCode = @"Ask them for their sharing code. In their Vault it’s under Vaults, and on"
+  @" an iPhone in Settings, under Vaults and people. Have them read it to you. Never take it from an email, because"
+  @" whoever sent it could be someone else. And never ask for a one-time code or a recovery code: those are secret.";
 
 - (IBAction) letSomeoneIn: (id)sender
 {
@@ -390,7 +391,7 @@ static NSString *const askForCode = @"Ask them to choose Vaults, then Your code,
       /* What was typed stays, with what's wrong with it. */
       else if ([TRDialog shownDialogForWindow: self->_window] == nil
                && [self->_panel isEqual: @"people"] && [self->_panelVault isEqual: v.key])
-        [self askForSomeone: [error localizedDescription]];
+        [self askForSomeone: [NSString stringWithFormat: @"%@\n\n%@", [error localizedDescription], askForCode]];
       else
         (void)[self check: NO error: error];
       [self rebuildLater];

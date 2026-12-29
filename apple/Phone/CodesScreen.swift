@@ -58,7 +58,7 @@ struct CodesScreen: View {
     private var field: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass").foregroundStyle(Look.quiet).accessibilityHidden(true)
-            TextField("Search the codes", text: Binding(get: { search }, set: { search = $0; look(); vault.userIsHere() }))
+            TextField("Search the codes", text: Binding(get: { search }, set: { search = $0; look(); vault.userIsHere() }), prompt: Text("Search the codes").foregroundStyle(Look.quiet))
                 .focused($typing).secretTyping().submitLabel(.search).accessibilityIdentifier("code-search")
             if !search.isEmpty {
                 Button { search = ""; look() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Look.quiet) }
