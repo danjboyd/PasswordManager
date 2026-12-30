@@ -10,9 +10,11 @@
 #endif
 
 static int failures;
+static NSError *lastOne;        /* how the last call in the background ended */
 
 #define CHECK(ok) do { if (!(ok)) { failures++; \
-  fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #ok); } } while (0)
+  fprintf(stderr, "%s:%d: %s (last error: %ld %s)\n", __FILE__, __LINE__, #ok, \
+          (long)[lastOne code], [[lastOne localizedDescription] UTF8String] ?: "none"); } } while (0)
 #define SAME(a, b) do { NSString *x = (a), *y = (b); if (![x isEqual: y]) { failures++; \
   fprintf(stderr, "%s:%d: \"%s\" isn't \"%s\"\n", __FILE__, __LINE__, \
           [x UTF8String], [y UTF8String]); } } while (0)
@@ -24,7 +26,7 @@ await(void (^start)(VKDone))
   __block BOOL done = NO;
   __block NSError *error = nil;
 
-  start(^(NSError *e) { error = e; done = YES; });
+  start(^(NSError *e) { error = lastOne = e; done = YES; });
   while (!done)
     [[NSRunLoop currentRunLoop] runMode: NSDefaultRunLoopMode
                              beforeDate: [NSDate dateWithTimeIntervalSinceNow: 0.05]];
