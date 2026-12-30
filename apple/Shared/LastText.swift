@@ -12,7 +12,7 @@ enum LastText {
         follows = NotificationCenter.default.addObserver(forName: .VKVaultDidLock, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 replace()
-                Suggestions.clear()
+                KeyboardMemory.clear()
                 // The screens with the entries are taken down after this.
                 Task { for _ in 0 ..< 2 { try? await Task.sleep(for: .milliseconds(700)); replace() } }
             }
@@ -33,7 +33,7 @@ enum LastText {
 /// nobody sees gets the keyboard and gives it back, more often than iOS keeps
 /// suggestions. It brings no keys to the screen.
 @MainActor
-enum Suggestions {
+enum KeyboardMemory {
     /// The app's window. The filling extension has none to give, and ends soon.
     static var window: (() -> UIWindow?)?
     /// Whether the vault is open again.

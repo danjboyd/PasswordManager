@@ -275,8 +275,8 @@ final class Model: ObservableObject {
             Copied.put(secret)
             return true
         }
-        Suggestions.window = { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
-        Suggestions.isOpen = { [weak vault] in vault?.isUnlocked ?? false }
+        KeyboardMemory.window = { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
+        KeyboardMemory.isOpen = { [weak vault] in vault?.isUnlocked ?? false }
         let center = NotificationCenter.default
         for name in [NSNotification.Name.VKVaultDidChange, .VKVaultDidLock] {
             center.addObserver(forName: name, object: vault, queue: .main) { [weak self] _ in
