@@ -240,18 +240,20 @@ look(const char *when, int only)
             continue;
           total += got;
           for (size_t j = 0; j < got; j++)
+            /* Without the last three letters: what keeps text letter by letter
+             * may lack them. */
             for (int i = 0; i < count; i++)
               for (size_t wide = 1; wide <= 2; wide++)
                 {
                   size_t k = 0;
                   block *b;
 
-                  if ((buffer[j] ^ 0x55) != words[i][0] || j + lengths[i] * wide > got)
+                  if ((buffer[j] ^ 0x55) != words[i][0] || j + (lengths[i] - 3) * wide > got)
                     continue;
-                  while (k < lengths[i] && (buffer[j + k * wide] ^ 0x55) == words[i][k]
+                  while (k < lengths[i] - 3 && (buffer[j + k * wide] ^ 0x55) == words[i][k]
                          && (wide == 1 || buffer[j + k * 2 + 1] == 0))
                     k++;
-                  if (k < lengths[i] || (j >= piece - 512 && got == piece))
+                  if (k < lengths[i] - 3 || (j >= piece - 512 && got == piece))
                     continue;
                   sum += only < 0 || only == i;
                   b = holding(p + j);

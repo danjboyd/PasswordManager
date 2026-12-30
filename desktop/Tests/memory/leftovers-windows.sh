@@ -15,7 +15,7 @@ for w in "$@"; do
 done
 turned=${turned#,}
 }
-turn "${words[@]}"
+turn "${words[@]%???}"
 clang -O2 -Wall -o "$T/scan.exe" "$here/scan-windows.c" || exit 2
 printf 'title,username,password,url,notes\n%s,%s,%s,https://%s,%s\n' \
   "${words[1]}" "${words[2]}" "${words[0]}" "${words[3]}" "${words[4]}" >"$T/in.csv"
@@ -77,13 +77,13 @@ done
 key=$(printf Planted-Code-juliet7 | base32 | tr -d '=\r\n'); text=$(printf Planted-Code-kilo-99 | base32 | tr -d '=\r\n')
 type "^+t" 2; ps picture "$(cygpath -w "$here/../code.png")"; ps click 857,371; sleep 3; ps shot "$P\\37-memory-codes-picture.png"
 ps text "otpauth://totp/Planted%20Text:someone?secret=$text"; ps click 857,213; sleep 3; ps shot "$P\\38-memory-codes.png"
-turn "$key" "$text" Planted-Code-juliet7 Planted-Code-kilo-99; type "^l" 4; look
+turn "${key%???}" "${text%???}" Planted-Code-juli Planted-Code-kilo; type "^l" 4; look
 if grep -q '^word' "$T/found"; then echo "FAIL how to make a code is left after locking"; head -40 "$T/found"; bad=1
 elif grep -q '^looked at [1-9]' "$T/found"; then echo "ok   how to make a code is gone"
 else echo "FAIL it couldn't look"; cat "$T/found"; bad=1; fi
 words+=("$key" "$text")
 # A wrong passphrase is often the right one with a slip in it.
-type "^l" 4; slip=Planted-Mistyped-india; turn "$slip"
+type "^l" 4; slip=Planted-Mistyped-india; turn "${slip%???}"
 for eye in shown hidden; do
   type "$slip" 1; [ $eye = shown ] && type "{TAB} " 1
   look; grep -q '^word 0' "$T/found" || { echo "FAIL a wrong passphrase isn't found while it's there ($eye)"; bad=1; }
@@ -95,7 +95,7 @@ for eye in shown hidden; do
 done
 # A recovery code opens everything, so a typed one matters more than a password.
 type "{TAB}{TAB}{TAB} " 2; type "$code{TAB}${words[5]}{TAB}${words[5]}" 1; ps shot "$P\\34-memory-code.png"
-turn "$code"; look
+turn "${code%???}"; look
 grep -q '^word 0' "$T/found" || { echo "FAIL the recovery code isn't found while it's shown"; bad=1; }
 type "{ENTER}" 7; ps shot "$P\\35-memory-recovered.png"; type "^l" 4; look
 if grep -q '^word' "$T/found"; then echo "FAIL the recovery code is left after locking"; head -40 "$T/found"; bad=1

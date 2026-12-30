@@ -72,7 +72,7 @@ runs one.
 | Importing twice makes no duplicates | Test | `csv_in_and_out`, `core/convert/tests/codes.rs` |
 | A counting code is stored before it's given, and never given twice | Test | `codes_from_an_authenticator_app`, `VaultKit/Tests/test.m` |
 | IDs of imported entries depend on a key of the vault | Test | `an_id_tells_nothing_about_what_was_imported` |
-| Vault loads only parts of its installation or the system's | Test, in part | `desktop/Tests/alone/alone.sh` on Linux. **Gap:** Windows |
+| Vault loads only parts of its installation or the system's | Test | `desktop/Tests/alone/alone.sh` on Linux, `desktop/Tests/alone/parts-windows.sh` on Windows |
 | How to make a code isn't on the codes screen, and is gone after locking | Test | `desktop/Tests/memory/leftovers.sh`, `mac/Tests/leftovers.sh` |
 | The help says what a code beside its password doesn't protect against | Test | `desktop/Tests/keys/keys.py` |
 | A Rust panic doesn't cross the C interface | Test, in part | Every call goes through `catch_unwind` (`core/ffi/src/lib.rs`). Fuzzing reaches the readers behind it, not each call |

@@ -38,13 +38,13 @@ for how in memory exception; do
   sleep 2; mkdir -p "$(dirname "$1")/pictures"; cp "$new" "$(dirname "$1")/pictures/crash-$how.ips"
   /usr/bin/log show --last 3m --info --debug --predicate "process == \"$(basename "$1")\" OR process == \"ReportCrash\"" >"$T/syslog" 2>/dev/null
   echo "      crash ($how): a report of $(wc -c <"$new") bytes, $(wc -l <"$T/syslog") lines in the log"
-  for w in "${words[@]}"; do
+  for w in "${words[@]%???}"; do
     for f in "$new" "$T/syslog"; do
       if tr -d '\000' <"$f" | grep -qaF -- "$w"; then echo "FAIL “$w” is in $(basename "$f") after a crash"; bad=1; fi
     done
   done
 done
-for w in "${words[@]}"; do
+for w in "${words[@]%???}"; do
   if grep -rlaF -- "$w" "$T/home" "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Preferences" \
     "$HOME/Library/Saved Application State" "$HOME/Library/Caches" 2>/dev/null; then
     echo "FAIL “$w” is in a file"; bad=1
