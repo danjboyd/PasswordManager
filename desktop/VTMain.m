@@ -42,7 +42,7 @@ static NSString *const draftKey = @"draft";
 
 - (void) screenDidAppear
 {
-  /* Trellis 0.13.4 forgets that they have no background of their own. */
+  /* Trellis forgets that they have no background of their own. */
   [_list setDrawsBackground: NO];
   [_cardScroll setDrawsBackground: NO];
   [_list setDataSource: self];

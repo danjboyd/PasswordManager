@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 env:
   GNUSTEP: https://github.com/danjboyd/gnustep-cli-new/releases/download/v0.1.16
-  TRELLIS: 4f45cfa78c0c85f8f8da49ee16ba7cd8d2cfb445   # v0.13.4
+  TRELLIS: cbaaf2e02a6da534cc64d2301070bc69a7900d67   # v0.13.7
   CROMATICA: 5280b3a
 jobs:
   command:
@@ -108,7 +108,7 @@ jobs:
       - name: Trellis
         if: "!cancelled()"
         run: |
-          . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/gnustep-trellis.git ../trellis; cd ../trellis; git checkout -q $TRELLIS; git apply "$OLDPWD/.github/trellis-scale.patch"; make hot_reload=no 2>&1 | tail -30 || true
+          . "$HOME/env.sh"; git clone -q https://github.com/danjboyd/gnustep-trellis.git ../trellis; cd ../trellis; git checkout -q $TRELLIS; git apply "$OLDPWD/.github/trellis-fields.patch"; make hot_reload=no 2>&1 | tail -30 || true
           # Its benchmark tool doesn't link here. The app needs only these.
           ls obj/libTrellis.dll* obj/libTrellisEngine.dll* || ls obj
       - name: gnustep-packager

@@ -49,12 +49,9 @@ wait 1500
 shot 13-locking
 keys {F10}{LEFT}{RIGHT}{DOWN 2}{ENTER}
 wait 1500
-shot 14-versions
-keys {F10}{LEFT}{RIGHT}{DOWN 3}{ENTER}
-wait 1500
-shot 15-dialog
+shot 14-new-code
 keys {ESC}
 keys ^l
 wait 1500
-shot 16-locked
+shot 15-locked
 run Get-Process Vault | Stop-Process; Remove-Item "$d\scale.db*"; $env:VAULT_FILE = $null

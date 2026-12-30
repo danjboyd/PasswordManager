@@ -71,6 +71,28 @@ words(NSView *v, NSMutableArray *all)
     }
 }
 
+/* Fields and buttons that stick out of what they're in, where they're cut off. */
+static void
+cut(NSView *v, NSMutableArray *all)
+{
+  CGFloat bit = 0.1 / [[v window] userSpaceScaleFactor];
+
+  for (NSView *s in [v subviews])
+    {
+      NSRect f = [s frame], b = [v bounds];
+
+      /* GNUstep's toolbar button is a part of a pixel too high at some scales,
+         but draws well inside its frame. */
+      if ([s isHidden] || [NSStringFromClass([s class]) isEqual: @"GSToolbarButton"])
+        continue;
+      if (([s isKindOfClass: [NSButton class]] || ([s isKindOfClass: [NSTextField class]] && [(NSTextField *)s isBezeled]))
+          && !NSIsEmptyRect(f) && !NSContainsRect(NSInsetRect(b, -bit, -bit), f))
+        [all addObject: [NSString stringWithFormat: @"%@ “%@” %@ in %@", NSStringFromClass([s class]),
+          [s tr_accessibilityLabel] ?: @"", NSStringFromRect(f), NSStringFromRect(b)]];
+      cut(s, all);
+    }
+}
+
 @interface Probe : NSObject
 @end
 @implementation Probe
@@ -98,6 +120,8 @@ words(NSView *v, NSMutableArray *all)
   d[@"title"] = [w title] ?: @"";
   d[@"use"] = use;
   d[@"words"] = say;
+  d[@"cut"] = [NSMutableArray array];
+  cut([[w contentView] superview] ?: [w contentView], d[@"cut"]);
   d[@"holder"] = NSStringFromClass([r class]) ?: @"nobody";
   if (r == w && [[[w contentView] superview] respondsToSelector: @selector(identityFocused)]
       && [[[w contentView] superview] identityFocused])

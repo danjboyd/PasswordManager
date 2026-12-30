@@ -18,11 +18,11 @@ shot 02-code
 keys {ENTER}
 wait 6000
 shot 03-printed
-run $global:t = [IO.File]::ReadAllText("C:\walk\printed.txt"); $global:t
-must $global:t -match "Vault recovery code"
-must $global:t -match "([0-9A-Z]{4}-){7}[0-9A-Z]{4}"
-must $global:t -match "It opens your passwords without the passphrase\."
-must $global:t -match "Keep this paper somewhere safe, and show it to nobody\."
+run $global:paper = [IO.File]::ReadAllText("C:\walk\printed.txt"); $global:paper
+must $global:paper -match "Vault recovery code"
+must $global:paper -match "([0-9A-Z]{4}-){7}[0-9A-Z]{4}"
+must $global:paper -match "It opens your passwords without the passphrase\."
+must $global:paper -match "Keep this paper somewhere safe, and show it to nobody\."
 run use Pages
 keys {ENTER}
 wait 8000

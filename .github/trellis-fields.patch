@@ -1,0 +1,76 @@
+diff --git a/Source/Engine/TRLayout.m b/Source/Engine/TRLayout.m
+index 1129c21..fb25be0 100644
+--- a/Source/Engine/TRLayout.m
++++ b/Source/Engine/TRLayout.m
+@@ -1687,6 +1687,8 @@ static TRFloat TRRoundToGrid(TRFloat v, TRFloat scale, BOOL forceCeil, BOOL forc
+   return scaled / scale;
+ }
+ 
++__thread TRSize gTRRoundWithin = { INFINITY, INFINITY };
++
+ void TRRoundTree(TRNode *node, TRFloat parentAbsX, TRFloat parentAbsY, TRFloat scale)
+ {
+   TRRect r = node->_rawFrame;
+@@ -1714,6 +1716,17 @@ void TRRoundTree(TRNode *node, TRFloat parentAbsX, TRFloat parentAbsY, TRFloat s
+               - TRRoundToGrid(absX, scale, NO, text);
+       f.height = TRRoundToGrid(absY + r.height, scale, text && fracH, text && !fracH)
+                - TRRoundToGrid(absY, scale, NO, text);
++      /* The view that holds the tree may end between two points (a toolbar's
++         does at 1.5x). What fills it isn't rounded past that: its edge
++         would be cut off. */
++      if (!text)
++        {
++          TRFloat x = TRRoundToGrid(absX, scale, NO, NO), y = TRRoundToGrid(absY, scale, NO, NO);
++          if (absX + r.width <= gTRRoundWithin.width + 0.0001 && x + f.width > gTRRoundWithin.width)
++            f.width = MAX(0, gTRRoundWithin.width - x);
++          if (absY + r.height <= gTRRoundWithin.height + 0.0001 && y + f.height > gTRRoundWithin.height)
++            f.height = MAX(0, gTRRoundWithin.height - y);
++        }
+       node->_frame = f;
+     }
+   for (TRNode *c in node->_children)
+diff --git a/Source/Engine/TRNode+Internal.h b/Source/Engine/TRNode+Internal.h
+index b6f72ed..ddb6831 100644
+--- a/Source/Engine/TRNode+Internal.h
++++ b/Source/Engine/TRNode+Internal.h
+@@ -146,6 +146,8 @@ TRSize TRLayoutNode(TRNode *node, TRFloat aw, TRFloat ah,
+    effective style changed (and so another pass is needed). */
+ BOOL TRApplyContainerQueries(TRNode *root);
+ 
++/* Where the view that holds the tree ends, while TRRoundTree runs. */
++extern __thread TRSize gTRRoundWithin;
+ void TRRoundTree(TRNode *node, TRFloat parentAbsX, TRFloat parentAbsY, TRFloat scale);
+ /* The stamp of the layout running on this thread (one tree per thread). */
+ NSUInteger TRCurrentLayoutStamp(void);
+diff --git a/Source/Engine/TRNode.m b/Source/Engine/TRNode.m
+index 89ed78f..84784ff 100644
+--- a/Source/Engine/TRNode.m
++++ b/Source/Engine/TRNode.m
+@@ -178,7 +178,10 @@ static void TRClearDirty(TRNode *n)
+       [self _layoutOnceWithAvailableSize: available direction: direction];
+       if (!TRApplyContainerQueries(self)) break;
+     }
++  if (available.width == _rawFrame.width) gTRRoundWithin.width = available.width;
++  if (available.height == _rawFrame.height) gTRRoundWithin.height = available.height;
+   TRRoundTree(self, 0, 0, _pixelScale);
++  gTRRoundWithin = (TRSize){ INFINITY, INFINITY };
+   TRClearDirty(self);
+   TR_TRACE_END("Engine", trace);
+ }
+diff --git a/Source/View/TRBoxView.m b/Source/View/TRBoxView.m
+index 6573d14..618a10f 100644
+--- a/Source/View/TRBoxView.m
++++ b/Source/View/TRBoxView.m
+@@ -3069,7 +3069,11 @@ void TRViewTreeChangedAt(NSView *v);   /* TRLoader.m: the id index */
+       n.context = view;
+       /* A split is measured by its panes but isn't text: on the grid as a
+          box (aimanager-next: a pixel over the next item's border). */
+-      n.roundsAsBox = [view isKindOfClass: [TRSplitView class]];
++      /* A label's width is rounded up, so that its last word isn't cut off.
++         A field with an edge fills its row: rounded up, it stuck out of it
++         by up to a point, and its right edge wasn't drawn (seen at 1.5x). */
++      n.roundsAsBox = [view isKindOfClass: [TRSplitView class]]
++        || ([view isKindOfClass: [NSTextField class]] && [(NSTextField *)view isBezeled]);
+       /* Cell-based controls measure through a per-leaf cache, so live
+          resize mostly does no text measuring (TRTextMeasureCache). The
+          cache holds the view: measuring runs many times a pass, and a
