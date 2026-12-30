@@ -182,7 +182,7 @@ VTIsPicture(NSString *path)
     {
       NSView *l = i < [views count] ? views[i] : [self make: @"code-row"];
 
-      [self fill: l with: rows[i]];
+      [self fillLine: l with: rows[i]];
       if (i >= [views count])
         [lines addSubview: l positioned: NSWindowBelow relativeTo: _codeMore];
       else if (i >= had)
@@ -209,11 +209,11 @@ VTIsPicture(NSString *path)
 {
   NSView *l = [self make: @"code-row"];
 
-  [self fill: l with: c];
+  [self fillLine: l with: c];
   return l;
 }
 
-- (void) fill: (NSView *)l with: (VKCode *)c
+- (void) fillLine: (NSView *)l with: (VKCode *)c
 {
   NSString *under = [_vault subtitleOf: c.row];
   __weak VTMain *me = self;
