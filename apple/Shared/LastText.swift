@@ -56,11 +56,18 @@ enum KeyboardMemory {
             field.inputAssistantItem.leadingBarButtonGroups = []
             field.inputAssistantItem.trailingBarButtonGroups = []
             window.addSubview(field)
+            var got = 0, gave = 0
+            let from = Date()
             for _ in 0 ..< 30 where isOpen?() != true {
-                field.becomeFirstResponder()
+                if field.becomeFirstResponder() { got += 1 }
                 try? await Task.sleep(for: .milliseconds(20))
-                field.resignFirstResponder()
+                if field.resignFirstResponder() { gave += 1 }
             }
+            #if DEBUG
+            if let file = ProcessInfo.processInfo.environment["VAULT_ALONE"] {
+                try? "got \(got), gave \(gave), in \(Date().timeIntervalSince(from)) s, had \(before.map { String(describing: type(of: $0)) } ?? "nothing")".write(toFile: file + ".clear", atomically: true, encoding: .utf8)
+            }
+            #endif
             field.removeFromSuperview()
             // Someone was about to type the passphrase.
             if before?.window != nil { before?.becomeFirstResponder() }

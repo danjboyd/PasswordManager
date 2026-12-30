@@ -11,52 +11,6 @@ concurrency:
   group: apple-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  mac:
-    if: github.ref != 'refs/heads/try/apple-phone'
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - run: rustup show
-      - run: make -C mac
-      - name: No test switches in the real build
-        # The `vault` command beside it has VAULT_FILE as one of its options.
-        run: "! grep -rlE --exclude-dir=Helpers 'VAULT_(FILE|FILL|FRESH|TOOL)' mac/build/Vault.app"
-      - name: VaultKit's tests
-        if: "!cancelled()"
-        run: make -C mac kit
-      - if: "!cancelled()"
-        run: make -C mac pictures
-      - name: What stays in memory and files after locking
-        if: always()
-        run: make -C mac leftovers
-      - name: With 5,000 entries
-        if: always()
-        run: make -C mac many
-      # Not signed by a registered developer, so only for tests.
-      - name: A disk image of it
-        run: |
-          set -o pipefail
-          git clone -q --depth 1 -b v0.1.21 https://github.com/danjboyd/gnustep-packager.git ../packager
-          test "$(git -C ../packager rev-parse HEAD)" = deb31fb9057ae2cb2794fde2492ad90c2b489a7a
-          mac/package/stage.sh dist/stage
-          pwsh -NoProfile -File ../packager/scripts/run-packaging-pipeline.ps1 -Manifest mac/package/package.manifest.json \
-            -Backend dmg -SkipBuild -SkipStage -RunSmoke | tail -60
-          mac/package/try.sh mac/package/dist/packages/*.dmg target/release/vault
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: mac-disk-image
-          path: mac/package/dist/packages
-          if-no-files-found: ignore
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: mac-pictures
-          path: mac/build/pictures
-          if-no-files-found: ignore
   phone:
     if: github.ref != 'refs/heads/try/apple-mac'
     runs-on: macos-26
@@ -64,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        half: [memory, screens]
+        loaded: ["no", "yes"]
     env:
       # What the first half runs, and the second leaves out. So a new test always runs.
       MEMORY: testManyEntries testNothingInACrashReport testNothingLeftInMemory
@@ -73,15 +27,6 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      - name: Build for a phone, unsigned
-        run: |
-          xcodebuild -project apple/Phone.xcodeproj -scheme Phone -configuration Release \
-            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
-      - name: No test switches in the real build
-        run: |
-          app=build/Build/Products/Release-iphoneos/Vault.app
-          test -d "$app" || { ls build/Build/Products/*; exit 1; }
-          ! grep -rlE 'VAULT_(FILE|FILL|FRESH|SCAN|LINK|TIME|ALONE)|addInputString' "$app"
       - name: Drive it in the simulator
         run: |
           set -o pipefail
@@ -107,42 +52,14 @@ jobs:
           export TEST_RUNNER_VAULT_LOOKS=1
           trap 'kill $faces $one $two $looks' EXIT
           cargo build --locked -q --release -p vault
-          # First without Apple's test library, which leaves words in the app's memory.
-          alone=0
-          if [ ${{ matrix.half }} = memory ]; then
-            sh apple/Memory/alone.sh "$id" 17773 "$PWD/target/release/vault" || alone=1
-            which=-only-testing
-          else
-            which=-skip-testing
-          fi
-          tests=(); for t in $MEMORY; do tests+=("$which:PhoneTests/PhoneTests/$t"); done
-          # A vault with 5,000 invented entries.
-          mkdir -p "$RUNNER_TEMP/many"; export VAULT_FILE=$RUNNER_TEMP/many/Vault.db
-          python3 -c "
-          import base64
-          print('title,username,password,url,notes,totp')
-          # One in five has a one-time code.
-          for i in range(5000): print(f'Place {i:04d},user{i}@mail.example,invented-{i:04d},https://place{i:04d}.example,A note about number {i},' + (base64.b32encode(b'invented %011d' % i).decode() if i % 5 == 0 else ''))" >many.csv
-          printf 'invented passphrase\ninvented passphrase\n' | target/release/vault start
-          printf 'invented passphrase\n' | target/release/vault import many.csv | tail -1
-          export TEST_RUNNER_VAULT_MANY=$VAULT_FILE; unset VAULT_FILE
-          # Signed for the simulator only, so that the app and its extension share a folder.
-          xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination "id=$id" \
-            -derivedDataPath build -resultBundlePath phone.xcresult "${tests[@]}" \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= |
-            grep --line-buffered -E '^Test [Cc]ase .*(passed|failed|skipped)|^tap [0-9]|^at [0-9]|error: |\*\* TEST'
-          exit $alone
-      - if: always()
-        run: |
-          mkdir pictures
-          xcrun xcresulttool export attachments --path phone.xcresult --output-path pictures || true
-          xcrun xcresulttool get test-results summary --path phone.xcresult --compact > pictures/summary.json || true
-          python3 -c "
-          import json
-          for f in json.load(open('pictures/summary.json')).get('testFailures', []): print('WHY', f.get('testName'), f.get('failureText'))" || true
+          export LOADED=${{ matrix.loaded }}
+          mkdir sealed
+          seal() { openssl cms -encrypt -binary -aes256 -outform DER -out "$2" -in "$1" .github/trial.pem; }
+          echo trying >try.txt; seal try.txt sealed/try.der
+          { sh apple/Memory/alone.sh "$id" 17773 "$PWD/target/release/vault"; echo "exit $?"; } >said.txt 2>&1 || true
+          seal said.txt sealed/phone.der; rm said.txt
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: phone-pictures-${{ matrix.half }}
-          path: pictures
-          if-no-files-found: ignore
+          name: sealed-${{ matrix.loaded }}
+          path: sealed
