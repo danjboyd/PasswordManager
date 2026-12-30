@@ -12,6 +12,11 @@
 //!   GET /lab/sick              it's out of order, and with /lab/well no longer
 //!   GET /lab/page              a page on another computer waits for a password
 //!   GET /lab/shown             what that page got
+//!
+//! With a second port it also answers there with TLS and a certificate of its own:
+//!
+//!   GET /lab/secure            an invitation to that
+//!   GET /lab/new-certificate   it has another one from now on. Says its fingerprint
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -21,12 +26,14 @@
 #[path = "../../store/tests/support/mod.rs"]
 mod support;
 
+use rustls::pki_types::PrivateKeyDer;
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use support::lab::{Lab, add};
 use vault_model::cbor::Fields;
@@ -58,6 +65,7 @@ struct Send {
 
 struct Small {
     at: String,
+    secure: Option<Secure>,
     lab: Lab,
     people: BTreeMap<&'static str, Session>,
     /// The Family made last: each test makes its own.
@@ -66,6 +74,58 @@ struct Small {
     sick: bool,
     sends: BTreeMap<String, Send>,
     page: Option<(Page, vault_send::Code)>,
+}
+
+/// Where it answers with TLS, with which certificate, and that one's fingerprint.
+struct Secure {
+    at: String,
+    has: Arc<Mutex<(Arc<ServerConfig>, String)>>,
+}
+
+fn certificate() -> (Arc<ServerConfig>, String) {
+    let made = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let cert = made.cert.der().clone();
+    let print = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, &cert);
+    let key = PrivateKeyDer::try_from(made.signing_key.serialize_der()).unwrap();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert], key)
+        .unwrap();
+    (Arc::new(config), hex(print.as_ref()))
+}
+
+/// One question and its answer, which ends when the other side closes.
+fn pass_on(s: TcpStream, config: Arc<ServerConfig>, to: &str) -> std::io::Result<()> {
+    let line = ServerConnection::new(config).map_err(std::io::Error::other)?;
+    let mut s = StreamOwned::new(line, s);
+    let (mut head, mut byte) = (Vec::new(), [0]);
+    while !head.ends_with(b"\r\n\r\n") {
+        s.read_exact(&mut byte)?;
+        head.extend(byte);
+    }
+    let length = String::from_utf8_lossy(&head)
+        .to_lowercase()
+        .lines()
+        .find_map(|l| l.strip_prefix("content-length:")?.trim().parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0; length];
+    s.read_exact(&mut body)?;
+    let mut there = TcpStream::connect(to)?;
+    there.write_all(&head)?;
+    there.write_all(&body)?;
+    let mut some = [0; 16384];
+    loop {
+        let n = there.read(&mut some)?;
+        if n == 0 {
+            s.conn.send_close_notify();
+            return s.flush();
+        }
+        s.write_all(&some[..n])?;
+        s.flush()?;
+    }
 }
 
 fn words(text: impl Into<String>) -> Answer {
@@ -109,6 +169,22 @@ impl Small {
             "invitation" => {
                 let code = self.lab.server.borrow_mut().invite();
                 words(format!("{}#{code}", self.at))
+            }
+            "secure" => {
+                let Some(s) = &self.secure else {
+                    return no(404, "not-found");
+                };
+                let code = self.lab.server.borrow_mut().invite();
+                words(format!("{}#{code}.{}", s.at, s.has.lock().unwrap().1))
+            }
+            "new-certificate" => {
+                let Some(s) = &self.secure else {
+                    return no(404, "not-found");
+                };
+                let new = certificate();
+                let print = new.1.clone();
+                *s.has.lock().unwrap() = new;
+                words(print)
             }
             "person" if more == "Cy" => words(self.person("Cy").person_code()),
             "person" => words(self.person("Bo").person_code()),
@@ -347,8 +423,24 @@ fn serve(s: TcpStream, ask: &Sender<(Request, Sender<Answer>)>, changes: &Atomic
 fn main() {
     let port = std::env::args().nth(1).expect("give a port");
     let listener = TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
+    let secure = std::env::args().nth(2).map(|own| {
+        let has = Arc::new(Mutex::new(certificate()));
+        let (now, to) = (has.clone(), format!("127.0.0.1:{port}"));
+        let listener = TcpListener::bind(format!("127.0.0.1:{own}")).unwrap();
+        std::thread::spawn(move || {
+            for s in listener.incoming().flatten() {
+                let (config, to) = (now.lock().unwrap().0.clone(), to.clone());
+                std::thread::spawn(move || pass_on(s, config, &to));
+            }
+        });
+        Secure {
+            at: format!("https://localhost:{own}"),
+            has,
+        }
+    });
     let mut small = Small {
         at: format!("http://localhost:{port}"),
+        secure,
         lab: Lab::new(),
         people: BTreeMap::new(),
         family: None,

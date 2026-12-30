@@ -373,6 +373,7 @@ def walk():
     narrow()
     if os.environ.get("SMALL_SERVER"):
         with_server()
+        another_certificate()
     print("ok   everything can be done without a mouse" if bad == 0 else f"{bad} things to fix")
 
 
@@ -540,19 +541,62 @@ def press(button, wait=0.5):
     time.sleep(wait)
 
 
+def lab(what, port=17776):
+    """Ask the small server to do something."""
+    for _ in range(50):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/lab/{what}", timeout=20) as r:
+                return r.read().decode()
+        except urllib.error.URLError:
+            time.sleep(0.1)
+    sys.exit("FAIL the small server doesn't answer")
+
+
+def another_certificate():
+    """What answers at a server's address isn't it, or has a new certificate."""
+    running.append(subprocess.Popen([os.environ["SMALL_SERVER"], "17778", "17779"], stdout=subprocess.DEVNULL))
+    menu("Settings", "Server and devices")
+    time.sleep(0.4)
+    press("addServer:")
+    write("Cabin")
+    keys("Return")
+    time.sleep(0.5)
+    press("useInvitation:")
+    tab_to("Invitation")
+    write(lab("secure", 17778))
+    keys("Return")
+    until("connecting with a certificate", "Take it off this computer", 20)
+    until("syncing with a certificate", "Synced", 20)
+    print_ = lab("new-certificate", 17778)
+    press("syncNow:")
+    seen = until("another certificate", "has another certificate than your server had", 20)
+    if "Synced" in seen["words"]:
+        fail("another certificate", "it still says Synced")
+    around("another certificate")
+    press("syncNow:", 3)
+    if "Synced" in look()["words"]:
+        fail("another certificate", "it syncs with it")
+    press("compareCertificate:")
+    said = " ".join(until("comparing", "Is this the right server?", 20)["words"])
+    if print_ not in re.sub(r"\W", "", said).lower():
+        fail("comparing", f"the fingerprint isn't there: {said}")
+    dialog("compare the certificate")
+    if "Synced" in look()["words"]:
+        fail("comparing", "Escape accepts it")
+    press("compareCertificate:")
+    until("comparing again", "Is this the right server?", 20)
+    tab_to("It matches")
+    keys("Return")
+    until("trusting it", "Synced", 20)
+    if any("another certificate" in w for w in look()["words"]):
+        fail("trusting it", "it still warns")
+    around("a server that's trusted again")
+
+
 def with_server():
     """Connecting, sharing, people, company recovery and moving entries."""
     server = subprocess.Popen([os.environ["SMALL_SERVER"], "17776"], stdout=subprocess.DEVNULL)
     running.append(server)
-
-    def lab(what):
-        for _ in range(50):
-            try:
-                with urllib.request.urlopen("http://127.0.0.1:17776/lab/" + what, timeout=20) as r:
-                    return r.read().decode()
-            except urllib.error.URLError:
-                time.sleep(0.1)
-        sys.exit("FAIL the small server doesn't answer")
 
     menu("Settings", "Server and devices")
     time.sleep(0.4)
