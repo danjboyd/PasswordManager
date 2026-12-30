@@ -131,10 +131,18 @@ impl Db {
         let owner = options
             .open(owner_file(path))
             .map_err(|e| Error::Storage(e.to_string()))?;
-        match owner.try_lock() {
-            Ok(()) => {}
-            Err(std::fs::TryLockError::WouldBlock) => return Err(Error::InUse),
-            Err(std::fs::TryLockError::Error(e)) => return Err(Error::Storage(e.to_string())),
+        // A vault that just locked lets go of its file once the last thread is
+        // done with it. SQLite waits for that, so this does too.
+        let start = std::time::Instant::now();
+        loop {
+            match owner.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) if start.elapsed() < WAIT_FOR_OTHERS => {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                Err(std::fs::TryLockError::WouldBlock) => return Err(Error::InUse),
+                Err(std::fs::TryLockError::Error(e)) => return Err(Error::Storage(e.to_string())),
+            }
         }
         let mut db = Self::configure_as(c, "NORMAL", WAIT_FOR_OTHERS)?;
         db.1 = Some(owner);

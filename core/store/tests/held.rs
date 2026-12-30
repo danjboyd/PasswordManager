@@ -118,3 +118,19 @@ fn it_reads_beside_the_app_and_changes_nothing() {
     drop(r);
     assert_eq!(std::fs::read(&path).unwrap(), before);
 }
+
+/// A vault that was locked while a thread still used it is let go of a moment
+/// later. Whoever unlocks it right away waits for that.
+#[test]
+fn a_file_that_is_let_go_of_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v.db");
+    drop(Db::create(&path, |_| Ok(())).unwrap());
+    let first = Db::open_shared(&path).unwrap();
+    let still = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        drop(first);
+    });
+    Db::open_shared(&path).unwrap();
+    still.join().unwrap();
+}

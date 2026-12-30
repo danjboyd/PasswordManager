@@ -755,6 +755,19 @@ On Linux a letter in the search took 260 ms of processor time on the screen with
 - **On GitHub's Windows machine:** opening takes 1.7 s of processor time and 112 MB, the list 41 ms for each letter, and the codes 143 ms for each letter with 138 MB. The codes are over the 50 ms of the spec there, and just over it on Linux (56 ms).
 - **Then the lines were kept.** A letter of a search now fills the 25 lines that are there with other entries, and lines that wait hold no names. That's 27 ms for each letter on Linux and 25 ms on GitHub's Windows machine. The keyboard test checks that a line that held another entry copies and opens the new one.
 
+## Locking, right before and right after (Dec 29, 2026)
+
+- **Unlocking straight after a lock could fail on a Mac** with "open in another program". A thread that's using the vault when it locks lets go of it some milliseconds later. SQLite waits for that, but the lock file beside the vault didn't. Now it waits up to two seconds too.
+- **A file that's chosen after Vault locked does nothing.** On Linux and Windows a KeePass file asked for its password then, in front of the locked screen. The Windows walk locks Vault behind Windows' own file window.
+
+## The command on Windows (Dec 29, 2026)
+
+`.github/windows-walk/command.ps1` goes through it in PowerShell 7, PowerShell 5.1, cmd and a window of its own, with umlauts everywhere.
+
+- **A new passphrase must be UTF-8 text.** cmd pipes "ü" in an alphabet from DOS, and a vault started with that never opened for anyone who typed the same words. An old vault with such a passphrase still opens.
+- **PowerShell 5.1 pipes "?" for "ü"** and the command can't tell. The README says what to set first. What's typed when it asks is right everywhere.
+- **Notes keep plain line ends** when Windows pipes them.
+
 ## Text drawn over itself on scaled screens (Dec 29, 2026)
 
 At every scale but 100, 150 and 200%, letters on the codes screen got bolder with each second, and on Windows the seconds stood on top of each other.
