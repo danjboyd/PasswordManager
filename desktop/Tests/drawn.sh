@@ -48,6 +48,6 @@ for s in $scales; do
   awk -v t="$tall" -v b="$base" -v s="$s" 'BEGIN { exit !(t >= b * s - 1.5 && b >= 8) }'; say $? "$s: a typed p is seen to its foot ($tall dots high, $base at 1)"
 done
 [[ -n ${1:-} ]] && for s in $scales; do for t in first then typed; do cp "$all/$s/$t.png" "$1/$s-$t.png"; done; done
-rm -r -- "$all"
+if [[ $bad == 0 ]]; then rm -r -- "$all"; else echo "The pictures are in $all"; fi
 [[ $bad == 0 ]] && echo "drawn: all checks passed"
 exit $bad
