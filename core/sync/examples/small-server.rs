@@ -4,7 +4,7 @@
 //!
 //!   small-server PORT
 //!   GET /lab/invitation        an invitation
-//!   GET /lab/person            Bo's code, to let him into a vault
+//!   GET /lab/person            Bo's code, to let him into a vault. With ?Cy, Cy's
 //!   GET /lab/family?CODE       Bo shares a vault called Family with CODE
 //!   GET /lab/rescue            the company lets Cy into that vault
 //!   GET /lab/sees              the titles of what Bo can read
@@ -110,6 +110,7 @@ impl Small {
                 let code = self.lab.server.borrow_mut().invite();
                 words(format!("{}#{code}", self.at))
             }
+            "person" if more == "Cy" => words(self.person("Cy").person_code()),
             "person" => words(self.person("Bo").person_code()),
             "family" => {
                 let bo = self.person("Bo");

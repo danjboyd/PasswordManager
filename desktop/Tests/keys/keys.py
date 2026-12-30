@@ -15,6 +15,7 @@ import base64
 import hmac
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -43,6 +44,25 @@ env = dict(os.environ, DISPLAY=":" + os.read(out, 9).decode().strip(), HOME=home
            LD_LIBRARY_PATH=TRELLIS + "/obj:" + os.environ.get("LD_LIBRARY_PATH", ""))
 for gone in ("WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
     env.pop(gone, None)
+# A printer: what it's given is on the "paper", until it's "broken". Linked
+# without libraries, because a script's shell would load the probe too.
+os.mkdir(home + "/bin")
+subprocess.run(["clang", "-static", "-Wall", "-Werror", "-x", "c", "-", "-o", home + "/bin/lp"], check=True, text=True,
+               input=f"""#include <stdio.h>
+#include <unistd.h>
+int main(void)
+{{
+  char b[4096];
+  size_t n;
+  FILE *f = access("{home}/broken", F_OK) == 0 ? NULL : fopen("{home}/paper.new", "w");
+  if (f == NULL)
+    return 1;
+  while ((n = fread(b, 1, sizeof b, stdin)) > 0)
+    fwrite(b, 1, n, f);
+  return fclose(f) != 0 || rename("{home}/paper.new", "{home}/paper") != 0;
+}}
+""")
+env["PATH"] = home + "/bin:" + env["PATH"]
 running = [screen]
 if os.environ.get("WM"):
     running.append(subprocess.Popen([os.environ["WM"]], env=env, stderr=subprocess.DEVNULL))
@@ -201,6 +221,17 @@ def dialog(name, *said):
         fail(name, "Escape doesn't close it")
 
 
+def paper(where, *words):
+    """What was printed. It has to say all of this."""
+    with open(home + "/paper") as f:
+        said = f.read()
+    os.unlink(home + "/paper")
+    for w in words:
+        if w not in said:
+            fail(where, f"the paper doesn't say “{w}”: {said}")
+    return said
+
+
 def walk():
     until("start", "Your passwords, on your computer")
     around("first screen")
@@ -225,8 +256,23 @@ def walk():
     around("ways back")
     tab_to("makeCode:")
     keys("Return")
-    until("a recovery code", "Write", 20)
+    for _ in range(200):
+        shown = [w for w in look()["words"] if re.fullmatch(r"([0-9A-Z]{4}-){7}[0-9A-Z]{4}", w)]
+        if shown:
+            break
+        time.sleep(0.1)
+    else:
+        sys.exit("FAIL a recovery code never came")
     around("the code")
+    tab_to("printCode:")
+    keys("Return")
+    until("printing", "Sent to your printer.")
+    paper("the code on paper", "Vault recovery code", shown[0], "without the passphrase", "show it to nobody")
+    open(home + "/broken", "w").close()
+    tab_to("printCode:")
+    keys("Return")
+    until("a broken printer", "It couldn’t be printed.")
+    os.unlink(home + "/broken")
     tab_to("finish:")
     keys("Return")
     until("the list", "No passwords yet")
@@ -566,10 +612,26 @@ def with_server():
     said = until("a company's key", "Piece 1 of 3", 20)["words"]
     code = said[said.index("Code") + 1]
     around("a piece")
+
+    def printed(n):
+        """The piece on paper, which is the one that's shown."""
+        said = until("a piece", f"Piece {n} of 3")["words"]
+        tab_to("Print it")
+        keys("space")
+        until("printing a piece", "It’s sent to your printer.")
+        text = paper(f"piece {n} on paper", f"piece {n} of 3", code, "Any two pieces", "show it to nobody")
+        piece = text.split("Piece\n", 1)[1].split("\n\n", 1)[0].split()
+        if " ".join(piece) not in " ".join(" ".join(said).split()):
+            fail(f"piece {n} on paper", "it isn't what the screen shows")
+        until("the same piece again", f"Piece {n} of 3")
+        return " ".join(piece)
+
+    one = printed(1)
     keys("Return")
     until("the next piece", "Piece 2 of 3")
     keys("Return")
     until("the last piece", "Piece 3 of 3")
+    three = printed(3)
     keys("Return")
     until("the company's code", "The code on every piece")
     around("the company's code")
@@ -583,6 +645,35 @@ def with_server():
     until("allowing it", "Your company can recover Invented family now.", 20)
     press("useCompany:")
     dialog("use the company's key")
+
+    # Two administrators type what's on their papers, and let someone in.
+    press("useCompany:")
+    write(code)
+    keys("Tab")
+    write(one[:-1])
+    keys("Return")
+    until("a mistake in a piece", "That isn’t a whole piece.")
+    keys("ctrl+a")
+    write(one)
+    keys("Return")
+    until("the second administrator", "The second administrator")
+    around("the second administrator")
+    if one in " ".join(look()["words"]):
+        fail("the second administrator", "sees the first one's piece")
+    tab_to("Piece")
+    write(three)
+    keys("Return")
+    until("both pieces", "Choose whose vaults", 20)
+    around("whose vaults")
+    tab_to("The code of who gets in")
+    write(lab("person?Cy"))
+    keys("Return")
+    until("before letting someone in", "will be an owner of: Invented family")
+    around("before letting someone in")
+    if look()["dialog"]:
+        tab_to("Let them in")
+        keys("space")
+    until("letting someone in", "They’re in.", 20)
 
     # Into the vault, by the menu.
     menu("Show", "All passwords")
@@ -606,12 +697,14 @@ def with_server():
     press("showPeople:")
     press("removePerson:")
     around("remove someone")
-    tab_to("Remove Bo Invented")
+    # Bo or Cy: they're listed by code, and Cy has no name here.
+    bo = any("Bo Invented" in w for w in look()["words"])
+    tab_to("Remove Bo Invented" if bo else "Remove them")
     keys("Return")
     if not look()["dialog"]:
         fail("remove someone", "Return is enough to do it")
     keys("space")
-    until("removing someone", "Bo Invented could see", 20)
+    until("removing someone", "Bo Invented could see" if bo else "could see", 20)
     around("what they could see")
 
 

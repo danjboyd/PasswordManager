@@ -1090,8 +1090,9 @@ mod tests {
         }
     }
 
-    /// Something that has the session while it waits for that server.
-    fn stuck(path: &Path) -> (VaultSession, std::thread::JoinHandle<bool>) {
+    /// Something that has the session while it waits for that server. It says
+    /// when it gave up, if it did.
+    fn stuck(path: &Path) -> (VaultSession, std::thread::JoinHandle<Option<Instant>>) {
         let s = Session::create(path, b"invented", "Test", Cost::MINIMUM).unwrap();
         let s = VaultSession::new(path, s).map_err(|_| ()).unwrap();
         let server = VaultServer {
@@ -1105,7 +1106,7 @@ mod tests {
             let mut line = server.patient(Silent(tell));
             let _s = server.session.open().unwrap();
             let r = line.send("GET", "/v1/vaults", None, None);
-            matches!(r, Err(Error::Offline(_)))
+            matches!(r, Err(Error::Offline(_))).then(Instant::now)
         });
         asked.recv_timeout(Duration::from_secs(5)).unwrap();
         (s, t)
@@ -1145,8 +1146,9 @@ mod tests {
             vault_session_free_keeping(Box::into_raw(Box::new(s)), c"draft".as_ptr(), draft);
         }
         assert!(start.elapsed() < Duration::from_millis(40));
-        assert!(busy.join().unwrap());
-        assert!(start.elapsed() < Duration::from_millis(500));
+        // Not when the draft was written: a disk can take a second for that.
+        let gave_up = busy.join().unwrap().unwrap();
+        assert!(gave_up - start < Duration::from_millis(500));
         // Nothing is left of it, and the draft is in the file.
         assert!(held(&shared.session).is_none());
         let s = Locked::open(&path).unwrap().unlock(b"invented");
@@ -1161,6 +1163,6 @@ mod tests {
         let start = Instant::now();
         assert!(s.0.open().unwrap().list().is_empty());
         assert!(start.elapsed() < Duration::from_secs(4));
-        assert!(busy.join().unwrap());
+        assert!(busy.join().unwrap().is_some());
     }
 }
