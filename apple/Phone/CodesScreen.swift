@@ -9,12 +9,9 @@ struct CodesScreen: View {
     @EnvironmentObject private var model: Model
     @State private var search = ""
     @State private var codes: [VKCode] = []
-    /// The rows come one picture after the rest of the screen. With many codes,
-    /// both at once held the first opening up for over half a second.
-    @State private var ready = false
     /// How many there's room for. The rest come as someone scrolls.
     @State private var room = CodesScreen.page
-    private static let page = 16
+    private static let page = 24
     @State private var adding: Adding?
     @FocusState private var typing: Bool
 
@@ -28,7 +25,7 @@ struct CodesScreen: View {
                 ForEach(codes.prefix(room), id: \.row.key) { c in
                     row(c).onAppear { if c.row.key == more { room += Self.page } }
                 }
-                if codes.isEmpty && ready { nothing }
+                if codes.isEmpty { nothing }
             }
             .listStyle(.plain).environment(\.defaultMinListRowHeight, 10)
             .scrollContentBackground(.hidden).background(Look.canvas)
@@ -46,14 +43,8 @@ struct CodesScreen: View {
             }
         }
         .sheet(item: $adding) { AddCodes(now: $0).environmentObject(model) }
-        .onAppear { if ready { look() } }
-        .task {
-            guard !ready else { return }
-            try? await Task.sleep(for: .milliseconds(30))
-            ready = true
-            look()
-        }
-        .onChange(of: model.changes) { if ready { look() } }
+        .onAppear(perform: look)
+        .onChange(of: model.changes) { look() }
         .onChange(of: model.isOpen) { _, open in if !open { search = ""; codes = []; room = Self.page } }
     }
 
