@@ -50,14 +50,17 @@ typedef struct {
   return a;
 }
 
-static atomic_bool waits;
+static atomic_bool waits, busy;
 static __weak VTWatch *theOne;
 
 /* Once for each time, whoever gets to it first. */
 - (void) callAway
 {
   if (atomic_exchange(&waits, false))
-    _away();
+    {
+      _away();
+      atomic_store(&busy, false);
+    }
 }
 
 void
@@ -68,9 +71,15 @@ VTWatchCatchUp(void)
 
 - (void) goneAway
 {
+  atomic_store(&busy, true);
   atomic_store(&waits, true);
-  [self performSelectorOnMainThread: @selector(callAway) withObject: nil waitUntilDone: YES
+  [self performSelectorOnMainThread: @selector(callAway) withObject: nil waitUntilDone: NO
                               modes: _modes];
+  /* Windows should go on only when the vault is locked. But never wait for good:
+     while Windows' own file window is open, the timer there does it, and what's
+     asked for here comes only after that window. */
+  for (int i = 0; i < 400 && atomic_load(&busy); i++)
+    Sleep(5);
 }
 
 /* Windows waits about two seconds for this before it sleeps. */

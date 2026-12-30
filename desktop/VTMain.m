@@ -199,7 +199,7 @@ isTyping(id responder)
       [_window makeFirstResponder: _searchField];        /* nothing has the keyboard */
       return YES;
     }
-  if ([r isKindOfClass: [VTChooser class]] && mods == 0 && c != '\t' && c != NSBackTabCharacter
+  if ([VTChooser isOne: r] && mods == 0 && c != '\t' && c != NSBackTabCharacter
       && c != NSF10FunctionKey)       /* the menu, from anywhere */
     {
       [r keyDown: e];

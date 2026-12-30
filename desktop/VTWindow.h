@@ -35,9 +35,10 @@ void VTBelongs(NSWindow *dialog, NSWindow *window);
 NSRect VTFreePart(NSScreen *screen);
 
 /* A pop-up that changes with the arrows, as its menu can't take the keyboard. */
-@interface VTChooser : NSPopUpButton
+@interface VTChooser : NSObject
 /* Make one that Trellis loaded into this. */
 + (void) adopt: (NSPopUpButton *)button;
++ (BOOL) isOne: (id _Nullable)view;
 @end
 
 /* The view with this ID inside a copy of a template. */

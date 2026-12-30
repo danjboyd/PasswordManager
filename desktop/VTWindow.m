@@ -186,30 +186,53 @@ VTFreePart(NSScreen *screen)
 
 @implementation VTChooser
 
-+ (void) adopt: (NSPopUpButton *)b
-{
-  /* It has no variables of its own, so this is safe. */
-  if (b != nil && [b class] != self)
-    object_setClass(b, self);
-}
+static char chooses;
+static void (*stockKey)(id, SEL, NSEvent *);
 
-- (void) keyDown: (NSEvent *)e
+static void
+key(NSPopUpButton *b, SEL cmd, NSEvent *e)
 {
   NSString *s = [e charactersIgnoringModifiers];
   unichar c = [s length] > 0 ? [s characterAtIndex: 0] : 0;
-  NSInteger to = [self indexOfSelectedItem];
+  NSInteger to = [b indexOfSelectedItem];
 
-  if (c == '\t' || c == '\r' || c == 27)
+  if (![VTChooser isOne: b] || c == '\t' || c == '\r' || c == 27)
     {
-      [super keyDown: e];
+      stockKey(b, cmd, e);
       return;
     }
   to += c == NSUpArrowFunctionKey ? -1 : c == NSDownArrowFunctionKey ? 1 : 0;
-  if (to < 0 || to >= [self numberOfItems] || to == [self indexOfSelectedItem])
+  if (to < 0 || to >= [b numberOfItems] || to == [b indexOfSelectedItem])
     return;
-  [self selectItemAtIndex: to];
-  if ([self action] != NULL)
-    [self sendAction: [self action] to: [self target]];
+  [b selectItemAtIndex: to];
+  if ([b action] != NULL)
+    [b sendAction: [b action] to: [b target]];
+}
+
+/* The runtime keeps what's attached to an object in a class of its own that the
+ * object then has. Giving a button another class (object_setClass) loses that
+ * one with all that's in it: a whole screen's layout, each time it was made. So
+ * all pop-up buttons get this, and those that are marked use it. */
++ (void) initialize
+{
+  SEL cmd = @selector(keyDown:);
+  Method m = class_getInstanceMethod([NSPopUpButton class], cmd);
+
+  if (self != [VTChooser class])
+    return;
+  stockKey = (void (*)(id, SEL, NSEvent *))(void (*)(void))method_getImplementation(m);
+  class_replaceMethod([NSPopUpButton class], cmd, (IMP)(void (*)(void))key, method_getTypeEncoding(m));
+}
+
++ (void) adopt: (NSPopUpButton *)b
+{
+  if (b != nil)
+    objc_setAssociatedObject(b, &chooses, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
++ (BOOL) isOne: (id)v
+{
+  return v != nil && objc_getAssociatedObject(v, &chooses) != nil;
 }
 
 @end

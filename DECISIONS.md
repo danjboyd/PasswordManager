@@ -804,3 +804,11 @@ Tried on Linux with the vault on a small disk that was filled to the last byte (
 - **Fixed:** after a new entry was refused for this, the keyboard was on nothing. It now stays in its field.
 - **The command says "the disk is full, so nothing was changed".** It used to pass on SQLite's words, or the name of a file nobody had heard of.
 - Not tried on Windows, a Mac or an iPhone, and not on the server.
+
+## Hours of use (Dec 30, 2026)
+
+`desktop/Tests/grow.py` locks and unlocks the Linux app, changes entries and walks through the screens, many times each, and measures its memory, open files and threads.
+
+- **Fixed: each unlock kept 1.1 MB.** Vault gave its list of vaults another class once it was on the screen (`object_setClass`), so that arrows work in it. The runtime keeps what's attached to an object in a class of its own, and that was lost with the whole layout of the screen in it. Pop-up buttons now get this for good, and only the marked ones use it. An unlock keeps about 1 kB now.
+- **The menu keeps about 19 kB each time it opens.** That's the theme's, and reported there.
+- **Windows' own file window** held up the thread that hears of a screen lock, until the window was closed. The vault did lock within a quarter of a second, but Windows waited. It now waits two seconds at most.

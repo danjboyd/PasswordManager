@@ -24,6 +24,12 @@ if ($what -eq "lock") {
   "its watcher: $w"
   [W.U]::SendMessageW($w, 0x2B1, [IntPtr]7, [IntPtr]::Zero) | Out-Null
 }
+# Until there's a window with this title, for at most a minute.
+if ($what -eq "wait") {
+  Add-Type -Namespace W -Name F -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string c, string t);'
+  foreach ($i in 1..120) { if ([W.F]::FindWindowW("#32770", $value) -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 500 }
+  Start-Sleep -Seconds 1
+}
 if ($what -eq "clear") { (New-Object -ComObject Shell.Application).MinimizeAll() }
 if ($what -eq "click" -or $what -eq "drag") {
   Add-Type -Namespace W -Name M -MemberDefinition @"
@@ -41,7 +47,7 @@ if ($what -eq "click" -or $what -eq "drag") {
 }
 if ($what -eq "clip") { "the clipboard has: " + [System.Windows.Forms.Clipboard]::GetText() }
 X
-ps() { powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File keys.ps1 "$@"; }
+ps() { timeout 100 powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File keys.ps1 "$@"; }
 
 # First GNUstep's plain theme.
 start() { desktop/Vault.app/Vault.exe -GSTheme "$1" ${3:-} >pictures/log-$2.txt 2>&1 & app=$!; sleep 12; }
@@ -49,7 +55,7 @@ start GNUstep plain; ps shot "$P\\1-start.png"
 ps type "{ENTER}"; sleep 3; ps shot "$P\\2-passphrase.png"
 ps type "invented passphrase{TAB}invented passphrase{ENTER}"; sleep 8; ps shot "$P\\3-made.png"
 # A saved copy, through Windows' own file window.
-ps type "{TAB}{ENTER}"; sleep 4; ps shot "$P\\3-save.png"
+ps type "{TAB}{ENTER}"; ps wait "Save a copy"; ps shot "$P\\3-save.png"
 ps type "a copy{ENTER}"; sleep 3; ps shot "$P\\3-saved.png"
 ps type "{TAB}{ENTER}"; sleep 3; ps shot "$P\\4-empty.png"
 ps type "^n"; sleep 2; ps type "Mail{TAB}anna"; sleep 1; ps shot "$P\\5-new.png"

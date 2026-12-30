@@ -133,7 +133,7 @@ def called(v):
     return f"{v['name'] or v['action'] or v['kind']} ({v['kind']})"
 
 
-def around(where, but=()):
+def around(where, but=(), again=3):
     """Press Tab until it's round, and compare with what a mouse could use."""
     seen = look()
     want = {v["id"]: v for v in seen["use"]}
@@ -158,6 +158,11 @@ def around(where, but=()):
         if f["id"] in stops:
             break
         stops[f["id"]] = f
+    # A sync that ended meanwhile made the page anew: the same buttons, but
+    # others to this test. The keyboard was never lost, which is checked above.
+    if again and set(want) - {v["id"] for v in look()["use"]}:
+        around(where, but, again - 1)
+        return
     for i, v in want.items():
         if i not in stops and i != first and not any(b in called(v) for b in but):
             fail(where, f"Tab doesn't reach {called(v)}")
