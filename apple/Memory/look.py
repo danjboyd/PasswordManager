@@ -35,7 +35,8 @@ def look(history=True):
         return f"FAIL {len(pids)} Vaults are running\n"
     clip = glob.glob(DEVICES + "/*/data/Library/Caches/com.apple.Pasteboard")
     kept = [w for w in WORDS if clip and run("grep", "-rlaF", "--", w, *clip).strip()]
-    said = run("sudo", sys.argv[2], pids[0], *WORDS)
+    # Without the last letters: what keeps a word letter by letter may lack them.
+    said = run("sudo", sys.argv[2], pids[0], *[w[:-3] for w in WORDS])
     n = dict(re.findall(r"^COUNT (\d+) (\d+)$", said, re.M))
     if len(n) != len(WORDS):
         return "FAIL it couldn't look\n"

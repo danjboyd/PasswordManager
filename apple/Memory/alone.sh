@@ -34,7 +34,7 @@ for i in 1 2 3 4 5; do
   curl -sS --max-time 300 "http://127.0.0.1:$port/lab/count" >"$d/open"
   [ "$i" -gt 1 ] || xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-open.png" 2>/dev/null
   touch "$d/pass.lock"
-  sleep 8
+  sleep 12
   curl -sS --max-time 900 "http://127.0.0.1:$port/lab/look" >"$d/locked"
   [ "$i" -gt 1 ] || xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-locked.png" 2>/dev/null
   grep -E 'Planted|planted|READ|FAIL' "$d/open" | head -11 | sed "s/^/ alone $i, open: /"

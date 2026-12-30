@@ -12,6 +12,7 @@ enum LastText {
         follows = NotificationCenter.default.addObserver(forName: .VKVaultDidLock, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 replace()
+                Suggestions.clear()
                 // The screens with the entries are taken down after this.
                 Task { for _ in 0 ..< 2 { try? await Task.sleep(for: .milliseconds(700)); replace() } }
             }
@@ -25,5 +26,48 @@ enum LastText {
             let words = Text(verbatim: String(repeating: "Vault is locked. ", count: n)).font(Look.text(17))
             _ = UIHostingController(rootView: words).sizeThatFits(in: CGSize(width: 300, height: 100_000))
         }
+    }
+}
+
+/// The keyboard's suggestions are cleared when Vault locks. An empty field that
+/// nobody sees gets the keyboard and gives it back, more often than iOS keeps
+/// suggestions. It brings no keys to the screen.
+@MainActor
+enum Suggestions {
+    /// The app's window. The filling extension has none to give, and ends soon.
+    static var window: (() -> UIWindow?)?
+    /// Whether the vault is open again.
+    static var isOpen: (() -> Bool)?
+    private static var clears = false
+
+    static func clear() {
+        guard !clears, let window else { return }
+        clears = true
+        Task {
+            defer { clears = false }
+            try? await Task.sleep(for: .milliseconds(500))
+            guard isOpen?() != true, let window = window() else { return }
+            let before = holder(in: window)
+            let field = UITextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+            field.alpha = 0.02
+            field.autocorrectionType = .no
+            field.isAccessibilityElement = false
+            field.inputView = UIView()
+            field.inputAssistantItem.leadingBarButtonGroups = []
+            field.inputAssistantItem.trailingBarButtonGroups = []
+            window.addSubview(field)
+            for _ in 0 ..< 30 where isOpen?() != true {
+                field.becomeFirstResponder()
+                try? await Task.sleep(for: .milliseconds(20))
+                field.resignFirstResponder()
+            }
+            field.removeFromSuperview()
+            // Someone was about to type the passphrase.
+            if before?.window != nil { before?.becomeFirstResponder() }
+        }
+    }
+
+    private static func holder(in view: UIView) -> UIView? {
+        view.isFirstResponder ? view : view.subviews.lazy.compactMap { holder(in: $0) }.first
     }
 }

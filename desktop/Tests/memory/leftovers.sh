@@ -11,7 +11,8 @@ words=(Planted-Alpha-7731 "Planted Title Charlie" planted-user-delta planted-ech
   "Planted note foxtrot" Planted-Passphrase-golf Planted-Typed-hotel)
 slip=Planted-Mistyped-india
 turn() { python3 -c "import sys; print(','.join(''.join('%02x' % (b ^ 0x55) for b in s.encode()) for s in sys.argv[1:]))" "$@"; }
-turned=$(turn "${words[@]}")
+# Without the last letters: what keeps text letter by letter may lack them.
+turned=$(turn "${words[@]%???}")
 gcc -shared -fPIC -O2 -o "$T/scan.so" "$here/scan.c" -ldl
 printf 'title,username,password,url,notes\n%s,%s,%s,https://%s,%s\n' \
   "${words[1]}" "${words[2]}" "${words[0]}" "${words[3]}" "${words[4]}" >"$T/in.csv"
