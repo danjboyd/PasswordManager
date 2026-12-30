@@ -93,7 +93,7 @@ jobs:
           # Servers with invented people on them, for the simulator to reach.
           cargo build --locked -q --example small-server -p vault-sync
           target/debug/examples/small-server 17771 & one=$!
-          target/debug/examples/small-server 17772 & two=$!
+          target/debug/examples/small-server 17772 17774 & two=$!
           # Looks at the app's memory from outside when a test asks.
           clang -Wall -Wextra -Werror -O2 -o target/look apple/Memory/look.c
           python3 apple/Memory/look.py 17773 "$PWD/target/look" & looks=$!

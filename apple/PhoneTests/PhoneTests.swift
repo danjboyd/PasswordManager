@@ -682,6 +682,40 @@ final class PhoneTests: XCTestCase {
         XCTAssertFalse(app.buttons["Sign in…"].exists, "she is signed in")
     }
 
+    /// What answers at the server's address has another certificate all at once.
+    /// Nothing syncs until somebody has compared it.
+    func testAnotherCertificate() throws {
+        start("certificate")
+        makeVault()
+        tabs.settings.tap()
+        app.buttons["Use it…"].firstMatch.tap()
+        form([lab("secure", port: 17772)])
+        sees("Synced")
+        starting("localhost").tap()
+        sees("Your sharing code")
+        let new = lab("new-certificate", port: 17772)
+        app.buttons["Sync now"].tap()
+        sees("has another certificate than your server had", within: 30)
+        sees("Offline")
+        picture("65-another-certificate")
+        app.buttons["Sync now"].tap()
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertFalse(saying("Synced").exists, "it syncs with somebody else")
+        app.buttons["Compare…"].tap()
+        sees("Is this your server?")
+        picture("66-compare")
+        let shown = saying("Its certificate is its own").label.filter { $0.isHexDigit }.lowercased()
+        XCTAssertTrue(shown.hasSuffix(new), "\(shown) doesn't end with \(new)")
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Compare…"].waitForExistence(timeout: 5))
+        XCTAssertFalse(saying("Synced").exists, "Cancel took it")
+        app.buttons["Compare…"].tap()
+        XCTAssertTrue(app.buttons["They match"].waitForExistence(timeout: 20))
+        app.buttons["They match"].tap()
+        sees("Synced", within: 30)
+        XCTAssertFalse(app.buttons["Compare…"].exists)
+    }
+
     /// One password goes to a page on somebody's computer: with a code that the
     /// app scans from a picture, and with a link that the Camera app opens.
     func testSending() throws {
