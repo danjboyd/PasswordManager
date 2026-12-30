@@ -19,8 +19,8 @@ say() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "FAIL $2"; bad=1; fi; }
 part() {
   mkdir -p "$1/Resources"
   # shellcheck disable=SC2046
-  clang -shared $(gnustep-config --objc-flags) -DMARK="\"$W/ran-$2\"" -o "$1/Part.dll" "$here/part.m" $(gnustep-config --base-libs) || exit 2
-  echo '{ NSExecutable = "Part.dll"; NSPrincipalClass = VaultTestPart; }' | tee "$1/Info-gnustep.plist" >"$1/Resources/Info-gnustep.plist"
+  clang -shared $(gnustep-config --objc-flags) -DMARK="\"$W/ran-$2\"" -DPART="VaultTest$2" -o "$1/Part.dll" "$here/part.m" $(gnustep-config --base-libs) || exit 2
+  echo "{ NSExecutable = \"Part.dll\"; NSPrincipalClass = VaultTest$2; }" | tee "$1/Info-gnustep.plist" >"$1/Resources/Info-gnustep.plist"
 }
 part "$T/Part.bundle" bundle; part "$mine" theme
 defaults write NSGlobalDomain GSAppKitUserBundles "(\"$W/Part.bundle\")"
