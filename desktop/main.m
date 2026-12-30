@@ -12,6 +12,9 @@
 #else
 #define EXE @""
 #include <X11/Xlib.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 /* From GNUstepGUI/GSDisplayServer.h, which our warnings don't let us include. */
 @protocol VTClicks <NSObject>
@@ -25,6 +28,23 @@ void VTWipeEverywhere(void);
 
 @interface VTApp : NSObject <NSApplicationDelegate>
 @end
+
+#ifndef _WIN32
+/* GNUstep's screen part quits inside its signal handler. If the signal comes at
+ * a bad moment, the app then waits for itself and stays, with the vault's file.
+ * So this one only passes it on, and the app quits as it does from its menu. */
+static int endings[2];
+
+static void
+toldToEnd(int which)
+{
+  int before = errno;
+
+  (void)which;
+  (void)!write(endings[1], "x", 1);
+  errno = before;
+}
+#endif
 
 @implementation VTApp
 {
@@ -152,6 +172,9 @@ group(NSMenu *menu, NSString *title)
   VTWipeEverywhere();
   [[NSNotificationCenter defaultCenter] addObserver: self selector: @selector(bundleLoaded:)
                                                name: NSBundleDidLoadNotification object: nil];
+#ifndef _WIN32
+  [self hearEndings];
+#endif
   [_first show];
   /* On a small screen, no part of it is under the taskbar. */
   if (NSWidth(screen) > 0 && (NSHeight(f) > NSHeight(screen) || NSWidth(f) > NSWidth(screen)))
@@ -297,6 +320,40 @@ forgetDrawnText(void)
   return (a != @selector(lock:) && a != @selector(copyText:) && a != @selector(cutText:))
     || [_vault isUnlocked];
 }
+
+#ifndef _WIN32
+/* Only after GNUstep has put its own there. */
+- (void) hearEndings
+{
+  struct sigaction a = { .sa_handler = toldToEnd, .sa_flags = SA_RESTART };
+
+  if (pipe(endings) != 0)
+    return;
+  /* Not for the programs that we start. */
+  fcntl(endings[0], F_SETFD, FD_CLOEXEC);
+  fcntl(endings[1], F_SETFD, FD_CLOEXEC);
+  [NSThread detachNewThreadSelector: @selector(waitForEnding) toTarget: self withObject: nil];
+  sigaction(SIGTERM, &a, NULL);
+  sigaction(SIGINT, &a, NULL);
+}
+
+- (void) waitForEnding
+{
+  char c;
+
+  while (read(endings[0], &c, 1) < 0 && errno == EINTR)
+    ;
+  @autoreleasepool
+    {
+      [NSApp performSelectorOnMainThread: @selector(terminate:) withObject: nil waitUntilDone: NO
+                                   modes: @[NSDefaultRunLoopMode, @"NSModalPanelRunLoopMode", @"NSEventTrackingRunLoopMode"]];
+    }
+  /* What's written is written whole, so ending like this loses nothing more
+     than being killed would. */
+  sleep(10);
+  _exit(1);
+}
+#endif
 
 - (BOOL) applicationShouldTerminateAfterLastWindowClosed: (NSApplication *)a
 {
