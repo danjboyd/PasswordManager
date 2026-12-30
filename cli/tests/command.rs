@@ -15,7 +15,12 @@ use vault_store::session::sync::Wire;
 
 const PASS: &str = "invented passphrase";
 
-fn run(program: &str, dir: &Path, args: &[&str], input: &str) -> (bool, String) {
+fn run(
+    program: &str,
+    dir: &Path,
+    args: &[&str],
+    input: &(impl AsRef<[u8]> + ?Sized),
+) -> (bool, String) {
     let mut c = Command::new(program)
         .args(args)
         .current_dir(dir)
@@ -27,7 +32,7 @@ fn run(program: &str, dir: &Path, args: &[&str], input: &str) -> (bool, String) 
         .spawn()
         .unwrap_or_else(|e| panic!("{program}: {e}"));
     // A command that fails early may not read it all.
-    let _ = c.stdin.take().unwrap().write_all(input.as_bytes());
+    let _ = c.stdin.take().unwrap().write_all(input.as_ref());
     let o = c.wait_with_output().unwrap();
     let mut out = String::from_utf8(o.stdout).unwrap();
     if !o.status.success() {
@@ -45,7 +50,7 @@ impl Vault {
         v
     }
 
-    fn try_it(&self, args: &[&str], input: &str) -> (bool, String) {
+    fn try_it(&self, args: &[&str], input: &(impl AsRef<[u8]> + ?Sized)) -> (bool, String) {
         run(env!("CARGO_BIN_EXE_vault"), self.0.path(), args, input)
     }
 
@@ -157,6 +162,23 @@ fn what_powershell_pipes_is_what_was_typed() {
     v.ok(&["check"], PASS);
     v.ok(&["check"], &format!("\u{feff}{PASS}\r\n"));
     assert!(!v.try_it(&["check"], "\u{feff}").0);
+    v.unlocked(&["add", "Boiler", "--notes"], "first\r\nsecond, grün\r\n");
+    let notes = v.unlocked(&["get", "Boiler", "notes", "--show"], "");
+    assert_eq!(notes, "first\nsecond, grün\n");
+}
+
+/// What cmd pipes on a German computer. A vault made with it would never open
+/// for anyone who types the same words.
+#[test]
+fn a_new_passphrase_is_text() {
+    let v = Vault(tempfile::tempdir().unwrap());
+    let old = b"gr\x81n und blau\r\n";
+    let (ok, why) = v.try_it(&["start"], old);
+    assert!(!ok && why.contains("UTF-8"), "{why}");
+    assert!(!v.0.path().join("v.db").exists());
+    v.ok(&["start"], "grün und blau");
+    assert!(!v.try_it(&["check"], old).0);
+    v.ok(&["check"], "grün und blau\r\n");
 }
 
 #[test]

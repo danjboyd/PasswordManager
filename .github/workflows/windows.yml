@@ -47,6 +47,18 @@ jobs:
           "clipboard: " + ((Get-Clipboard) -eq "invented-secret")
           & "C:\Program Files\LLVM\bin\llvm-readobj.exe" --coff-imports $v | Select-String "Name: .*dll"
           (Get-Item vault-windows-x64.zip).Length
+      - name: PowerShell 7, PowerShell 5.1 and cmd, with umlauts
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File .github\windows-walk\command.ps1 C:\try\Vault\vault.exe; $one = $LASTEXITCODE
+          powershell -STA -NoProfile -ExecutionPolicy Bypass -File .github\windows-walk\command.ps1 C:\try\Vault\vault.exe
+          exit ($one + $LASTEXITCODE)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: console-pictures
+          path: console-*.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: vault-windows-x64

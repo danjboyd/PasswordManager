@@ -29,6 +29,14 @@ target/debug/vault help
 Some tests compare our files with KeePassXC's own command, so they need
 `keepassxc` installed.
 
+On Windows, PowerShell 5.1 and `cmd` change letters such as "ü" before a pipe gives them to the
+command. What's typed when it asks is always right. Before piping, set it to UTF-8:
+
+| Where | First |
+| --- | --- |
+| PowerShell | `$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)` |
+| cmd | `chcp 65001` |
+
 ## Build the Linux app
 
 It needs clang, a GNUstep built for ARC, and a built

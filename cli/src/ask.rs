@@ -8,6 +8,11 @@ use vault_store::seal::locked_blob;
 
 /// The longest answer. Notes have their own way in.
 const MOST: usize = 4096;
+const NOT_TEXT: &str = if cfg!(windows) {
+    "that isn't UTF-8 text. In cmd, type chcp 65001 first, or use PowerShell 7"
+} else {
+    "that isn't UTF-8 text"
+};
 
 /// Whether someone is at the keyboard.
 pub fn is_terminal() -> bool {
@@ -32,6 +37,10 @@ fn read(whole: bool) -> io::Result<Blob> {
         }
         if byte[0] == b'\n' && !whole {
             break;
+        }
+        // Windows ends each line with two characters. A note has one.
+        if byte[0] == b'\n' && whole && at > 0 && buf.as_slice().get(at - 1) == Some(&b'\r') {
+            at -= 1;
         }
         let slot = buf
             .as_mut_slice()
@@ -74,6 +83,10 @@ pub fn secret(prompt: &str) -> io::Result<Blob> {
 pub fn new_secret(prompt: &str) -> io::Result<Blob> {
     loop {
         let first = secret(prompt)?;
+        // cmd pipes "ü" in an alphabet from DOS. Nobody could type that again.
+        if core::str::from_utf8(first.as_slice()).is_err() {
+            return Err(io::Error::other(NOT_TEXT));
+        }
         if !is_terminal() || first == secret("The same again")? {
             return Ok(first);
         }
@@ -84,7 +97,12 @@ pub fn new_secret(prompt: &str) -> io::Result<Blob> {
 /// Read several lines, up to the end of the input.
 pub fn text(prompt: &str) -> io::Result<Value> {
     if is_terminal() {
-        eprintln!("{prompt} (finish with Ctrl-D on its own line):");
+        let end = if cfg!(windows) {
+            "Ctrl-Z and Enter"
+        } else {
+            "Ctrl-D"
+        };
+        eprintln!("{prompt} (finish with {end} on its own line):");
     }
     value(read(true)?)
 }
@@ -92,7 +110,7 @@ pub fn text(prompt: &str) -> io::Result<Value> {
 /// A secret as a field's value.
 pub fn value(b: Blob) -> io::Result<Value> {
     if core::str::from_utf8(b.as_slice()).is_err() {
-        return Err(io::Error::other("that isn't UTF-8 text"));
+        return Err(io::Error::other(NOT_TEXT));
     }
     Ok(Value::Text(b))
 }
