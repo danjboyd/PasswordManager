@@ -56,7 +56,14 @@ run $global:three = printed; $global:three
 must $global:three -match "piece 3 of 3"
 keys {ENTER}
 wait 1000
-keys {ESC}{TAB}{ENTER}
+shot 03-code-on-every-piece
+keys {ESC}
+wait 1000
+shot 03-code-closed
+keys {TAB}
+keys {ENTER}
+wait 1000
+shot 03-allow
 run enter (code $one)
 keys {ENTER}
 wait 8000
