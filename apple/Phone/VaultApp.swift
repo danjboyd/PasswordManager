@@ -94,7 +94,8 @@ private struct Stalls: View {
             NotificationCenter.default.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { [weak self] n in
                 let field = n.object as? UITextField
                 MainActor.assumeIsolated {
-                    guard let self, let field, !field.isSecureTextEntry, field.text?.isEmpty != false, !self.begun else { return }
+                    // Not the field without keys that clears the suggestions.
+                    guard let self, let field, field.inputView == nil, !field.isSecureTextEntry, field.text?.isEmpty != false, !self.begun else { return }
                     self.begun = true
                     Task { await self.type(letters, into: field) }
                 }

@@ -61,6 +61,13 @@ jobs:
     if: github.ref != 'refs/heads/try/apple-mac'
     runs-on: macos-26
     timeout-minutes: 120   # GitHub's Macs are at times half as fast
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [memory, screens]
+    env:
+      # What the first half runs, and the second leaves out. So a new test always runs.
+      MEMORY: testManyEntries testNothingInACrashReport testNothingLeftInMemory
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -101,7 +108,14 @@ jobs:
           trap 'kill $faces $one $two $looks' EXIT
           cargo build --locked -q --release -p vault
           # First without Apple's test library, which leaves words in the app's memory.
-          sh apple/Memory/alone.sh "$id" 17773 "$PWD/target/release/vault" && alone=0 || alone=1
+          alone=0
+          if [ ${{ matrix.half }} = memory ]; then
+            sh apple/Memory/alone.sh "$id" 17773 "$PWD/target/release/vault" || alone=1
+            which=-only-testing
+          else
+            which=-skip-testing
+          fi
+          tests=(); for t in $MEMORY; do tests+=("$which:PhoneTests/PhoneTests/$t"); done
           # A vault with 5,000 invented entries.
           mkdir -p "$RUNNER_TEMP/many"; export VAULT_FILE=$RUNNER_TEMP/many/Vault.db
           python3 -c "
@@ -114,9 +128,9 @@ jobs:
           export TEST_RUNNER_VAULT_MANY=$VAULT_FILE; unset VAULT_FILE
           # Signed for the simulator only, so that the app and its extension share a folder.
           xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination "id=$id" \
-            -derivedDataPath build -resultBundlePath phone.xcresult \
+            -derivedDataPath build -resultBundlePath phone.xcresult "${tests[@]}" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= |
-            grep --line-buffered -E '^Test [Cc]ase .*(passed|failed|skipped)|^tap [0-9]|error: |\*\* TEST'
+            grep --line-buffered -E '^Test [Cc]ase .*(passed|failed|skipped)|^tap [0-9]|^at [0-9]|error: |\*\* TEST'
           exit $alone
       - if: always()
         run: |
@@ -129,6 +143,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: phone-pictures
+          name: phone-pictures-${{ matrix.half }}
           path: pictures
           if-no-files-found: ignore

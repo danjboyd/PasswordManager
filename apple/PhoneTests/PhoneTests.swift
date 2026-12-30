@@ -946,10 +946,15 @@ final class PhoneTests: XCTestCase {
     }
 
     /// A login with planted words in it, on the screen with its password shown.
+    /// For the log: one of these took 25 minutes once, and nobody knows which part.
+    private func now(_ what: String) { print("at \(Date().formatted(date: .omitted, time: .standard)): \(what)") }
+
     private func plant(_ name: String) {
         // It writes down who asks for memory, for what's found.
         start(name, environment: ["MallocStackLogging": "lite"])
+        now("started")
         makeVault("Planted-Passphrase-golf")
+        now("a vault")
         app.buttons["New"].tap()
         type("Planted Title Charlie", into: app.textFields["new-1"])
         type("planted-user-delta", into: app.textFields["new-4"])
@@ -961,6 +966,7 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(app.buttons["Show password"].waitForExistence(timeout: 5))
         app.buttons["Show password"].tap()
         XCTAssertTrue(app.buttons["Hide password"].waitForExistence(timeout: 5))
+        now("planted")
     }
 
     /// Crashes with a password on the screen. Neither the report nor the log may have it.
@@ -969,6 +975,7 @@ final class PhoneTests: XCTestCase {
         plant("crash")
         app.buttons["Copy password"].tap()
         let said = lab("crash", port: 17773, within: 1500)
+        now("crashed and searched")
         let a = XCTAttachment(string: said)
         a.name = "crash"
         a.lifetime = .keepAlways

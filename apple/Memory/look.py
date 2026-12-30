@@ -22,11 +22,14 @@ NAMES = WORDS[1:4] + WORDS[7:]
 DEVICES = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices")
 
 
+SLOW = "(too slow)\n"
+
+
 def run(*a, limit=90):
     try:
         return subprocess.run(a, capture_output=True, text=True, timeout=limit, errors="replace").stdout
     except subprocess.TimeoutExpired:
-        return "(too slow)\n"
+        return SLOW
 
 
 def look(history=True):
@@ -107,10 +110,15 @@ def crash():
                 out += "  " + line.decode(errors="replace")[:3000] + "\n"
     # What was typed might also be kept, by the keyboard for one. The test's own
     # program has the words in it, and writes down what it types.
+    # All words at once: it's a lot to read, and GitHub's disks can be slow.
     data = DEVICES
-    for w in WORDS:
-        for f in run("grep", "-rlaF", "--", w, data, limit=240).splitlines():
-            out += f"FILE “{w}” is in {f[len(data):]}\n"
+    found = run("grep", "-rlaF", *[x for w in WORDS for x in ("-e", w)], data, limit=600)
+    if found == SLOW:
+        return out + "FILE nobody knows: the search took too long\n"
+    for f in found.splitlines():
+        for w in WORDS:
+            if run("grep", "-laF", "-e", w, f).strip():
+                out += f"FILE “{w}” is in {f[len(data):]}\n"
     return out
 
 
