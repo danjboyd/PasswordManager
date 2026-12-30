@@ -326,7 +326,7 @@ VTIsPicture(NSString *path)
 {
   NSString *path = VTChooseFile(@"Bring in one-time codes", @[@"png", @"jpg", @"jpeg", @"txt"]);
 
-  if (path != nil)
+  if (path != nil && [_vault isUnlocked])
     [self bringInFile: path];
 }
 

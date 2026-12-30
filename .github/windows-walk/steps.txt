@@ -80,6 +80,33 @@ shot 21-wrong
 keys invented passphrase{ENTER}
 wait 4500
 shot 22-open
+# It locks while Windows' own file window is open, and does nothing with a file
+# that's chosen after that. Vault gets the message that Windows sends when the
+# screen locks. Only a locked vault lets go of its file.
+run Add-Type -Namespace W -Name L -MemberDefinition '[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindowExW(System.IntPtr p, System.IntPtr a, string c, string t); [DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b);'; function global:isClosed { try { $f = [IO.File]::Open("$env:LOCALAPPDATA\Vault\Vault.db", "Open", "Read", "None"); $f.Close(); $true } catch { $false } }; [IO.File]::WriteAllBytes("C:\walk\late.kdbx", [byte[]](3, 0xD9, 0xA2, 0x9A, 0x67, 0xFB, 0x4B, 0xB5, 0, 0, 4, 0))
+keys {F10}
+keys {LEFT}{DOWN}{RIGHT}
+keys {DOWN 5}
+shot 27-bring-in
+keys {ENTER}
+wait 2500
+front
+shot 28-file-window
+must (step "front") -eq "front: Bring in passwords"
+must !(isClosed)
+must [W.L]::PostMessageW([W.L]::FindWindowExW([IntPtr](-3), [IntPtr]::Zero, "VaultWatch", $null), 0x2B1, [IntPtr]7, [IntPtr]::Zero)
+wait 1500
+must isClosed
+shot 29-locked-behind-it
+keys C:\walk\late.kdbx{ENTER}
+wait 1500
+must (step "front") -ne "front: Bring in passwords"
+must isClosed
+shot 30-nothing-asked
+keys invented passphrase{ENTER}
+wait 4500
+must !(isClosed)
+shot 31-open-again
 run Get-Process Vault, gdnc, gpbs -ErrorAction SilentlyContinue | Format-Table Name, Path, WorkingSet64 -AutoSize | Out-String -Width 200
 # High contrast, on and off again.
 run Add-Type -Namespace W -Name H -MemberDefinition '[StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct HC { public uint n, f; public string s; } [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint a, uint b, ref HC c, uint d);'; $global:h = New-Object W.H+HC; $global:h.n = [Runtime.InteropServices.Marshal]::SizeOf($global:h); $global:h.f = 1; $global:h.s = "High Contrast Black"; [W.H]::SystemParametersInfoW(0x43, $global:h.n, [ref]$global:h, 3)

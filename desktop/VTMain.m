@@ -2113,11 +2113,12 @@ textIn(id input)
 
 - (IBAction) bringIn: (id)sender { [self next: @selector(bringInNow)]; }
 
+/* Here and below: it may have locked while they chose. */
 - (void) bringInNow
 {
   NSString *path = VTChooseFile(@"Bring in passwords", @[@"kdbx", @"csv", @"txt", @"png", @"jpg", @"jpeg"]);
 
-  if (path != nil)
+  if (path != nil && [_vault isUnlocked])
     [self bringInFile: path];
 }
 
@@ -2207,7 +2208,7 @@ textIn(id input)
         return;
       }
     path = VTChooseNewFile(@"Export to KeePass", @"Passwords.kdbx");
-    if (path != nil)
+    if (path != nil && [self->_vault isUnlocked])
       (void)[self check: [self->_vault exportKeePassTo: path password: p error: &error] error: error];
   }];
   [[_exportPasswordField window] makeFirstResponder: _exportPasswordField];
@@ -2221,7 +2222,7 @@ textIn(id input)
     NSString *path = VTChooseNewFile(@"Export to CSV", @"Passwords.csv");
     NSError *error = nil;
 
-    if (path != nil)
+    if (path != nil && [self->_vault isUnlocked])
       (void)[self check: [self->_vault exportCSVTo: path error: &error] error: error];
   }];
 }
@@ -2233,6 +2234,8 @@ textIn(id input)
   NSString *path = VTChooseNewFile(@"Save a copy", @"Passwords.vaultcopy");
   NSError *error = nil;
 
+  if (![_vault isUnlocked])
+    return;
   if (path != nil)
     (void)[self check: [_vault writeCopyTo: path error: &error] error: error];
   [self rebuildLater];

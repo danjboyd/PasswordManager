@@ -517,7 +517,7 @@
   NSString *path = VTChooseNewFile(@"Save a copy", @"Passwords.vaultcopy");
   NSError *error = nil;
 
-  if (path == nil)
+  if (path == nil || ![_vault isUnlocked])
     return;
   if ([_vault writeCopyTo: path error: &error])
     [_problem setStringValue: [NSString stringWithFormat: @"Saved %@.", [path lastPathComponent]]];
