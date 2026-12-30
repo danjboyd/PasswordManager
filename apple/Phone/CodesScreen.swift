@@ -8,7 +8,18 @@ struct CodesScreen: View {
     let open: (String) -> Void
     @EnvironmentObject private var model: Model
     @State private var search = ""
-    @State private var codes: [VKCode] = []
+    /// Read while the screen is first drawn, so that it's drawn once.
+    private final class Codes { var all: [VKCode]? }
+    @State private var held = Codes()
+    @State private var turn = 0
+    private var codes: [VKCode] {
+        if let c = held.all { return c }
+        guard one else { return [] }
+        let c = vault.isUnlocked ? vault.codes(matching: search) : []
+        held.all = c
+        return c
+    }
+    private var one: Bool { V == "one" || V == "oneclock" }
     /// How many there's room for. The rest come as someone scrolls.
     @State private var room = CodesScreen.page
     private static let page = 24
@@ -18,6 +29,7 @@ struct CodesScreen: View {
     private var vault: VKVault { model.vault }
 
     var body: some View {
+        let _ = turn
         ScrollViewReader { reader in
             Group {
                 if V == "scroll" { ScrollView { LazyVStack(spacing: 0) { rows } } } else { List { rows } }
@@ -38,9 +50,9 @@ struct CodesScreen: View {
             }
         }
         .sheet(item: $adding) { AddCodes(now: $0).environmentObject(model) }
-        .onAppear(perform: look)
+        .onAppear { if !one || turn > 0 { look() } else { turn = 1 } }
         .onChange(of: model.changes) { look() }
-        .onChange(of: model.isOpen) { _, open in if !open { search = ""; codes = []; room = Self.page } }
+        .onChange(of: model.isOpen) { _, open in if !open { search = ""; held.all = []; turn += 1; room = Self.page } }
     }
 
     @ViewBuilder private var rows: some View {
@@ -53,11 +65,11 @@ struct CodesScreen: View {
         if codes.isEmpty { nothing }
     }
 
-    private func look() { codes = vault.isUnlocked ? vault.codes(matching: search) : [] }
+    private func look() { held.all = vault.isUnlocked ? vault.codes(matching: search) : []; turn += 1 }
 
     @ViewBuilder private func row(_ c: VKCode) -> some View {
         switch V {
-        case "o": oldRow(c)
+        case "o", "one": oldRow(c)
         case "text": Text(c.row.title).frame(height: 58).plainRow()
         case "bare": tap(c).plainRow()
         case "scroll": tap(c).contextMenu { Button("Open") { open(c.row.key) } }

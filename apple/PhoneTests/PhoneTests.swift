@@ -809,8 +809,8 @@ final class PhoneTests: XCTestCase {
 
     func testCosts() throws {
         guard let made = ProcessInfo.processInfo.environment["VAULT_MANY"] else { throw XCTSkip("no big vault here") }
-        for turn in 1 ... 4 {
-            for v in ["o", "clock", "bare", "scroll", "text", "empty"] {
+        for turn in 1 ... 6 {
+            for v in ["o", "one", "clock", "oneclock"] {
                 app = XCUIApplication()
                 app.launchEnvironment = ["VAULT_FILE": made, "VAULT_TIME": "1", "VAULT_V": v]
                 app.launch()
