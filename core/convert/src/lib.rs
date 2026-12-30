@@ -181,18 +181,22 @@ fn site(address: &str) -> String {
 /// # Errors
 /// If something is there already, or it can't be written.
 pub fn save(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
+    use std::io::{Error, ErrorKind, Write};
+    let words = |e: Error| match e.kind() {
+        ErrorKind::StorageFull => Error::new(e.kind(), "the disk is full, so nothing was written"),
+        _ => e,
+    };
     if path.exists() {
-        return Err(std::io::ErrorKind::AlreadyExists.into());
+        return Err(ErrorKind::AlreadyExists.into());
     }
     let dir = path
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
         .unwrap_or(std::path::Path::new("."));
     // Made with mode 0600.
-    let mut f = tempfile::NamedTempFile::new_in(dir)?;
-    f.write_all(bytes)?;
-    f.as_file().sync_all()?;
+    let mut f = tempfile::NamedTempFile::new_in(dir).map_err(words)?;
+    f.write_all(bytes).map_err(words)?;
+    f.as_file().sync_all().map_err(words)?;
     f.persist_noclobber(path)?;
     // So the name survives a power cut too. Windows can't open a folder.
     #[cfg(unix)]

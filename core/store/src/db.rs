@@ -25,6 +25,9 @@ impl From<rusqlite::Error> for Error {
             }
             Some(rusqlite::ErrorCode::NotADatabase) => Self::NotAVault,
             Some(rusqlite::ErrorCode::ReadOnly) => Self::ReadOnly,
+            Some(rusqlite::ErrorCode::DiskFull) => {
+                Self::Storage("the disk is full, so nothing was changed".into())
+            }
             // SQLite's own words name tables and codes, never contents.
             _ => Self::Storage(e.to_string()),
         }

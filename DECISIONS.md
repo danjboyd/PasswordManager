@@ -795,3 +795,12 @@ Someone who saw Vault for the first time used it for a day's errands. What came 
 ## The page in real browsers (Dec 24, 2026)
 
 Tried in Firefox 153 and Chromium 156 on Debian 13, with the code read from a picture of the screen and the password sent by the command. It arrived, and Show, Copy and Done work. After Done, a minute, or leaving and pressing Back, the password is gone, and a code can't be used twice. Not tried: Safari, Windows, a phone's camera, or a real certificate (it was `http://localhost`).
+
+## A full disk (Dec 30, 2026)
+
+Tried on Linux with the vault on a small disk that was filled to the last byte (`desktop/Tests/full.py`).
+
+- **Nothing is lost.** The command refuses a new entry, an import, a new passphrase, a recovery code and a saved copy whole, leaves no piece of a file, and the vault stays as it was. In the app, a new entry and a change stay in their fields with the reason, also across a lock, and Return tries again once there's room.
+- **Fixed:** after a new entry was refused for this, the keyboard was on nothing. It now stays in its field.
+- **The command says "the disk is full, so nothing was changed".** It used to pass on SQLite's words, or the name of a file nobody had heard of.
+- Not tried on Windows, a Mac or an iPhone, and not on the server.

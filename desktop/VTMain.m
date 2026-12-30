@@ -1673,9 +1673,12 @@ textIn(id input)
 {
   NSError *error = nil;
   NSString *key;
+  id at = [_window firstResponder];
 
   if ([_vault draft] == nil)
     return;
+  if ([at isKindOfClass: [NSText class]] && [at isFieldEditor])
+    at = [at delegate];
   [_window makeFirstResponder: nil];
   key = [_vault saveDraft: &error];
   _wrongField = 0;
@@ -1692,7 +1695,12 @@ textIn(id input)
       return;
     }
   if (![self check: key != nil error: error])
-    return;
+    {
+      /* A full disk, say. Return tries again. */
+      if ([at isKindOfClass: [NSView class]] && [at window] == _window)
+        [_window makeFirstResponder: at];
+      return;
+    }
   [_asked removeAllObjects];
   [self refreshList];
   /* What was just added has to be seen. */

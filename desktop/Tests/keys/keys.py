@@ -40,7 +40,7 @@ out, into = os.pipe()
 screen = subprocess.Popen(["Xvfb", "-displayfd", str(into), "-screen", "0", "1100x800x24"],
                           pass_fds=[into], stderr=subprocess.DEVNULL)
 env = dict(os.environ, DISPLAY=":" + os.read(out, 9).decode().strip(), HOME=home, GNUSTEP_HOME=home, TMPDIR=home,
-           XDG_RUNTIME_DIR=home + "/run", VAULT_FILE=home + "/v.db", PROBE_FILE=home + "/probe",
+           XDG_RUNTIME_DIR=home + "/run", VAULT_FILE=os.environ.get("VAULT_DISK", home) + "/v.db", PROBE_FILE=home + "/probe",
            LD_LIBRARY_PATH=TRELLIS + "/obj:" + os.environ.get("LD_LIBRARY_PATH", ""))
 for gone in ("WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"):
     env.pop(gone, None)
