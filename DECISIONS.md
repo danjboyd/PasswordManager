@@ -177,6 +177,8 @@ each author's own. Nothing is built, and nothing needs it before M3.
 - **Printing the recovery code** hands it to the computer's own `lp`, through a pipe and not
   a file. **Print it** only shows where there is one. The printing system may keep a job
   for a day where only administrators can read it. Paper by hand avoids that.
+  On Windows it goes to the default printer, as plain lines of text. One that makes files asks
+  for a name first, and then the code is in that file.
 - **File panels** are GNUstep's own, drawn by the theme. Everything else on screen
   is a Trellis file in `desktop/Screens`.
 - **Only web addresses open.** A site that isn't http or https has no open button,

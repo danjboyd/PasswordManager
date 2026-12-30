@@ -1,0 +1,60 @@
+# Every screen at 150%, for someone to look at.
+run (New-Object -ComObject Shell.Application).MinimizeAll()
+run Get-Process Vault -ErrorAction SilentlyContinue | Stop-Process; if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force }; Start-Sleep 3; [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.ToString()
+run $env:VAULT_FILE = "$d\scale.db"; Remove-Item "$d\scale.db*"; $e = Get-ChildItem app -Recurse -Filter Vault.exe | Where-Object Length -GT 0 | Sort-Object { $_.FullName.Length } | Select-Object -First 1; Start-Process $e.FullName -WorkingDirectory $e.DirectoryName -ArgumentList "-GSScaleFactor 1.5"
+wait 9000
+vault
+rect
+shot 01-first
+keys {ENTER}
+wait 1000
+shot 02-passphrase
+keys invented passphrase{TAB}invented passphrase{ENTER}
+wait 7000
+shot 03-ways-back
+keys {ENTER}
+wait 4000
+shot 04-code
+keys {TAB}{TAB}{ENTER}
+wait 2000
+shot 05-empty
+keys ^n
+wait 1000
+shot 06-new
+keys Electric company{TAB}anna@example.com
+keys {ENTER}
+wait 1500
+shot 07-entry
+must (inFront) -eq "Vault"
+run [System.Windows.Forms.Clipboard]::SetText("otpauth://totp/Invented:anna?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Invented")
+keys ^+t
+wait 1500
+keys ^v
+wait 2500
+shot 08-codes
+keys {F10}
+wait 500
+shot 09-menu
+keys {LEFT}{RIGHT}{DOWN 3}{ENTER}
+wait 1500
+shot 10-vaults
+keys {F10}{LEFT}{RIGHT}{DOWN 4}{ENTER}
+wait 1500
+shot 11-health
+keys {F10}{LEFT}{DOWN 3}{RIGHT}{ENTER}
+wait 1500
+shot 12-server
+keys {F10}{LEFT}{RIGHT}{DOWN}{ENTER}
+wait 1500
+shot 13-locking
+keys {F10}{LEFT}{RIGHT}{DOWN 2}{ENTER}
+wait 1500
+shot 14-versions
+keys {F10}{LEFT}{RIGHT}{DOWN 3}{ENTER}
+wait 1500
+shot 15-dialog
+keys {ESC}
+keys ^l
+wait 1500
+shot 16-locked
+run Get-Process Vault | Stop-Process; Remove-Item "$d\scale.db*"; $env:VAULT_FILE = $null

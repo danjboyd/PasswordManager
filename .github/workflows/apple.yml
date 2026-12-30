@@ -74,7 +74,7 @@ jobs:
         run: |
           app=build/Build/Products/Release-iphoneos/Vault.app
           test -d "$app" || { ls build/Build/Products/*; exit 1; }
-          ! grep -rlE 'VAULT_(FILE|FILL|FRESH|SCAN|LINK|TIME|ALONE)' "$app"
+          ! grep -rlE 'VAULT_(FILE|FILL|FRESH|SCAN|LINK|TIME|ALONE)|addInputString' "$app"
       - name: Drive it in the simulator
         run: |
           set -o pipefail
