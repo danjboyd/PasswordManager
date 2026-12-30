@@ -102,6 +102,7 @@ jobs:
       - name: The core
         run: |
           . "$HOME/env.sh"; cargo build --locked -p vault-ffi -p vault; ls -l $T | head -20
+          cargo build --locked -p vault-sync --example small-server
       - name: VaultKit's tests
         run: |
           . "$HOME/env.sh"; make -C VaultKit TARGET=../$T check
@@ -206,6 +207,19 @@ jobs:
           powershell -STA -NoProfile -ExecutionPolicy Bypass -File C:\walk\walk.ps1 C:\walk\print.txt
           $failed = $LASTEXITCODE
           Copy-Item C:\walk\out\*.jpg, C:\walk\out\log.txt, C:\walk\printed.* pictures\print
+          Get-Content C:\walk\out\log.txt
+          exit $failed
+      - name: Company recovery and a changed certificate, by keyboard
+        if: "!cancelled()"
+        shell: pwsh
+        run: |
+          mkdir -Force pictures\server | Out-Null
+          mkdir -Force C:\walk\server | Out-Null
+          Copy-Item target\x86_64-pc-windows-gnullvm\debug\examples\small-server.exe, C:\gs\clang64\bin\libunwind.dll, C:\gs\clang64\bin\libc++.dll C:\walk\server
+          foreach ($v in 'GNUSTEP_MAKEFILES', 'MSYSTEM', 'VAULT_FILE') { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
+          powershell -STA -NoProfile -ExecutionPolicy Bypass -File C:\walk\walk.ps1 C:\walk\server.txt
+          $failed = $LASTEXITCODE
+          Copy-Item C:\walk\out\*.jpg, C:\walk\out\log.txt pictures\server
           Get-Content C:\walk\out\log.txt
           exit $failed
       - name: Every screen at 150%

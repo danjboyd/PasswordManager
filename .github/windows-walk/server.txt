@@ -1,0 +1,115 @@
+# By keyboard only, with small-server.rs: two administrators type their pieces of
+# the company's key and let someone into a vault, and a server that shows another
+# certificate is asked nothing until someone has compared it. The server says who
+# is in and how many questions came. The keys are those that worked on Linux.
+run (New-Object -ComObject Shell.Application).MinimizeAll()
+run Get-Process Vault -ErrorAction SilentlyContinue | Stop-Process
+run Start-Service Spooler; Add-PrinterPort -Name C:\walk\printed.txt -ErrorAction SilentlyContinue; Add-PrinterDriver -Name "Generic / Text Only"; Add-Printer -Name Letters -DriverName "Generic / Text Only" -PortName C:\walk\printed.txt; (New-Object -ComObject WScript.Network).SetDefaultPrinter("Letters")
+run $global:server = Start-Process C:\walk\server\small-server.exe -ArgumentList "17776 17779" -PassThru -WindowStyle Hidden; Start-Sleep 2
+run function global:lab($port, $what) { (Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$port/lab/$what").Content.Trim() }
+run function global:type($t) { [System.Windows.Forms.SendKeys]::SendWait(($t -replace '([+^%~(){}\[\]])', '{$1}')); settle }
+run function global:printed { [IO.File]::ReadAllText("C:\walk\printed.txt") -replace "\r", "" }
+run function global:piece($p) { ((($p -split "Piece\n", 2)[1] -split "\n\n")[0] -split "\s+" | Where-Object { $_ }) -join " " }
+run function global:code($p) { ((($p -split "Code\n", 2)[1] -split "\n")[0]).Trim() }
+run $env:VAULT_FILE = "$d\server.db"; Remove-Item "$d\server.db*"; $e = Get-ChildItem app -Recurse -Filter Vault.exe | Where-Object Length -GT 0 | Sort-Object { $_.FullName.Length } | Select-Object -First 1; Start-Process $e.FullName -WorkingDirectory $e.DirectoryName
+wait 9000
+vault
+keys {ENTER}
+keys plum teal saffron{TAB}plum teal saffron{ENTER}
+wait 7000
+keys {TAB}{TAB}{ENTER}
+wait 1000
+keys {F10}{LEFT}{DOWN}{DOWN}{DOWN}{RIGHT}{ENTER}
+wait 1000
+keys {TAB}{TAB}{ENTER}
+run type (lab 17776 'invitation')
+keys {ENTER}
+wait 8000
+shot 01-connected
+keys {F10}{LEFT}{UP}{UP}{UP}{RIGHT}{DOWN}{DOWN}{DOWN}{ENTER}
+wait 1000
+keys {TAB}{TAB}{TAB}{ENTER}
+keys Invented family{ENTER}
+wait 8000
+keys {F10}{LEFT}{DOWN}{DOWN}{DOWN}{RIGHT}{ENTER}
+wait 1000
+keys {TAB}{TAB}{TAB}{TAB}{ENTER}
+keys {TAB}{TAB}{TAB}{ENTER}
+run type (lab 17776 'invitation')
+keys {ENTER}
+wait 8000
+shot 02-piece-1
+keys {TAB}
+run Remove-Item C:\walk\printed.txt -ErrorAction SilentlyContinue
+run [System.Windows.Forms.SendKeys]::SendWait(" "); settle
+wait 6000
+run $global:one = printed; $global:one
+must $global:one -match "piece 1 of 3"
+keys {ENTER}
+wait 1000
+keys {ENTER}
+wait 1000
+run Remove-Item C:\walk\printed.txt -ErrorAction SilentlyContinue
+run [System.Windows.Forms.SendKeys]::SendWait(" "); settle
+wait 6000
+run $global:three = printed; $global:three
+must $global:three -match "piece 3 of 3"
+keys {ENTER}
+wait 1000
+keys {ESC}{TAB}{ENTER}
+run type (code $one)
+keys {ENTER}
+wait 8000
+shot 03-allowed
+keys {TAB}{TAB}{TAB}{TAB}{ENTER}
+run type (code $one)
+keys {TAB}
+run $p = piece $one; type $p.Substring(0, $p.Length - 1)
+keys {ENTER}
+wait 1000
+shot 04-a-slip
+keys ^a
+run type (piece $one)
+keys {ENTER}
+wait 1000
+shot 05-second-administrator
+run type (piece $three)
+keys {ENTER}
+wait 8000
+shot 06-whose-vaults
+must (lab 17776 "vaults") -notmatch "family"
+run type (lab 17776 'person?Cy')
+keys {ENTER}
+wait 1000
+shot 07-before
+run [System.Windows.Forms.SendKeys]::SendWait(" "); settle
+wait 8000
+shot 08-in
+must (lab 17776 "vaults") -match "Invented family"
+keys {F10}{LEFT}{RIGHT}{ENTER}
+wait 1000
+keys {TAB}{TAB}{TAB}{ENTER}
+keys Cabin{ENTER}
+wait 1000
+keys {TAB}{TAB}{TAB}{ENTER}
+run type (lab 17776 'secure')
+keys {ENTER}
+wait 8000
+shot 09-cabin
+must [int](lab 17776 "passed") -gt 0
+run lab 17776 'new-certificate'
+keys {TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{ENTER}
+wait 8000
+shot 10-another-certificate
+run $global:before = [int](lab 17776 'passed')
+keys {ENTER}
+wait 8000
+must [int](lab 17776 "passed") -eq $before
+keys {TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{ENTER}
+wait 8000
+shot 11-compare
+keys {ENTER}
+wait 8000
+shot 12-trusted
+must [int](lab 17776 "passed") -gt $before
+run Get-Process Vault | Stop-Process; $server | Stop-Process; Remove-Printer Letters; Remove-Item "$d\server.db*"; $env:VAULT_FILE = $null

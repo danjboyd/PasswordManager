@@ -8,6 +8,7 @@
 //!   GET /lab/family?CODE       Bo shares a vault called Family with CODE
 //!   GET /lab/rescue            the company lets Cy into that vault
 //!   GET /lab/sees              the titles of what Bo can read
+//!   GET /lab/vaults            the vaults that Cy is in
 //!   GET /lab/expire            everyone must sign in to their work account
 //!   GET /lab/sick              it's out of order, and with /lab/well no longer
 //!   GET /lab/page              a page on another computer waits for a password
@@ -17,6 +18,7 @@
 //!
 //!   GET /lab/secure            an invitation to that
 //!   GET /lab/new-certificate   it has another one from now on. Says its fingerprint
+//!   GET /lab/passed            how many questions got through there
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -97,6 +99,9 @@ fn certificate() -> (Arc<ServerConfig>, String) {
     (Arc::new(config), hex(print.as_ref()))
 }
 
+/// How many questions came over TLS.
+static PASSED: AtomicU64 = AtomicU64::new(0);
+
 /// One question and its answer, which ends when the other side closes.
 fn pass_on(s: TcpStream, config: Arc<ServerConfig>, to: &str) -> std::io::Result<()> {
     let line = ServerConnection::new(config).map_err(std::io::Error::other)?;
@@ -113,6 +118,7 @@ fn pass_on(s: TcpStream, config: Arc<ServerConfig>, to: &str) -> std::io::Result
         .unwrap_or(0);
     let mut body = vec![0; length];
     s.read_exact(&mut body)?;
+    PASSED.fetch_add(1, Ordering::SeqCst);
     let mut there = TcpStream::connect(to)?;
     there.write_all(&head)?;
     there.write_all(&body)?;
@@ -228,6 +234,13 @@ impl Small {
                     .collect();
                 words(all.join("\n"))
             }
+            "vaults" => {
+                let cy = self.person("Cy");
+                cy.sync(&mut line).unwrap();
+                let all: Vec<_> = cy.vaults().into_iter().filter_map(|v| v.name).collect();
+                words(all.join("\n"))
+            }
+            "passed" => words(PASSED.load(Ordering::SeqCst).to_string()),
             "expire" => {
                 self.expired = true;
                 self.lab.server.borrow_mut().tokens.clear();
