@@ -813,3 +813,4 @@ Tried on Linux with the vault on a small disk that was filled to the last byte (
 - **The menu keeps about 19 kB each time it opens.** That's the theme's, and reported there.
 - **Windows' own file window** held up the thread that hears of a screen lock, until the window was closed. The vault did lock within a quarter of a second, but Windows waited. It now waits two seconds at most.
 - **Fixed: told to end, the Linux app sometimes stayed.** That happens at a logout, for one. GNUstep's screen part quits inside its signal handler, and at a bad moment the app then waited for itself for good, with the vault's file still taken: 2 of 4 times after using its text menu on a busy computer. Vault now has a handler of its own that only passes the word on, and quits as from its menu, or by force after 10 seconds. 12 of 12 times it ended.
+- **What's left:** a lock and a change together keep about 45 kB, in many small drawing states of GNUstep's. A hundred of them are 4.5 MB.

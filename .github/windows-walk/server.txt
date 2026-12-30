@@ -7,7 +7,7 @@ run Get-Process Vault -ErrorAction SilentlyContinue | Stop-Process
 run Start-Service Spooler; Add-PrinterPort -Name C:\walk\printed.txt -ErrorAction SilentlyContinue; Add-PrinterDriver -Name "Generic / Text Only"; Add-Printer -Name Letters -DriverName "Generic / Text Only" -PortName C:\walk\printed.txt; (New-Object -ComObject WScript.Network).SetDefaultPrinter("Letters")
 run $global:server = Start-Process C:\walk\server\small-server.exe -ArgumentList "17776 17779" -PassThru -WindowStyle Hidden; Start-Sleep 2
 run function global:lab($port, $what) { (Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$port/lab/$what").Content.Trim() }
-run function global:type($t) { [System.Windows.Forms.SendKeys]::SendWait(($t -replace '([+^%~(){}\[\]])', '{$1}')); settle }
+run function global:enter($t) { [System.Windows.Forms.SendKeys]::SendWait(($t -replace '([+^%~(){}\[\]])', '{$1}')); settle }
 run function global:printed { [IO.File]::ReadAllText("C:\walk\printed.txt") -replace "\r", "" }
 run function global:piece($p) { ((($p -split "Piece\n", 2)[1] -split "\n\n")[0] -split "\s+" | Where-Object { $_ }) -join " " }
 run function global:code($p) { ((($p -split "Code\n", 2)[1] -split "\n")[0]).Trim() }
@@ -22,7 +22,7 @@ wait 1000
 keys {F10}{LEFT}{DOWN}{DOWN}{DOWN}{RIGHT}{ENTER}
 wait 1000
 keys {TAB}{TAB}{ENTER}
-run type (lab 17776 'invitation')
+run enter (lab 17776 'invitation')
 keys {ENTER}
 wait 8000
 shot 01-connected
@@ -35,7 +35,7 @@ keys {F10}{LEFT}{DOWN}{DOWN}{DOWN}{RIGHT}{ENTER}
 wait 1000
 keys {TAB}{TAB}{TAB}{TAB}{ENTER}
 keys {TAB}{TAB}{TAB}{ENTER}
-run type (lab 17776 'invitation')
+run enter (lab 17776 'invitation')
 keys {ENTER}
 wait 8000
 shot 02-piece-1
@@ -57,28 +57,28 @@ must $global:three -match "piece 3 of 3"
 keys {ENTER}
 wait 1000
 keys {ESC}{TAB}{ENTER}
-run type (code $one)
+run enter (code $one)
 keys {ENTER}
 wait 8000
 shot 03-allowed
 keys {TAB}{TAB}{TAB}{TAB}{ENTER}
-run type (code $one)
+run enter (code $one)
 keys {TAB}
 run $p = piece $one; type $p.Substring(0, $p.Length - 1)
 keys {ENTER}
 wait 1000
 shot 04-a-slip
 keys ^a
-run type (piece $one)
+run enter (piece $one)
 keys {ENTER}
 wait 1000
 shot 05-second-administrator
-run type (piece $three)
+run enter (piece $three)
 keys {ENTER}
 wait 8000
 shot 06-whose-vaults
 must (lab 17776 "vaults") -notmatch "family"
-run type (lab 17776 'person?Cy')
+run enter (lab 17776 'person?Cy')
 keys {ENTER}
 wait 1000
 shot 07-before
@@ -92,7 +92,7 @@ keys {TAB}{TAB}{TAB}{ENTER}
 keys Cabin{ENTER}
 wait 1000
 keys {TAB}{TAB}{TAB}{ENTER}
-run type (lab 17776 'secure')
+run enter (lab 17776 'secure')
 keys {ENTER}
 wait 8000
 shot 09-cabin
