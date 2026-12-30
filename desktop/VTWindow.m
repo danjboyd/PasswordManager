@@ -328,12 +328,6 @@ VTOpenPage(NSURL *page, void (^failed)(void))
 #endif
 }
 
-BOOL
-VTCanPrint(void)
-{
-  return VTTask(@"lp", @[]) != nil;
-}
-
 /* Straight to the printing system, so that no file of ours ever holds it. */
 void
 VTPrintCode(NSString *code, void (^done)(BOOL))
@@ -347,6 +341,14 @@ VTPrintCode(NSString *code, void (^done)(BOOL))
     @"    Made on %@.\n", code, [f stringFromDate: [NSDate date]]], done);
 }
 
+/* Windows prints in VTPrintWindows.m. */
+#ifndef _WIN32
+BOOL
+VTCanPrint(void)
+{
+  return VTTask(@"lp", @[]) != nil;
+}
+
 void
 VTPrintText(NSString *text, void (^done)(BOOL))
 {
@@ -357,6 +359,7 @@ VTPrintText(NSString *text, void (^done)(BOOL))
   else
     VTRun(t, text, done);
 }
+#endif
 
 /* Trade a field for its other half: one shows dots, one shows what's typed. */
 void

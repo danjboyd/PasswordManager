@@ -197,6 +197,17 @@ jobs:
           Copy-Item C:\walk\out\*.jpg, C:\walk\out\log.txt pictures\large
           Get-Content C:\walk\out\log.txt
           exit $failed
+      - name: The recovery code on paper
+        if: "!cancelled()"
+        shell: pwsh
+        run: |
+          mkdir -Force pictures\print | Out-Null
+          foreach ($v in 'GNUSTEP_MAKEFILES', 'MSYSTEM', 'VAULT_FILE') { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
+          powershell -STA -NoProfile -ExecutionPolicy Bypass -File C:\walk\walk.ps1 C:\walk\print.txt
+          $failed = $LASTEXITCODE
+          Copy-Item C:\walk\out\*.jpg, C:\walk\out\log.txt, C:\walk\printed.* pictures\print
+          Get-Content C:\walk\out\log.txt
+          exit $failed
       # With a key that's made up there and thrown away.
       - name: A new version puts itself in place
         if: "!cancelled()"

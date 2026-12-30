@@ -1,0 +1,31 @@
+# A new vault, and its recovery code on paper: once on a printer that only takes
+# letters, whose file can be read, and once as a PDF, to look at.
+run (New-Object -ComObject Shell.Application).MinimizeAll()
+run Get-Process Vault -ErrorAction SilentlyContinue | Stop-Process
+run Start-Service Spooler; Get-Printer | Format-Table Name, DriverName, PortName | Out-String -Width 160
+run Remove-Item C:\walk\printed.* -ErrorAction SilentlyContinue; Add-PrinterPort -Name C:\walk\printed.txt; Add-PrinterPort -Name C:\walk\printed.pdf; Add-PrinterDriver -Name "Generic / Text Only"; Add-Printer -Name Letters -DriverName "Generic / Text Only" -PortName C:\walk\printed.txt; Add-Printer -Name Pages -DriverName "Microsoft Print To PDF" -PortName C:\walk\printed.pdf
+run function global:use($n) { (New-Object -ComObject WScript.Network).SetDefaultPrinter($n) }; use Letters
+run $env:VAULT_FILE = "$d\print.db"; Remove-Item "$d\print.db*"; $e = Get-ChildItem app -Recurse -Filter Vault.exe | Where-Object Length -GT 0 | Sort-Object { $_.FullName.Length } | Select-Object -First 1; Start-Process $e.FullName -WorkingDirectory $e.DirectoryName
+wait 9000
+vault
+keys {ENTER}
+keys invented passphrase{TAB}invented passphrase{ENTER}
+wait 7000
+shot 01-made
+keys {ENTER}
+wait 4000
+shot 02-code
+keys {ENTER}
+wait 6000
+shot 03-printed
+run $global:t = [IO.File]::ReadAllText("C:\walk\printed.txt"); $global:t
+must $global:t -match "Vault recovery code"
+must $global:t -match "([0-9A-Z]{4}-){7}[0-9A-Z]{4}"
+must $global:t -match "It opens your passwords without the passphrase\."
+must $global:t -match "Keep this paper somewhere safe, and show it to nobody\."
+run use Pages
+keys {ENTER}
+wait 8000
+shot 04-printed-again
+must (Get-Item C:\walk\printed.pdf).Length -gt 1000
+run Get-Process Vault | Stop-Process; Remove-Printer Letters; Remove-Printer Pages

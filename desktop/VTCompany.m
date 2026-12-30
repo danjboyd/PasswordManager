@@ -79,6 +79,9 @@ inLines(NSString *piece)
 
 /* ---- Setting it up ---- */
 
+static NSString *const aboutPiece = @"For one administrator to write down with its code, while nobody else"
+  @" looks. It’s only shown once, and any two pieces work.";
+
 - (IBAction) startCompany: (id)sender
 {
   VKServer *server = [self server];
@@ -96,7 +99,9 @@ inLines(NSString *piece)
   }];
 }
 
-- (void) showPiece: (NSInteger)i of: (VKCompany *)c
+- (void) showPiece: (NSInteger)i of: (VKCompany *)c { [self showPiece: i of: c saying: aboutPiece]; }
+
+- (void) showPiece: (NSInteger)i of: (VKCompany *)c saying: (NSString *)words
 {
   NSString *title = [NSString stringWithFormat: @"Piece %ld of %ld", (long)i + 1, (long)c.pieceCount];
 
@@ -109,6 +114,7 @@ inLines(NSString *piece)
       return;
     }
   [self.companyPiece setTitle: title];
+  [self.companyPiece setText: words];
   [self.companyCodeText setStringValue: c.code];
   [self.companyPieceText setStringValue: inLines([c pieceAtIndex: i])];
   [self.companyPiece beginForWindow: _window completion: ^(NSButton *b) {
@@ -129,9 +135,8 @@ inLines(NSString *piece)
       ^(BOOL ok) {
       if (![self isHere])
         return;
-      [self->_vault say: ok ? @"Sent to your printer. Check that you can read it."
-        : @"It couldn’t be printed. Write it down instead."];
-      [self showPiece: i of: c];
+      [self showPiece: i of: c saying: ok ? @"It’s sent to your printer. Check that you can read it before you go on."
+        : @"It couldn’t be printed. Write it down instead: it’s only shown once."];
     });
   }];
   /* It's only shown once, so Escape does nothing here, and doesn't print. */
