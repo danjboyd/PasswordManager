@@ -76,16 +76,32 @@ struct Tabs: View {
     }
 
     #if DEBUG
-    /// For apple/Memory/alone.sh, where nobody taps: every tab, then an entry.
-    /// It shows its password by itself there.
+    /// For apple/Memory/alone.sh, where nobody taps: every tab, a new entry
+    /// whose name is typed, a search for it, then an entry. It shows its password
+    /// by itself there.
     private func walk() async {
-        guard ProcessInfo.processInfo.environment["VAULT_ALONE"] != nil else { return }
+        guard let file = ProcessInfo.processInfo.environment["VAULT_ALONE"] else { return }
         for p in [Place.codes, .health, .settings, .vault] {
             try? await Task.sleep(for: .seconds(2))
             place = p
         }
         try? await Task.sleep(for: .seconds(1))
-        go(.vault, model.vault.rows.first?.key)
+        let planted = model.vault.rows.first?.key
+        NotificationCenter.default.post(name: Alone.new, object: nil)
+        try? await Task.sleep(for: .seconds(2))
+        let how = await Alone.type("Planted Typed India", into: 0)
+        _ = await Alone.type("planted-typed-juliet", into: 1)
+        NotificationCenter.default.post(name: Alone.save, object: nil)
+        // The new entry shows. Then back to the list.
+        try? await Task.sleep(for: .seconds(2))
+        go(.vault, nil)
+        try? await Task.sleep(for: .seconds(1))
+        NotificationCenter.default.post(name: Alone.search, object: nil)
+        try? await Task.sleep(for: .seconds(1))
+        let found = await Alone.type("Planted Typed India", into: 0)
+        go(.vault, planted)
+        try? await Task.sleep(for: .seconds(2))
+        try? "typed: \(how); searched: \(found), \(model.vault.rows.count) found".write(toFile: file + ".done", atomically: true, encoding: .utf8)
     }
     #endif
 

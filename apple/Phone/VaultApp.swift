@@ -143,6 +143,41 @@ private struct Stalls: View {
 }
 #endif
 
+#if DEBUG
+/// What Tabs.walk() needs to use the app where nobody taps.
+@MainActor
+enum Alone {
+    static let new = Notification.Name("alone-new"), save = Notification.Name("alone-save"), search = Notification.Name("alone-search")
+
+    /// Types into one of the fields on the front screen, a letter at a time, and
+    /// says how. Through the system's keyboard if it lets us, since that keeps
+    /// texts of its own. That's not a public call, so it's only in this build.
+    static func type(_ letters: String, into place: Int) async -> String {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              var top = scene.keyWindow?.rootViewController else { return "no window" }
+        while let p = top.presentedViewController { top = p }
+        func fields(_ v: UIView) -> [UITextField] {
+            v.isHidden || v.window == nil ? [] : (v as? UITextField).map { [$0] } ?? v.subviews.flatMap(fields)
+        }
+        let all = fields(top.view).sorted { $0.convert(CGPoint.zero, to: nil).y < $1.convert(CGPoint.zero, to: nil).y }
+        guard all.indices.contains(place) else { return "\(all.count) fields" }
+        let field = all[place]
+        field.becomeFirstResponder()
+        try? await Task.sleep(for: .seconds(1))
+        let press = NSSelectorFromString("addInputString:"), active = NSSelectorFromString("activeInstance")
+        let kind = NSClassFromString("UIKeyboardImpl") as? NSObject.Type
+        let keys = kind.flatMap { $0.responds(to: active) ? $0.perform(active)?.takeUnretainedValue() as? NSObject : nil }
+        let real = keys?.responds(to: press) == true
+        for c in letters {
+            if real { _ = keys?.perform(press, with: String(c)) } else { field.insertText(String(c)) }
+            try? await Task.sleep(for: .milliseconds(80))
+        }
+        try? await Task.sleep(for: .milliseconds(500))
+        return (real ? "keyboard" : "field") + (field.text == letters ? "" : " WRONG")
+    }
+}
+#endif
+
 /// Hides everything while the app isn't in front, sheets and the keyboard too:
 /// the system keeps a picture of the screen for the app switcher.
 @MainActor

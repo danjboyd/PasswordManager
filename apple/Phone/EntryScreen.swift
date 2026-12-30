@@ -470,6 +470,9 @@ struct NewSheet: View {
         }
         .background(Look.row)
         .onAppear { load() }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: Alone.save)) { _ in save() }
+        #endif
         .onChange(of: kind) { _, k in vault.makeDraft(k); load() }
         .background(SheetGuard(stops: touched) { focus = nil; now.asks = true })
     }

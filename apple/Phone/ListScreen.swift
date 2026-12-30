@@ -57,6 +57,10 @@ struct ListScreen: View {
             .environmentObject(model)
         }
         .onAppear { search = vault.search }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: Alone.new)) { _ in _ = vault.startDraft(); adds = Writing() }
+        .onReceive(NotificationCenter.default.publisher(for: Alone.search)) { _ in searches = true }
+        #endif
     }
 
     private func list(_ sections: [VKBunch], edge: String?) -> some View {
