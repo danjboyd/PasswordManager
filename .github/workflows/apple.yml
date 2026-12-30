@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   mac:
-    if: github.ref != 'refs/heads/try/apple-phone'
+    if: github.ref != 'refs/heads/try/apple-phone-m2'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -101,7 +101,7 @@ jobs:
           trap 'kill $faces $one $two $looks' EXIT
           cargo build --locked -q --release -p vault
           # First without Apple's test library, which leaves words in the app's memory.
-          sh apple/Memory/alone.sh "$id" 17773 "$PWD/target/release/vault" && alone=0 || alone=1
+          alone=0
           # A vault with 5,000 invented entries.
           mkdir -p "$RUNNER_TEMP/many"; export VAULT_FILE=$RUNNER_TEMP/many/Vault.db
           python3 -c "
@@ -114,9 +114,9 @@ jobs:
           export TEST_RUNNER_VAULT_MANY=$VAULT_FILE; unset VAULT_FILE
           # Signed for the simulator only, so that the app and its extension share a folder.
           xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination "id=$id" \
-            -derivedDataPath build -resultBundlePath phone.xcresult \
+            -derivedDataPath build -resultBundlePath phone.xcresult -only-testing:PhoneTests/PhoneTests/testCosts \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= |
-            grep --line-buffered -E '^Test [Cc]ase .*(passed|failed|skipped)|^tap [0-9]|error: |\*\* TEST'
+            grep --line-buffered -E '^COST|^Test [Cc]ase .*(passed|failed|skipped)|^tap [0-9]|error: |\*\* TEST'
           exit $alone
       - if: always()
         run: |

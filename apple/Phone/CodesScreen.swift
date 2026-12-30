@@ -19,13 +19,8 @@ struct CodesScreen: View {
 
     var body: some View {
         ScrollViewReader { reader in
-            List {
-                // More are made well before the last one is in sight.
-                let more = codes.count > room ? codes[room - Self.page / 3].row.key : nil
-                ForEach(codes.prefix(room), id: \.row.key) { c in
-                    row(c).onAppear { if c.row.key == more { room += Self.page } }
-                }
-                if codes.isEmpty { nothing }
+            Group {
+                if V == "scroll" { ScrollView { LazyVStack(spacing: 0) { rows } } } else { List { rows } }
             }
             .listStyle(.plain).environment(\.defaultMinListRowHeight, 10)
             .scrollContentBackground(.hidden).background(Look.canvas)
@@ -48,9 +43,39 @@ struct CodesScreen: View {
         .onChange(of: model.isOpen) { _, open in if !open { search = ""; codes = []; room = Self.page } }
     }
 
+    @ViewBuilder private var rows: some View {
+        let more = codes.count > room ? codes[room - Self.page / 3].row.key : nil
+        if V != "empty" {
+            ForEach(codes.prefix(room), id: \.row.key) { c in
+                row(c).onAppear { if c.row.key == more { room += Self.page } }
+            }
+        }
+        if codes.isEmpty { nothing }
+    }
+
     private func look() { codes = vault.isUnlocked ? vault.codes(matching: search) : [] }
 
-    private func row(_ c: VKCode) -> some View {
+    @ViewBuilder private func row(_ c: VKCode) -> some View {
+        switch V {
+        case "o": oldRow(c)
+        case "text": Text(c.row.title).frame(height: 58).plainRow()
+        case "bare": tap(c).plainRow()
+        case "scroll": tap(c).contextMenu { Button("Open") { open(c.row.key) } }
+        default:
+            tap(c).plainRow()
+                .accessibilityHint("Copies the code")
+                .accessibilityAction(named: "Open") { open(c.row.key) }
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) { Button("Open") { open(c.row.key) }.tint(Color(0x195D6C, 0x226F80)) }
+                .contextMenu { Button("Open", systemImage: "arrow.right") { open(c.row.key) } }
+        }
+    }
+
+    private func tap(_ c: VKCode) -> some View {
+        Button { _ = vault.copy(code: c) } label: { Ticking(code: c, under: vault.under(c.row)) }
+            .buttonStyle(RowTap()).accessibilityIdentifier("code-\(c.row.title)")
+    }
+
+    private func oldRow(_ c: VKCode) -> some View {
         Button { if vault.copy(code: c) { UIImpactFeedbackGenerator(style: .light).impactOccurred() } } label: {
             TimelineView(.periodic(from: Date(timeIntervalSince1970: 0), by: 1)) { _ in CodeRow(code: c.now(), under: vault.under(c.row)) }
         }
@@ -202,4 +227,18 @@ private struct AddCodes: View {
         model.vault.userIsHere()
         model.vault.bringIn(codes: text) { say($0) }
     }
+}
+
+private let V = ProcessInfo.processInfo.environment["VAULT_V"] ?? "o"
+
+@MainActor private final class Ticks: ObservableObject {
+    static let all = Ticks()
+    @Published var n = 0
+    private init() { Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { Ticks.all.n += 1 } } }
+}
+
+private struct Ticking: View {
+    let code: VKCode, under: String
+    @ObservedObject private var ticks = Ticks.all
+    var body: some View { CodeRow(code: code.now(), under: under) }
 }

@@ -807,6 +807,28 @@ final class PhoneTests: XCTestCase {
         return .max
     }
 
+    func testCosts() throws {
+        guard let made = ProcessInfo.processInfo.environment["VAULT_MANY"] else { throw XCTSkip("no big vault here") }
+        for turn in 1 ... 4 {
+            for v in ["o", "clock", "bare", "scroll", "text", "empty"] {
+                app = XCUIApplication()
+                app.launchEnvironment = ["VAULT_FILE": made, "VAULT_TIME": "1", "VAULT_V": v]
+                app.launch()
+                type("invented passphrase\n", into: app.secureTextFields["secret-0"])
+                XCTAssertTrue(app.buttons["row-Place 0000"].waitForExistence(timeout: 60))
+                let tab = app.buttons["tab-Codes"].frame
+                let there = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: tab.midX, dy: tab.midY))
+                Thread.sleep(forTimeInterval: 8)
+                let before = app.staticTexts["stalls"].label
+                Thread.sleep(forTimeInterval: 8)
+                there.tap()
+                Thread.sleep(forTimeInterval: 4)
+                print("COST \(v) turn \(turn) before \(before) after \(app.staticTexts["stalls"].label)")
+                app.terminate()
+            }
+        }
+    }
+
     /// The workflow makes a vault with 5,000 entries on the Mac, and the
     /// simulator can read it there.
     func testManyEntries() throws {
