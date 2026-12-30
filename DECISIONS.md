@@ -61,7 +61,7 @@ The owner also accepted these five additions to the spec:
 | Tool | Version |
 | --- | --- |
 | GNUstep | gnustep-cli v0.1.16, patched variant |
-| Trellis | v0.13.7, commit cbaaf2e0, with `.github/trellis-fields.patch` |
+| Trellis | v0.14.1, commit 6c7c57ce |
 | gnustep-packager | v0.1.21 |
 | Performance Dashboard | v0.1.16 |
 | Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) at 5280b3a |
@@ -777,7 +777,7 @@ At every scale but 100, 150 and 200%, letters on the codes screen got bolder wit
 - **The cause** is in GNUstep's `NSView`. It checks whether all that had to be drawn again is covered, and compares almost exactly. Places converted between views differ by a rounding error at 125%, so some labels counted as unfinished and were drawn again without what's behind them. `desktop/VTDraw.m` lets a hundredth of a point pass. GNUstep's gui 0.33 has a fix of its own, so the file can go when the toolchain has that version (it has 7892137b, 0.32).
 - **The bottom of a "p" in the search field was cut off,** at 100% by one dot. Cromatica made the strip as high as ascender and descender, which is less than a line. That's in `.github/cromatica-windows.patch` until the theme has it.
 - **The test** is `desktop/Tests/drawn.sh`: seven scales, each compared with itself nine seconds later. The version before fails it at all six above 100%.
-- **Fields without a right edge (Dec 30).** Above 100%, the fields of a form ended up to a point past their row, and the search past its bar, so the edge there was cut off. Trellis rounded a field's width up as it does for a label, whose last word mustn't be lost. `.github/trellis-fields.patch` rounds a field like a box, and nothing past the view it's in. Trellis's agent has it for a later version. `desktop/Tests/edges.sh` looks for fields and buttons that stick out, on six screens at seven scales.
+- **Fields without a right edge (Dec 30).** Above 100%, the fields of a form ended up to a point past their row, and the search past its bar, so the edge there was cut off. Trellis rounded a field's width up as it does for a label, whose last word mustn't be lost. Trellis 0.14.1 rounds a field like a box, and nothing past the view it's in. `desktop/Tests/edges.sh` looks for fields and buttons that stick out, on six screens at seven scales.
 
 ## A new password isn't lost on the way to the site (Dec 29, 2026)
 
