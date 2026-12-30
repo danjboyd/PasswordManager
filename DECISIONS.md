@@ -455,7 +455,7 @@ A second agent attacked the code for several servers and the PIN, and proved wha
 
 - 5,000 entries come in from a file in 2 to 3 seconds. This failed before: every imported secret took its own locked page, and Linux lets a program lock 2,048. Drafts made from a file are now wiped but not locked, as the file itself can't be.
 - With 5,000 entries, the Linux app shows the result of each letter typed in Search in about 40 ms, and uses 130 MB.
-- The Linux app follows the desktop's scale and text size, which desktops give together as `Xft.dpi`. Everything grows, not only the text. It reads this when it starts. At 125% and 150% Vault crashed right after unlocking until Dec 29: Trellis's list and its scroller sent each other round without end. Our patch stops that, Trellis's agent has it, and `desktop/Tests/scale.sh` tries seven scales.
+- The Linux app follows the desktop's scale and text size, which desktops give together as `Xft.dpi`. Everything grows, not only the text. It reads this when it starts. At 125% and 150% Vault crashed right after unlocking until Dec 29: Trellis's list and its scroller sent each other round without end. Trellis 0.13.7 stops that, and `desktop/Tests/scale.sh` tries seven scales.
 - Laid out right to left, nothing is cut off. The text itself stays at the left of its place, and Cromatica's slanted shapes don't turn round. There's no translation yet, so nobody sees this.
 - On Windows, a program can lock little memory and keep only 512 blocks out of crash reports. OpenVault's pull request 8 fixes a failure when threads compete, and we use it since Dec 28.
 
@@ -777,6 +777,7 @@ At every scale but 100, 150 and 200%, letters on the codes screen got bolder wit
 - **The cause** is in GNUstep's `NSView`. It checks whether all that had to be drawn again is covered, and compares almost exactly. Places converted between views differ by a rounding error at 125%, so some labels counted as unfinished and were drawn again without what's behind them. `desktop/VTDraw.m` lets a hundredth of a point pass. GNUstep's gui 0.33 has a fix of its own, so the file can go when the toolchain has that version (it has 7892137b, 0.32).
 - **The bottom of a "p" in the search field was cut off,** at 100% by one dot. Cromatica made the strip as high as ascender and descender, which is less than a line. That's in `.github/cromatica-windows.patch` until the theme has it.
 - **The test** is `desktop/Tests/drawn.sh`: seven scales, each compared with itself nine seconds later. The version before fails it at all six above 100%.
+- **Fields without a right edge (Dec 30).** Above 100%, the fields of a form ended up to a point past their row, and the search past its bar, so the edge there was cut off. Trellis rounded a field's width up as it does for a label, whose last word mustn't be lost. `.github/trellis-fields.patch` rounds a field like a box, and nothing past the view it's in. Trellis's agent has it for a later version. `desktop/Tests/edges.sh` looks for fields and buttons that stick out, on six screens at seven scales.
 
 ## A new password isn't lost on the way to the site (Dec 29, 2026)
 
