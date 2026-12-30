@@ -321,6 +321,48 @@ codes(VMApp *app)
   [w orderOut: nil];
 }
 
+/* A server whose own certificate changes: nothing is sent until someone says that
+ * it's still the same server. */
+static void
+anotherCertificate(NSWindow *s)
+{
+  NSString *new;
+
+  press(s, @"Back");
+  press(s, @"Add… another server");
+  answer(s, @[@"Cabin"], @"Go on");
+  press(s, @"Use it…");
+  answer(s, @[lab(17772, @"secure")], @"Connect");
+  check(until(^{ return (BOOL)(button(s, @"Open Cabin") != nil); }), @"a server with a certificate of its own is added");
+  press(s, @"Open Cabin");
+  check(until(^{ return says(s, @"Synced"); }), @"and syncs");
+  new = lab(17772, @"new-certificate");
+  press(s, @"Sync now");
+  check(until(^{ return says(s, @"has another certificate than your server had"); }), @"it says that the certificate changed");
+  picture(s, @"33-another-certificate");
+  press(s, @"Sync now");
+  rest(3);
+  check(!says(s, @"Synced"), @"and doesn't sync");
+  press(s, @"Compare… the certificate");
+  check(until(^{ return (BOOL)([s attachedSheet] != nil && button([s attachedSheet], @"They match") != nil); }),
+        @"there's a certificate to compare");
+  {
+    NSMutableString *shown = [NSMutableString string];
+
+    for (NSTextField *f in all([[s attachedSheet] contentView], [NSTextField class]))
+      [shown appendString: [[[f stringValue] stringByReplacingOccurrencesOfString: @" " withString: @""] lowercaseString]];
+    check([new length] == 64 && [shown containsString: [new lowercaseString]], @"it's the one that the server has now");
+  }
+  picture([s attachedSheet] ?: s, @"34-compare");
+  press([s attachedSheet], @"Cancel");
+  rest(3);
+  check(!says(s, @"Synced") && button(s, @"Compare… the certificate") != nil, @"Cancel doesn't take it");
+  press(s, @"Compare… the certificate");
+  answer(s, @[], @"They match");
+  check(until(^{ return says(s, @"Synced"); }), @"a person who compared it goes on with it");
+  check(button(s, @"Compare… the certificate") == nil, @"and isn't asked again");
+}
+
 /* Servers, shared vaults and a work account, with people who really answer. */
 static void
 people(VMApp *app, NSString *entry)
@@ -441,6 +483,7 @@ people(VMApp *app, NSString *entry)
   press(w, @"Sign in…");
   check(until(^{ return (BOOL)!says(w, @"Sign in to Work again"); }), @"and that's done with one button");
   check(until(^{ return says(s, @"Synced"); }), @"then it syncs again");
+  anotherCertificate(s);
   [s orderOut: nil];
 }
 

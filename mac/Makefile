@@ -48,7 +48,7 @@ build/pictures-test: rust Tests/pictures.m $(APP) $(KIT)
 pictures: build/pictures-test
 	rm -rf build/pictures && mkdir -p build/pictures
 	cd $(ROOT) && cargo build --locked --release --example small-server -p vault-sync
-	$(RUST)/examples/small-server 17771 & one=$$!; $(RUST)/examples/small-server 17772 & two=$$!; \
+	$(RUST)/examples/small-server 17771 & one=$$!; $(RUST)/examples/small-server 17772 17774 & two=$$!; \
 	  trap "kill $$one $$two" EXIT; \
 	  ./build/pictures-test $(RUST)/vault $(ROOT)/apple/Fonts build/pictures
 
