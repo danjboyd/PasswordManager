@@ -64,7 +64,7 @@ shot 03-allowed
 keys {TAB}{TAB}{TAB}{TAB}{ENTER}
 run enter (code $one)
 keys {TAB}
-run $p = piece $one; type $p.Substring(0, $p.Length - 1)
+run $p = piece $one; enter $p.Substring(0, $p.Length - 1)
 keys {ENTER}
 wait 1000
 shot 04-a-slip
