@@ -433,15 +433,33 @@ fn serve(s: TcpStream, ask: &Sender<(Request, Sender<Answer>)>, changes: &Atomic
         .and_then(|()| s.write_all(&a.body));
 }
 
+/// Everyone who comes to this port. Windows looks for "localhost" at ::1 first,
+/// and takes two seconds to give up when nobody is there.
+fn comers(port: &str) -> impl Iterator<Item = TcpStream> + use<> {
+    let (tell, came) = channel();
+    let four = TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
+    for listener in [Some(four), TcpListener::bind(format!("[::1]:{port}")).ok()] {
+        let (Some(listener), tell) = (listener, tell.clone()) else {
+            continue;
+        };
+        std::thread::spawn(move || {
+            for s in listener.incoming().flatten() {
+                let _ = tell.send(s);
+            }
+        });
+    }
+    came.into_iter()
+}
+
 fn main() {
     let port = std::env::args().nth(1).expect("give a port");
-    let listener = TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
+    let all = comers(&port);
     let secure = std::env::args().nth(2).map(|own| {
         let has = Arc::new(Mutex::new(certificate()));
         let (now, to) = (has.clone(), format!("127.0.0.1:{port}"));
-        let listener = TcpListener::bind(format!("127.0.0.1:{own}")).unwrap();
+        let all = comers(&own);
         std::thread::spawn(move || {
-            for s in listener.incoming().flatten() {
+            for s in all {
                 let (config, to) = (now.lock().unwrap().0.clone(), to.clone());
                 std::thread::spawn(move || pass_on(s, config, &to));
             }
@@ -465,7 +483,7 @@ fn main() {
     let (ask, asked) = channel::<(Request, Sender<Answer>)>();
     let changes = Arc::new(AtomicU64::new(0));
     std::thread::spawn(move || {
-        for s in listener.incoming().flatten() {
+        for s in all {
             let (ask, changes) = (ask.clone(), changes.clone());
             std::thread::spawn(move || serve(s, &ask, &changes));
         }
