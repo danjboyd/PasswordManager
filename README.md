@@ -53,6 +53,9 @@ make -C desktop/Tests && desktop/Tests/watch.py
 `watch.py` tests locking with the computer. It needs `dbus-daemon` and Python's
 `dbus` and `gi`.
 
+`desktop/Tests/quick.sh` is what a test build has to pass before anyone gets it. Everything
+else, here and on GitHub, runs while it's in use. A version for other people waits for all of it.
+
 Run `desktop/Vault.app/Vault -GSTheme /path/to/Cromatica.theme`. To try it apart
 from your own vault, set `VAULT_FILE` to a new file name.
 
