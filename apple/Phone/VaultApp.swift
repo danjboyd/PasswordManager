@@ -262,6 +262,7 @@ final class Model: ObservableObject {
     init() {
         Hiding.shared.follow()
         LastText.follow()
+        LastTyped.window = { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first }
         let path = Keeper.path
         #if DEBUG
         let env = ProcessInfo.processInfo.environment

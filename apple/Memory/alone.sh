@@ -24,19 +24,19 @@ xcodebuild build -quiet -project apple/Phone.xcodeproj -scheme Phone -destinatio
   -derivedDataPath build CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
 xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Vault.app
 bad=0
-for i in 1 2 3 4 5; do
+for i in 0 A B C D E; do
   # Each time without the entry that was typed last time.
   rm -f "$d/pass.lock" "$d/pass.done" "$VAULT_FILE"*; cp "$d/fresh" "$VAULT_FILE"
-  SIMCTL_CHILD_VAULT_FILE=$VAULT_FILE SIMCTL_CHILD_VAULT_ALONE=$d/pass SIMCTL_CHILD_MallocStackLogging=lite \
+  SIMCTL_CHILD_VAULT_FILE=$VAULT_FILE SIMCTL_CHILD_VAULT_ALONE=$d/pass SIMCTL_CHILD_VAULT_KB=$i SIMCTL_CHILD_MallocStackLogging=lite \
     xcrun simctl launch "$id" $app >/dev/null
   n=0; while [ ! -s "$d/pass.done" ] && [ $n -lt 90 ]; do sleep 1; n=$((n + 1)); done
   echo " alone $i, $(cat "$d/pass.done" 2>/dev/null || echo "it never got to the end")"
   curl -sS --max-time 300 "http://127.0.0.1:$port/lab/count" >"$d/open"
-  [ "$i" -gt 1 ] || xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-open.png" 2>/dev/null
+  [ "$i" != 0 ] || xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-open.png" 2>/dev/null
   touch "$d/pass.lock"
-  sleep 8
+  sleep 12
   curl -sS --max-time 900 "http://127.0.0.1:$port/lab/look" >"$d/locked"
-  [ "$i" -gt 1 ] || xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-locked.png" 2>/dev/null
+  xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-locked-$i.png" 2>/dev/null
   grep -E 'Planted|planted|READ|FAIL' "$d/open" | head -11 | sed "s/^/ alone $i, open: /"
   if ! grep -qE '^[1-9][0-9]* Planted Title Charlie' "$d/open" || ! grep -qE '^[1-9][0-9]* Planted-Alpha' "$d/open"; then
     echo " FAIL alone $i: the name and password aren't found while they're shown, so this shows nothing"; bad=1

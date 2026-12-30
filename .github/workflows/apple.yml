@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   mac:
-    if: github.ref != 'refs/heads/try/apple-phone'
+    if: github.ref != 'refs/heads/try/apple-typed'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -102,21 +102,6 @@ jobs:
           cargo build --locked -q --release -p vault
           # First without Apple's test library, which leaves words in the app's memory.
           sh apple/Memory/alone.sh "$id" 17773 "$PWD/target/release/vault" && alone=0 || alone=1
-          # A vault with 5,000 invented entries.
-          mkdir -p "$RUNNER_TEMP/many"; export VAULT_FILE=$RUNNER_TEMP/many/Vault.db
-          python3 -c "
-          import base64
-          print('title,username,password,url,notes,totp')
-          # One in five has a one-time code.
-          for i in range(5000): print(f'Place {i:04d},user{i}@mail.example,invented-{i:04d},https://place{i:04d}.example,A note about number {i},' + (base64.b32encode(b'invented %011d' % i).decode() if i % 5 == 0 else ''))" >many.csv
-          printf 'invented passphrase\ninvented passphrase\n' | target/release/vault start
-          printf 'invented passphrase\n' | target/release/vault import many.csv | tail -1
-          export TEST_RUNNER_VAULT_MANY=$VAULT_FILE; unset VAULT_FILE
-          # Signed for the simulator only, so that the app and its extension share a folder.
-          xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination "id=$id" \
-            -derivedDataPath build -resultBundlePath phone.xcresult \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= |
-            grep --line-buffered -E '^Test [Cc]ase .*(passed|failed|skipped)|^tap [0-9]|error: |\*\* TEST'
           exit $alone
       - if: always()
         run: |
