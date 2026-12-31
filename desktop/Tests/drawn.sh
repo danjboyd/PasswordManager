@@ -19,7 +19,13 @@ one() {
   d=:$(cat "$h/d"); export DISPLAY=$d
   "$WM" >/dev/null 2>&1 & local wm=$!
   HOME=$h GNUSTEP_HOME=$h XDG_RUNTIME_DIR=$h/run VAULT_FILE=$h/v.db "$app" ${THEME:+-GSTheme "$THEME"} -GSScaleFactor "$s" >"$h/log" 2>&1 & local a=$!
-  sleep 5; xdotool type pp; xdotool key Return; sleep 3; xdotool mousemove 1890 1490 key ctrl+shift+t; sleep 1.5
+  sleep 5; xdotool type pp; xdotool key Return; sleep 3; xdotool mousemove 1890 1490
+  # A key can get lost while the computer is busy. The codes end in arrows.
+  for d in 1 2 3 4 5; do
+    xdotool key ctrl+shift+t; sleep 1.5; import -window root "$h/first.png"
+    part "$h/first.png" "$s" 826 130 34 480 "$h/there.png"
+    [[ $(convert "$h/there.png" -format %k info:) -gt 4 ]] && break
+  done
   import -window root "$h/first.png"; sleep 9; import -window root "$h/then.png"
   xdotool type ppp; sleep 2; import -window root "$h/typed.png"
   kill $a $wm $screen
