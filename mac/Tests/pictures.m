@@ -477,7 +477,9 @@ people(VMApp *app, NSString *entry)
   picture(s, @"31-two-servers");
   press(s, @"Open Work");
   (void)lab(17772, @"expire");
-  press(s, @"Sync now");
+  /* Vault may have noticed by itself already. */
+  if (button(s, @"Sync now") != nil)
+    press(s, @"Sync now");
   check(until(^{ return says(w, @"Sign in to Work again"); }), @"the main window says when to sign in again");
   picture(s, @"32-sign-in-again");
   press(w, @"Sign in…");
