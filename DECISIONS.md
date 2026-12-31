@@ -64,7 +64,7 @@ The owner also accepted these five additions to the spec:
 | Trellis | v0.14.1, commit 6c7c57ce |
 | gnustep-packager | v0.1.28 |
 | Performance Dashboard | v0.1.16 |
-| Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) at 5280b3a |
+| Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) v0.1.3, commit f084cb0d |
 
 Set `GNUSTEP_CONFIG_FILE` to the toolchain's own `GNUstep.conf` when running an
 app. Without it, GNUstep can't find its display backend. The AppImage needs the
@@ -489,7 +489,7 @@ GitHub's ARM machine found it: every request to the server kept its whole conten
 Tried on GitHub's Windows machines. The command, VaultKit
 and the app build and run there, and a locked Windows session locks the vault.
 
-- **Cromatica draws it (Dec 25),** with a small Windows part of its own. The theme's agent has the changes; until they're in the theme, our build applies `.github/cromatica-windows.patch`. Menus keep square corners there. Dark mode, high contrast and display scaling haven't been tried on Windows.
+- **Cromatica draws it (Dec 25),** with a small Windows part of its own. It's in the theme since v0.1.3, so our build changes nothing in it any more. Menus keep square corners there. Dark mode, high contrast and display scaling haven't been tried on Windows.
 - **There's a test MSI (Dec 25),** made with gnustep-packager. A test installs it, starts it from the Start menu, makes a vault, copies a password and removes it (`desktop/package/windows/try.ps1`). It installs for one person and needs no administrator. It goes into `VaultApp`, because `Vault` in the same place holds the vault itself, and removing the app must leave that. It isn't signed.
 - **It looks for libraries only in its own folder and Windows'.** The packager would also look in `C:\clang64`, where another program could put one of its own, so that's off.
 - **A scripted walk (Dec 27)** does the everyday tasks with keys and mouse on GitHub's Windows machine and takes pictures (`.github/windows-walk`). It refuses to type when another program is in front.
@@ -775,7 +775,7 @@ On Linux a letter in the search took 260 ms of processor time on the screen with
 At every scale but 100, 150 and 200%, letters on the codes screen got bolder with each second, and on Windows the seconds stood on top of each other.
 
 - **The cause** is in GNUstep's `NSView`. It checks whether all that had to be drawn again is covered, and compares almost exactly. Places converted between views differ by a rounding error at 125%, so some labels counted as unfinished and were drawn again without what's behind them. `desktop/VTDraw.m` lets a hundredth of a point pass. GNUstep's gui 0.33 has a fix of its own, so the file can go when the toolchain has that version (it has 7892137b, 0.32).
-- **The bottom of a "p" in the search field was cut off,** at 100% by one dot. Cromatica made the strip as high as ascender and descender, which is less than a line. That's in `.github/cromatica-windows.patch` until the theme has it.
+- **The bottom of a "p" in the search field was cut off,** at 100% by one dot. Cromatica made the strip as high as ascender and descender, which is less than a line. It's in the theme since v0.1.3.
 - **The test** is `desktop/Tests/drawn.sh`: seven scales, each compared with itself nine seconds later. The version before fails it at all six above 100%.
 - **Fields without a right edge (Dec 30).** Above 100%, the fields of a form ended up to a point past their row, and the search past its bar, so the edge there was cut off. Trellis rounded a field's width up as it does for a label, whose last word mustn't be lost. Trellis 0.14.1 rounds a field like a box, and nothing past the view it's in. `desktop/Tests/edges.sh` looks for fields and buttons that stick out, on six screens at seven scales.
 

@@ -68,7 +68,6 @@ done
 cat >"$licenses/GNUstep.txt" <<'END'
 GNUstep's base, gui and back libraries and its tools, Copyright the Free
 Software Foundation, Inc., and Trellis: LGPL-2.1-or-later, see LGPL-2.1.txt.
-Cromatica has changes of ours: .github/cromatica-windows.patch in our source.
 The tools gdnc, gpbs, make_services and defaults: GPL-3.0-or-later, see
 GPL-3.txt.
 libobjc2, Copyright David Chisnall and contributors: MIT, see libobjc2.txt.
