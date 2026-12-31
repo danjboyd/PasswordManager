@@ -81,7 +81,7 @@ if [ -d "$theme" ]; then
   ps clear; sleep 2
   # On a screen that's set to 150%, and dark. Then at 200%.
   start "$(cygpath -m "$PWD/$theme")" large "-GSScaleFactor 1.5 -CromaticaAppearance dark"; sleep 2; ps shot "$P\\17-large.png"
-  ps click 500,425; ps type "invented passphrase{ENTER}"; sleep 7; ps shot "$P\\18-large-list.png"
+  ps click 500,403; ps type "invented passphrase{ENTER}"; sleep 7; ps shot "$P\\18-large-list.png"
   ps type "^n"; sleep 3; ps shot "$P\\19-large-new.png"
   kill $app; sleep 2
   start "$(cygpath -m "$PWD/$theme")" larger "-GSScaleFactor 2"; sleep 2; ps shot "$P\\22-larger.png"
