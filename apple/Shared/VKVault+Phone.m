@@ -1,6 +1,9 @@
 #define __STDC_WANT_LIB_EXT1__ 1
 #include <dispatch/dispatch.h>
+#include <mach/mach.h>
 #include <malloc/malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #import "VKVault+Phone.h"
 
@@ -467,44 +470,147 @@ PHStrength(NSString *password)
   return [VKVault strengthOf: password];
 }
 
-enum { smallest = 512, largest = 32768, sizes = 7 };
+/* The system keeps blocks apart by their size and by what they're for, so all
+ * of these are asked for. The last ones are how Foundation asks. */
+#if __has_builtin(__builtin_tmo_get_type_descriptor)
+#define KIND(n) struct kind##n { void *p[n]; long l; id o; };
+KIND(1) KIND(2) KIND(3) KIND(4) KIND(5) KIND(6) KIND(7) KIND(8) KIND(9) KIND(10)
+KIND(11) KIND(12) KIND(13) KIND(14)
+#undef KIND
+struct mixed { id o; long l; char *p; double d; };
+struct plain { long l; double d; };
+#define ID(T) __builtin_tmo_get_type_descriptor(T)
+static const unsigned long long typed[] = {
+  ID(unichar), ID(void *), ID(struct mixed), ID(struct plain),
+  ID(struct kind1), ID(struct kind2), ID(struct kind3), ID(struct kind4),
+  ID(struct kind5), ID(struct kind6), ID(struct kind7), ID(struct kind8),
+  ID(struct kind9), ID(struct kind10), ID(struct kind11), ID(struct kind12),
+  ID(struct kind13), ID(struct kind14), ID(unichar)
+};
+#undef ID
+enum { typedKinds = sizeof typed / sizeof *typed };
+static void *askTyped(size_t size, size_t kind) { return malloc_type_malloc(size, typed[kind]); }
+#else
+enum { typedKinds = 0 };
+static void *askTyped(size_t size, size_t kind) { (void)kind; return malloc(size); }
+#endif
+enum { allKinds = typedKinds + 3 };
+
+static void *
+ask(size_t size, size_t kind)
+{
+  if (kind < typedKinds)
+    return askTyped(size, kind);
+  switch (kind - typedKinds)
+    {
+      case 0: return malloc(size);
+      case 1: return CFAllocatorAllocate(kCFAllocatorDefault, (CFIndex)size, 0);
+      default: return calloc(1, size);
+    }
+}
+
+static BOOL
+used(const void *block, size_t size)
+{
+  const unsigned long *w = block;
+
+  for (size_t i = 2; i < size / sizeof *w; i++)
+    if (w[i] != 0)
+      return YES;
+  return NO;
+}
+
+/* One thread's share of one size: until what comes has nothing in it. */
+static void **
+take(void **last, size_t size, size_t kind)
+{
+  size_t clean = 0, enough = size > 32768 ? 3 : 24;
+
+  for (size_t got = 0; clean < enough && got < (size_t)2 << 20; got += size)
+    {
+      void **b = ask(size, kind);
+
+      if (b == NULL)
+        break;
+      /* What calloc gives is empty already, so that says nothing. */
+      clean = kind != allKinds - 1 && used(b, size) ? 0 : clean + 1;
+      memset_s(b, size, 0, size);
+      *b = last;
+      last = b;
+    }
+  return last;
+}
+
+#if DEBUG
+/* What the system counts as this app's memory, in bytes. */
+static size_t
+footprint(void)
+{
+  task_vm_info_data_t i;
+  mach_msg_type_number_t n = TASK_VM_INFO_COUNT;
+
+  return task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&i, &n) == KERN_SUCCESS ? (size_t)i.phys_footprint : 0;
+}
+#endif
 
 /* Each processor has a list of its own of what was given back, so several
- * threads ask at once. Large blocks first, the small ones then fill the gaps. */
+ * threads ask at once. A few sizes at a time, so that it never holds much. */
 void
 VKWipeFreed(void)
 {
-  malloc_statistics_t have = { 0 };
-  size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * 2, all, each;
+  static const size_t steps[] = {
+    262144, 229376, 196608, 163840, 131072, 114688, 98304, 81920, 65536, 57344,
+    49152, 40960, 32768, 28672, 24576, 20480, 16384, 14336, 12288, 10240, 8192,
+    7168, 6144, 5120, 4096, 3584, 3072, 2560, 2048, 1792, 1536, 1280, 1024, 896,
+    768, 640, 512, 448, 384, 320, 256, 192, 128, 96, 64
+  };
+  static const size_t ends[] = { 3, 6, 12, 15, 19, 25, sizeof steps / sizeof *steps };
+  size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * 2;
+  dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+  void ***held = calloc(threads, sizeof *held);
 
-  malloc_zone_statistics(NULL, &have);
-  all = have.size_allocated > have.size_in_use ? have.size_allocated - have.size_in_use : 0;
-  all = MIN(MAX(all, (size_t)8 << 20), (size_t)48 << 20);
-  each = all / threads / sizes;
-  dispatch_apply(threads, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t n) {
-    void **last = NULL;
-
-    (void)n;
-    for (size_t size = largest; size >= smallest; size /= 2)
-      for (size_t got = 0; got < each; got += size)
-        {
-          void **b = malloc(size);
-
-          if (b == NULL)
-            break;
-          memset_s(b, size, 0, size);
-          *b = last;
-          last = b;
-        }
-    while (last != NULL)
+  if (held == NULL)
+    return;
+#if DEBUG
+  CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
+  size_t before = footprint(), most = before;
+#endif
+  for (size_t kind = 0; kind < allKinds; kind++)
+    for (size_t g = 0; g < sizeof ends / sizeof *ends; g++)
       {
-        void **next = *last;
+        size_t from = g > 0 ? ends[g - 1] : 0, to = ends[g];
 
-        *last = NULL;
-        free(last);
-        last = next;
+        dispatch_apply(threads, q, ^(size_t t) {
+          for (size_t i = from; i < to; i++)
+            held[t] = take(held[t], steps[i], kind);
+        });
+#if DEBUG
+        most = MAX(most, footprint());
+#endif
+        dispatch_apply(threads, q, ^(size_t t) {
+          while (held[t] != NULL)
+            {
+              void **b = held[t];
+
+              held[t] = *b;
+              *b = NULL;
+              free(b);
+            }
+        });
       }
-  });
+  free(held);
+#if DEBUG
+  /* For apple/Memory/alone.sh. */
+  const char *told = getenv("VAULT_ALONE");
+  FILE *f = told != NULL ? fopen([[@(told) stringByAppendingString: @".wiped"] fileSystemRepresentation], "a") : NULL;
+
+  if (f != NULL)
+    {
+      fprintf(f, "%.0f ms, %zu MB more at most, %zu MB before, %zu MB after\n",
+        (CFAbsoluteTimeGetCurrent() - began) * 1000, (most - before) >> 20, before >> 20, footprint() >> 20);
+      fclose(f);
+    }
+#endif
 }
 
 #if DEBUG

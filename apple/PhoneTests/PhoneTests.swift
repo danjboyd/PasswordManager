@@ -940,7 +940,7 @@ final class PhoneTests: XCTestCase {
             let p = l.split(separator: " ", maxSplits: 1)
             if p.count == 2, let k = Int(p[0]) { n[String(p[1])] = k }
         }
-        XCTAssertEqual(n.count, 9, said)
+        XCTAssertEqual(n.count, 10, said)
         if how != "count" { XCTAssertTrue(said.contains("CLIPBOARD 0 "), "it left the clipboard's files too") }
         return n
     }
