@@ -57,6 +57,8 @@ done < <(elves)
 # ---- Licenses ----
 cp "$here/../../LICENSE" "$licenses/Vault.txt"
 cp "$trellis/COPYING.LIB" "$licenses/LGPL-2.1.txt"
+cp "$here"/licenses/{GPL-3,libobjc2,libdispatch}.txt "$licenses/"
+python3 "$here/rust-licenses.py" x86_64-unknown-linux-gnu "$licenses/Rust.txt" --features vault-ffi/tpm
 cp "$theme/../../NOTICE" "$licenses/Cromatica.txt"
 cp "$theme/Resources/Fonts/OFL.txt" "$licenses/CromaticaSans-OFL.txt"
 cp "$theme/Resources/Fonts/FONTLOG.txt" "$licenses/CromaticaSans-FONTLOG.txt"
@@ -67,10 +69,12 @@ cat >"$licenses/GNUstep.txt" <<'END'
 GNUstep's base, gui and back libraries and its tools, Copyright the Free
 Software Foundation, Inc., and Trellis: LGPL-2.1-or-later, see LGPL-2.1.txt.
 Cromatica has changes of ours: .github/cromatica-windows.patch in our source.
-The tools gdnc, gpbs, make_services and defaults: GPL-3.0-or-later.
-libobjc2, Copyright David Chisnall and contributors: MIT.
+The tools gdnc, gpbs, make_services and defaults: GPL-3.0-or-later, see
+GPL-3.txt.
+libobjc2, Copyright David Chisnall and contributors: MIT, see libobjc2.txt.
 libdispatch and libBlocksRuntime, Copyright Apple Inc. and the Swift project
-authors: Apache-2.0 with the Swift runtime library exception.
+authors: Apache-2.0 with the Swift runtime library exception, see
+libdispatch.txt.
 
 These are separate files, so you can put your own build in their place.
 Source: https://github.com/danjboyd/PasswordManager says where each is from.

@@ -48,10 +48,14 @@
   "integrations": { "shortcutName": "Vault", "fileAssociations": [] },
   "compliance": {
     "runtimeNotices": [
-      { "name": "Vault", "license": "ISC", "stageRelativePath": "metadata/licenses/Vault.txt" },
-      { "name": "GNUstep, Trellis and libobjc2", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/GNUstep.txt" },
-      { "name": "Cromatica", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/Cromatica.txt" },
-      { "name": "Cromatica Sans", "license": "OFL-1.1", "stageRelativePath": "metadata/licenses/CromaticaSans-OFL.txt" }
+      {"name": "Vault", "license": "ISC", "stageRelativePath": "metadata/licenses/Vault.txt"},
+      {"name": "The Rust libraries in Vault", "license": "see the text", "stageRelativePath": "metadata/licenses/Rust.txt"},
+      {"name": "GNUstep and Trellis", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/GNUstep.txt", "libraries": ["libgnustep-base", "libgnustep-gui", "libTrellis", "libTrellisEngine"]},
+      {"name": "GNUstep's tools", "license": "GPL-3.0-or-later", "stageRelativePath": "metadata/licenses/GPL-3.txt"},
+      {"name": "libobjc2", "license": "MIT", "stageRelativePath": "metadata/licenses/libobjc2.txt", "libraries": ["libobjc"]},
+      {"name": "libdispatch", "license": "Apache-2.0 WITH Swift-exception", "stageRelativePath": "metadata/licenses/libdispatch.txt", "libraries": ["libdispatch", "libBlocksRuntime"]},
+      {"name": "Cromatica", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/Cromatica.txt", "libraries": ["Cromatica"]},
+      {"name": "Cromatica Sans", "license": "OFL-1.1", "stageRelativePath": "metadata/licenses/CromaticaSans-OFL.txt"}
     ]
   },
   "backends": {

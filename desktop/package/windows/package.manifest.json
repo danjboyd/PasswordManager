@@ -78,16 +78,17 @@
   },
   "compliance": {
     "runtimeNotices": [
-      {
-        "name": "Vault",
-        "license": "ISC",
-        "stageRelativePath": "metadata/licenses/Vault.txt"
-      },
-      {
-        "name": "GNUstep, Trellis and libobjc2",
-        "license": "LGPL-2.1-or-later",
-        "stageRelativePath": "metadata/licenses/GNUstep.txt"
-      }
+      {"name": "Vault", "license": "ISC", "stageRelativePath": "metadata/licenses/Vault.txt"},
+      {"name": "The Rust libraries in Vault", "license": "see the text", "stageRelativePath": "metadata/licenses/Rust.txt"},
+      {"name": "GNUstep and Trellis", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/GNUstep.txt", "libraries": ["gnustep-base-1_31", "gnustep-gui-0", "Trellis-0", "TrellisEngine-0"]},
+      {"name": "GNUstep's tools", "license": "GPL-3.0-or-later", "stageRelativePath": "metadata/licenses/GPL-3.txt"},
+      {"name": "libobjc2", "license": "MIT", "stageRelativePath": "metadata/licenses/libobjc2.txt", "libraries": ["libobjc-4.6"]},
+      {"name": "libdispatch", "license": "Apache-2.0 WITH Swift-exception", "stageRelativePath": "metadata/licenses/libdispatch.txt", "libraries": ["libdispatch", "libBlocksRuntime"]},
+      {"name": "GnuTLS, Nettle, GMP and libidn2", "license": "LGPL-2.1-or-later AND LGPL-3.0-or-later", "stageRelativePath": "metadata/licenses/GnuTLS.txt", "libraries": ["libgnutls-30", "libnettle-9", "libhogweed-7", "libgmp-10", "libidn2-0"]},
+      {"name": "p11-kit", "license": "BSD-3-Clause", "stageRelativePath": "metadata/licenses/p11-kit.txt", "libraries": ["libp11-kit-0"]},
+      {"name": "giflib", "license": "MIT", "stageRelativePath": "metadata/licenses/giflib.txt", "libraries": ["libgif-7"]},
+      {"name": "Cromatica", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/Cromatica.txt", "libraries": ["Cromatica"]},
+      {"name": "Cromatica Sans", "license": "OFL-1.1", "stageRelativePath": "metadata/licenses/CromaticaSans-OFL.txt"}
     ]
   },
   "backends": {
