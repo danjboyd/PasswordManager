@@ -24,7 +24,7 @@ xcodebuild build -quiet -project apple/Phone.xcodeproj -scheme Phone -destinatio
   -derivedDataPath build CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
 xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Vault.app
 bad=0
-for i in 1 2 3 4 5; do
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   # Each time without the entry that was typed last time.
   rm -f "$d/pass.lock" "$d/pass.done" "$d/pass.wiped" "$VAULT_FILE"*; cp "$d/fresh" "$VAULT_FILE"
   SIMCTL_CHILD_VAULT_FILE=$VAULT_FILE SIMCTL_CHILD_VAULT_ALONE=$d/pass SIMCTL_CHILD_MallocStackLogging=lite \
@@ -34,7 +34,7 @@ for i in 1 2 3 4 5; do
   curl -sS --max-time 300 "http://127.0.0.1:$port/lab/count" >"$d/open"
   [ "$i" -gt 1 ] || xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-open.png" 2>/dev/null
   touch "$d/pass.lock"
-  sleep 12
+  sleep 15
   curl -sS --max-time 900 "http://127.0.0.1:$port/lab/look" >"$d/locked"
   sed "s/^/ alone $i, clearing: /" "$d/pass.wiped" 2>/dev/null || echo " alone $i: no clearing was noted"
   [ "$i" -gt 1 ] || xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-locked.png" 2>/dev/null

@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        half: [memory, screens]
+        half: [memory, memory2, memory3]
     env:
       # What the first half runs, and the second leaves out. So a new test always runs.
       MEMORY: testManyEntries testNothingInACrashReport testNothingLeftInMemory
@@ -109,8 +109,9 @@ jobs:
           cargo build --locked -q --release -p vault
           # First without Apple's test library, which leaves words in the app's memory.
           alone=0
-          if [ ${{ matrix.half }} = memory ]; then
+          if true; then
             sh apple/Memory/alone.sh "$id" 17773 "$PWD/target/release/vault" || alone=1
+            exit $alone
             which=-only-testing
           else
             which=-skip-testing
