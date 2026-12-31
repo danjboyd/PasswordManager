@@ -337,33 +337,29 @@ struct CodeSheet: View {
     }
 }
 
-/// The texts that come with what Vault is made with. Far too long for a Text.
+/// The texts that come with what Vault is made with. One paragraph at a time:
+/// as a single text they were too long for what reads the screen.
 private struct LicencesSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var parts: [String] = []
 
     var body: some View {
         NavigationStack {
-            LongText(text: (try? String(contentsOf: Bundle.main.url(forResource: "Licences", withExtension: "txt") ?? URL(filePath: ""), encoding: .utf8)) ?? "They’re missing from this copy of Vault.")
-                .ignoresSafeArea(edges: .bottom)
-                .navigationTitle("Licences").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(parts.indices, id: \.self) { Text(parts[$0]).font(.footnote).foregroundStyle(Look.ink) }
+                }
+                .padding(16)
+            }
+            .background(Look.canvas)
+            .accessibilityIdentifier("licences")
+            .navigationTitle("Licences").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .onAppear {
+            let file = Bundle.main.url(forResource: "Licences", withExtension: "txt")
+            let text = file.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "They’re missing from this copy of Vault."
+            parts = text.components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .newlines) }.filter { !$0.isEmpty }
         }
     }
-}
-
-private struct LongText: UIViewRepresentable {
-    let text: String
-
-    func makeUIView(context: Context) -> UITextView {
-        let v = UITextView()
-        v.isEditable = false
-        v.font = .preferredFont(forTextStyle: .footnote)
-        v.adjustsFontForContentSizeCategory = true
-        v.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 32, right: 12)
-        v.accessibilityIdentifier = "licences"
-        v.text = text
-        return v
-    }
-
-    func updateUIView(_ v: UITextView, context: Context) {}
 }

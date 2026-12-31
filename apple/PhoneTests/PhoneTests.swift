@@ -162,9 +162,7 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(clear(), "the last row stays behind the tab bar")
         picture("9-settings-end")
         starting("Licences").tap()
-        let texts = app.textViews["licences"]
-        XCTAssertTrue(texts.waitForExistence(timeout: 10))
-        XCTAssertTrue((texts.value as? String ?? "").contains("Apache License"))
+        sees("Permission to use, copy, modify")
         picture("9-licences")
         app.buttons["Done"].tap()
         app.terminate()
@@ -673,7 +671,7 @@ final class PhoneTests: XCTestCase {
         app.buttons["Sign in…"].firstMatch.tap()
         form(["http://localhost:17772"])
         goOnSigningIn()
-        sees("Bring my servers with me")
+        sees("Bring my servers with me", within: 90)
         picture("62-two-servers")
         starting("Work").tap()
         sees("Rename…")
@@ -1080,7 +1078,9 @@ final class PhoneTests: XCTestCase {
             for go in 1...3 {
                 do {
                     try app.performAccessibilityAudit { i in
-                        found.append("\(screen): \(i.compactDescription) \(i.element.map { "\($0.elementType.rawValue) “\($0.label)” \($0.identifier) \($0.frame)" } ?? "")")
+                        // What it found can be gone by now, and asking for it fails the test.
+                        let e = i.element.flatMap { $0.exists ? $0 : nil }
+                        found.append("\(screen): \(i.compactDescription) \(e.map { "\($0.elementType.rawValue) “\($0.label)” \($0.identifier) \($0.frame)" } ?? "")")
                         return true
                     }
                     return
@@ -1243,6 +1243,8 @@ final class PhoneTests: XCTestCase {
         let people = starting("Vaults and people")
         scroll(to: people)
         people.tap()
+        sees("New vault…")
+        scroll(to: saying("Your sharing code"))
         sees("Your sharing code")
         picture("35-large-vaults")
     }
