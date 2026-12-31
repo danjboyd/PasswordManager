@@ -98,11 +98,11 @@ static void wipe(int way) {
     32768, 28672, 24576, 20480, 16384, 14336, 12288, 10240, 8192, 7168, 6144, 5120, 4096,
     3584, 3072, 2560, 2048, 1792, 1536, 1280, 1024, 896, 768, 640, 512, 448, 384, 320, 256, 192, 128, 96, 64 };
   size_t ns = sizeof steps / sizeof *steps, nk = way == 6 ? 5 : 7;
-  size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * 2;
+  size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * (way == 17 ? 1 : 2);
   dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
   void ***held = calloc(threads, sizeof *held);
   void (^one)(size_t, size_t, size_t) = ^(size_t t, size_t kind, size_t i) {
-    size_t clean = 0, got = 0, enough = way < 14 ? (steps[i] > 32768 ? 3 : 24) : steps[i] > 32768 ? 1 : steps[i] > 4096 ? 6 : 16;
+    size_t clean = 0, got = 0, enough = way < 14 || way > 15 ? (steps[i] > 32768 ? 3 : 24) : steps[i] > 32768 ? 1 : steps[i] > 4096 ? 6 : 16;
     while (clean < enough && got < ((size_t)2 << 20)) {
       void **b = ask(steps[i], kind); if (b == NULL) break;
       clean = kind != 6 && dirty(b, steps[i]) ? 0 : clean + 1; got += steps[i];
@@ -113,6 +113,14 @@ static void wipe(int way) {
   if (way == 6 || way == 10) {
     dispatch_apply(threads, q, ^(size_t t) { for (size_t k = 0; k < nk; k++) for (size_t i = 0; i < ns; i++) one(t, k, i); });
     dispatch_apply(threads, q, back);
+  } else if (way >= 16) for (size_t k = 0; k < nk; k++) {
+    /* From the largest: 12 sizes above 32 kB together, 4 and 4 below, then the rest. */
+    static const size_t ends[] = { 12, 16, 20, 25, 45 };
+    for (size_t g = 0, from = 0; g < 5; from = ends[g++]) {
+      size_t a = from, z = MIN(ends[g], ns);
+      dispatch_apply(threads, q, ^(size_t t) { for (size_t i = a; i < z; i++) one(t, k, i); });
+      dispatch_apply(threads, q, back);
+    }
   } else if (way >= 13) for (int again = 0; again < (way == 15 ? 2 : 1); again++) for (size_t k = 0; k < nk; k++) {
     dispatch_apply(threads, q, ^(size_t t) { for (size_t i = 0; i < ns; i++) one(t, k, i); });
     dispatch_apply(threads, q, back);
@@ -129,7 +137,7 @@ int main(int argc, char **argv) {
     dispatch_apply(3, dispatch_get_global_queue(0, 0), ^(size_t t) { (void)t; @autoreleasepool { for (int k = 0; k < plants; k++) plant(k); } });
     for (int k = 0; k < plants; k++) @autoreleasepool { plant(k); }
   }
-  printf("way %d, typed %d\n", way, TYPED); count("before");
+  printf("way %d, typed %d\n", way, (int)[NSProcessInfo processInfo].activeProcessorCount); count("before");
   struct rusage u; getrusage(RUSAGE_SELF, &u); long was = u.ru_maxrss;
   CFAbsoluteTime t = CFAbsoluteTimeGetCurrent();
   if (way == 5) malloc_zone_pressure_relief(NULL, 0); else if (way) wipe(way);
