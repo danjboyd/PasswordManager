@@ -82,6 +82,7 @@ jobs:
           app=build/Build/Products/Release-iphoneos/Vault.app
           test -d "$app" || { ls build/Build/Products/*; exit 1; }
           ! grep -rlE 'VAULT_(FILE|FILL|FRESH|SCAN|LINK|TIME|ALONE)|addInputString' "$app"
+          test "$(wc -c <"$app/Licences.txt")" -gt 300000
       - name: Drive it in the simulator
         run: |
           set -o pipefail

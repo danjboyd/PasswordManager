@@ -152,6 +152,13 @@ final class PhoneTests: XCTestCase {
         picture("8-health")
         tabs.settings.tap()
         picture("9-settings")
+        for _ in 0..<4 where !starting("Licences").isHittable { app.swipeUp() }
+        starting("Licences").tap()
+        let texts = app.textViews["licences"]
+        XCTAssertTrue(texts.waitForExistence(timeout: 10))
+        XCTAssertTrue((texts.value as? String ?? "").contains("Apache License"))
+        picture("9-licences")
+        app.buttons["Done"].tap()
         app.terminate()
         app.launchEnvironment["VAULT_FRESH"] = nil
         app.launchEnvironment["VAULT_DARK"] = "1"

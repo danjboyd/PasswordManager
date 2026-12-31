@@ -14,6 +14,8 @@ put() {
   rm -rf "$to/Vault.app"; ditto "$home/disk/Vault.app" "$to/Vault.app"
   hdiutil detach -quiet "$home/disk"
   codesign --verify --strict --deep "$to/Vault.app"
+  # The licences of over a hundred libraries.
+  [ "$(wc -c <"$to/Vault.app/Contents/Resources/Licences.txt")" -gt 300000 ]
 }
 starts() {
   open "$to/Vault.app"; sleep 6

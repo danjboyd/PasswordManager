@@ -17,6 +17,7 @@ struct SettingsScreen: View {
     @State private var form: Typing?
     @State private var sure: Sure?
     @State private var busy = false
+    @State private var licences = false
     /// Whether the iPhone lets Vault fill in. Nil until it has said so.
     @State private var fills: Bool?
     @Environment(\.scenePhase) private var phase
@@ -55,6 +56,7 @@ struct SettingsScreen: View {
                 tap("Recently deleted", "Kept for a while, then gone") { vault.showsDeleted = true; words = "They’re in the Vault tab now."; model.look() }
                 section("About")
                 RowView(title: "Vault", under: "Version \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")").plainRow()
+                tap("Licences", "Of Vault and what it’s made with") { licences = true }
             }
             .listStyle(.plain).environment(\.defaultMinListRowHeight, 10)
             .scrollContentBackground(.hidden).background(Look.canvas)
@@ -76,6 +78,7 @@ struct SettingsScreen: View {
             if !Task.isCancelled { fills = false }
         }
         .sheet(isPresented: Binding(get: { code != nil }, set: { if !$0 { code = nil } })) { CodeSheet(code: code ?? "") { code = nil } }
+        .sheet(isPresented: $licences) { LicencesSheet() }
         .sheet(item: $asks, onDismiss: { typed = ""; second = ""; third = "" }) { sheet($0) }
         .fileImporter(isPresented: $picks, allowedContentTypes: [.data, .commaSeparatedText]) { r in
             guard case .success(let url) = r, let path = borrowed(url) else { return }
@@ -332,4 +335,35 @@ struct CodeSheet: View {
         .background(Look.canvas)
         .interactiveDismissDisabled()
     }
+}
+
+/// The texts that come with what Vault is made with. Far too long for a Text.
+private struct LicencesSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            LongText(text: (try? String(contentsOf: Bundle.main.url(forResource: "Licences", withExtension: "txt") ?? URL(filePath: ""), encoding: .utf8)) ?? "They’re missing from this copy of Vault.")
+                .ignoresSafeArea(edges: .bottom)
+                .navigationTitle("Licences").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+private struct LongText: UIViewRepresentable {
+    let text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let v = UITextView()
+        v.isEditable = false
+        v.font = .preferredFont(forTextStyle: .footnote)
+        v.adjustsFontForContentSizeCategory = true
+        v.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 32, right: 12)
+        v.accessibilityIdentifier = "licences"
+        v.text = text
+        return v
+    }
+
+    func updateUIView(_ v: UITextView, context: Context) {}
 }

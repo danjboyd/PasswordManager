@@ -36,6 +36,7 @@ build/Vault.app: rust $(APP) $(FILL) main.m $(KIT) $(wildcard *.h $(ROOT)/VaultK
 	cp Vault.icns $(OUT)/Resources/
 	cp $(RUST)/vault $(OUT)/Helpers/
 	cp $(ROOT)/apple/Fonts/* $(OUT)/Resources/Fonts/
+	sh $(ROOT)/apple/licenses.sh aarch64-apple-darwin $(CURDIR)/$(OUT)/Resources/Licences.txt
 	codesign -s "$(SIGN)" -f -o runtime --entitlements Helper.entitlements $(OUT)/Helpers/vault
 	codesign -s "$(SIGN)" -f -o runtime --entitlements Fill/Fill$(KIND).entitlements $(EXT)
 	codesign -s "$(SIGN)" -f -o runtime --entitlements Vault$(KIND).entitlements $@

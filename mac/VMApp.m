@@ -32,6 +32,7 @@ group(NSMenu *bar, NSString *title)
   const NSEventModifierFlags cmd = NSEventModifierFlagCommand, shift = NSEventModifierFlagShift;
 
   add(m, @"About Vault", @selector(orderFrontStandardAboutPanel:), @"", NSApp);
+  add(m, @"Licences", @selector(showLicences:), @"", self);
   [m addItem: [NSMenuItem separatorItem]];
   add(m, @"Settings…", @selector(showSettings:), @",", self);
   add(m, @"Lock Vault", @selector(lock:), @"l", _main);
@@ -236,6 +237,16 @@ group(NSMenu *bar, NSString *title)
   (void)n;
   if ([_vault isUnlocked])
     [_main lock: nil];
+}
+
+/* In whatever the person reads texts with. */
+- (IBAction) showLicences: (id)sender
+{
+  NSURL *u = [[NSBundle mainBundle] URLForResource: @"Licences" withExtension: @"txt"];
+
+  (void)sender;
+  if (u == nil || ![[NSWorkspace sharedWorkspace] openURL: u])
+    NSBeep();
 }
 
 - (IBAction) showSettings: (id)sender

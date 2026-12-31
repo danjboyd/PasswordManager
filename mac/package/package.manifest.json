@@ -46,6 +46,7 @@
   "compliance": {
     "runtimeNotices": [
       { "name": "Vault", "license": "ISC", "stageRelativePath": "metadata/licenses/Vault.txt" },
+      { "name": "The Rust libraries in Vault", "license": "see the text", "stageRelativePath": "metadata/licenses/Rust.txt" },
       { "name": "Cromatica Sans", "license": "OFL-1.1", "stageRelativePath": "metadata/licenses/CromaticaSans-OFL.txt" }
     ]
   },
