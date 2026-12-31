@@ -1,0 +1,112 @@
+/* Which way of asking for freed memory reaches all of it? One way per run. */
+#define __STDC_WANT_LIB_EXT1__ 1
+#import <Foundation/Foundation.h>
+#include <mach/mach.h>
+#include <malloc/malloc.h>
+#include <string.h>
+#include <sys/resource.h>
+#if __has_builtin(__builtin_tmo_get_type_descriptor)
+#define ID(T) __builtin_tmo_get_type_descriptor(T)
+#define TYPED 1
+#else
+#define ID(T) 0ULL
+#define TYPED 0
+#endif
+struct mixed { id o; long n; char *p; double d; };
+struct plain { long n; double d; };
+static unsigned long long kinds[] = { 0, ID(unichar), ID(void *), ID(struct mixed), ID(struct plain) };
+static void *ask(size_t size, size_t kind) {
+  return kind == 0 ? malloc(size) : malloc_type_malloc(size, kinds[kind]);
+}
+/* The mark is never whole in this program's own memory. */
+enum { mark = 12 };
+static unichar key(int kind, int i) { return (unichar)(0x5a00 + kind * 16 + i) ^ 0x3333; }
+static void put(unichar *t, int kind) { for (int i = 0; i < mark; i++) t[i] = key(kind, i) ^ 0x3333; }
+enum { plants = 6 };
+static const char *const names[plants] = { "calloc", "data", "pointers", "mixed", "NSData", "NSString" };
+static void plant(int kind) {
+  void *b[300];
+  for (size_t i = 0; i < 300; i++) {
+    size_t size = 1100 + i * 107;
+    if (kind < 4) {
+      static const size_t which[] = { 0, 1, 2, 3 };
+      b[i] = kind == 0 ? calloc(1, size) : ask(size, which[kind]);
+      put((unichar *)((char *)b[i] + 256), kind);
+    } else {
+      NSMutableData *d = [NSMutableData dataWithLength: size];
+      put((unichar *)((char *)[d mutableBytes] + 256), kind);
+      if (kind == 5) {
+        NSMutableString *s = [NSMutableString string];
+        [s appendString: [[NSString alloc] initWithCharacters: [d bytes] length: size / 2]];
+        memset_s([d mutableBytes], size, 0, size);
+        b[i] = (void *)CFBridgingRetain(s);
+      } else b[i] = (void *)CFBridgingRetain(d);
+    }
+  }
+  for (size_t i = 0; i < 300; i++) { if (kind < 4) free(b[i]); else CFRelease(b[i]); }
+}
+static unsigned char window[1 << 20];
+static void count(const char *when) {
+  int left[plants] = { 0 }, sizes[plants][40] = { { 0 } }; (void)sizes;
+  mach_vm_address_t a = 0; mach_vm_size_t n = 0; natural_t depth = 0; long read = 0;
+  for (;; a += n) {
+    vm_region_submap_info_data_64_t i; mach_msg_type_number_t c = VM_REGION_SUBMAP_INFO_COUNT_64;
+    if (vm_region_recurse_64(mach_task_self(), (vm_address_t *)&a, (vm_size_t *)&n, &depth, (vm_region_recurse_info_t)&i, &c)) break;
+    if (i.is_submap) { depth++; n = 0; continue; }
+    if (!(i.protection & VM_PROT_READ) || !(i.protection & VM_PROT_WRITE)) continue;
+    for (mach_vm_size_t o = 0; o < n; o += sizeof window - 64) {
+      vm_size_t got = 0; vm_size_t want = MIN((mach_vm_size_t)sizeof window, n - o);
+      if (a + o < (uintptr_t)window + sizeof window && a + o + want > (uintptr_t)window) continue;
+      if (vm_read_overwrite(mach_task_self(), a + o, want, (vm_address_t)window, &got)) continue;
+      read += got;
+      for (size_t j = 0; j + mark * 2 <= got && j < sizeof window - 64; j += 2)
+        for (int k = 0; k < plants; k++) {
+          int m = 0; while (m < mark && *(unichar *)(void *)(window + j + 2 * m) == (key(k, m) ^ 0x3333)) m++;
+          if (m == mark) left[k]++;
+        }
+    }
+  }
+  memset(window, 0, sizeof window);
+  printf("  %-7s", when); int all = 0;
+  for (int k = 0; k < plants; k++) { printf(" %s %d", names[k], left[k]); all += left[k]; }
+  printf(" | all %d, read %ld MB\n", all, read >> 20); fflush(stdout);
+}
+static BOOL dirty(const void *b, size_t n) {
+  const unsigned long *w = b; for (size_t i = 2; i < n / sizeof *w; i++) if (w[i]) return YES; return NO;
+}
+/* way 1: as it is now. 2: also the sizes between. 3: until what comes is clean. 4: that, and of every kind. */
+static void wipe(int way) {
+  static const size_t powers[] = { 32768, 16384, 8192, 4096, 2048, 1024, 512 };
+  static const size_t steps[] = { 32768, 28672, 24576, 20480, 16384, 14336, 12288, 10240, 8192, 7168, 6144, 5120, 4096,
+    3584, 3072, 2560, 2048, 1792, 1536, 1280, 1024, 896, 768, 640, 512 };
+  const size_t *s = way == 1 ? powers : steps; size_t ns = way == 1 ? 7 : 25;
+  size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * 2;
+  size_t each = ((size_t)16 << 20) / threads / ns;
+  dispatch_apply(threads, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t t) {
+    (void)t; void **last = NULL;
+    for (size_t kind = 0; kind < (way == 4 ? sizeof kinds / sizeof *kinds : 1); kind++)
+      for (size_t i = 0; i < ns; i++) {
+        size_t clean = 0, got = 0;
+        while (way < 3 ? got < each : clean < 24 && got < ((size_t)2 << 20)) {
+          void **b = ask(s[i], kind); if (b == NULL) break;
+          clean = dirty(b, s[i]) ? 0 : clean + 1; got += s[i];
+          memset_s(b, s[i], 0, s[i]); *b = last; last = b;
+        }
+      }
+    while (last) { void **n = *last; *last = NULL; free(last); last = n; }
+  });
+}
+int main(int argc, char **argv) {
+  int way = argc > 1 ? atoi(argv[1]) : 0;
+  @autoreleasepool {
+    dispatch_apply(3, dispatch_get_global_queue(0, 0), ^(size_t t) { (void)t; @autoreleasepool { for (int k = 0; k < plants; k++) plant(k); } });
+    for (int k = 0; k < plants; k++) @autoreleasepool { plant(k); }
+  }
+  printf("way %d, typed %d\n", way, TYPED); count("before");
+  struct rusage u; getrusage(RUSAGE_SELF, &u); long was = u.ru_maxrss;
+  CFAbsoluteTime t = CFAbsoluteTimeGetCurrent();
+  if (way == 5) malloc_zone_pressure_relief(NULL, 0); else if (way) wipe(way);
+  t = CFAbsoluteTimeGetCurrent() - t; getrusage(RUSAGE_SELF, &u);
+  count("after"); printf("  %.0f ms, %ld MB more\n", t * 1000, (u.ru_maxrss - was) >> 20);
+  return 0;
+}

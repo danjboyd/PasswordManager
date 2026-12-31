@@ -58,91 +58,24 @@ jobs:
           path: mac/build/pictures
           if-no-files-found: ignore
   phone:
-    if: github.ref != 'refs/heads/try/apple-mac'
     runs-on: macos-26
-    timeout-minutes: 120   # GitHub's Macs are at times half as fast
-    strategy:
-      fail-fast: false
-      matrix:
-        half: [memory, screens]
-    env:
-      # What the first half runs, and the second leaves out. So a new test always runs.
-      MEMORY: testManyEntries testNothingInACrashReport testNothingLeftInMemory
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: rustup show && rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      - name: Build for a phone, unsigned
-        run: |
-          xcodebuild -project apple/Phone.xcodeproj -scheme Phone -configuration Release \
-            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO build -quiet
-      - name: No test switches in the real build
-        run: |
-          app=build/Build/Products/Release-iphoneos/Vault.app
-          test -d "$app" || { ls build/Build/Products/*; exit 1; }
-          ! grep -rlE 'VAULT_(FILE|FILL|FRESH|SCAN|LINK|TIME|ALONE)|addInputString' "$app"
-      - name: Drive it in the simulator
-        run: |
-          set -o pipefail
-          xcrun simctl list devices available | grep iPhone
+      - run: |
           id=$(xcrun simctl list devices available -j | python3 -c "
           import json, sys
           all = [d for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone 17')]
           print(next((d for d in all if d['name'] == 'iPhone 17'), all[0])['udid'])")
-          # A stand-in for a face, which looks at the phone every 2 seconds.
           xcrun simctl boot "$id" || true
-          xcrun simctl bootstatus "$id"
-          xcrun simctl spawn "$id" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
-          xcrun simctl spawn "$id" notifyutil -p com.apple.BiometricKit.enrollmentChanged
-          (while sleep 2; do xcrun simctl spawn "$id" notifyutil -p com.apple.BiometricKit_Sim.pearl.match || true; done) &
-          faces=$!
-          # Servers with invented people on them, for the simulator to reach.
-          cargo build --locked -q --example small-server -p vault-sync
-          target/debug/examples/small-server 17771 & one=$!
-          target/debug/examples/small-server 17772 17774 & two=$!
-          # Looks at the app's memory from outside when a test asks.
-          clang -Wall -Wextra -Werror -O2 -o target/look apple/Memory/look.c
-          python3 apple/Memory/look.py 17773 "$PWD/target/look" & looks=$!
-          export TEST_RUNNER_VAULT_LOOKS=1
-          trap 'kill $faces $one $two $looks' EXIT
-          cargo build --locked -q --release -p vault
-          # First without Apple's test library, which leaves words in the app's memory.
-          alone=0
-          if [ ${{ matrix.half }} = memory ]; then
-            sh apple/Memory/alone.sh "$id" 17773 "$PWD/target/release/vault" || alone=1
-            which=-only-testing
-          else
-            which=-skip-testing
-          fi
-          tests=(); for t in $MEMORY; do tests+=("$which:PhoneTests/PhoneTests/$t"); done
-          # A vault with 5,000 invented entries.
-          mkdir -p "$RUNNER_TEMP/many"; export VAULT_FILE=$RUNNER_TEMP/many/Vault.db
-          python3 -c "
-          import base64
-          print('title,username,password,url,notes,totp')
-          # One in five has a one-time code.
-          for i in range(5000): print(f'Place {i:04d},user{i}@mail.example,invented-{i:04d},https://place{i:04d}.example,A note about number {i},' + (base64.b32encode(b'invented %011d' % i).decode() if i % 5 == 0 else ''))" >many.csv
-          printf 'invented passphrase\ninvented passphrase\n' | target/release/vault start
-          printf 'invented passphrase\n' | target/release/vault import many.csv | tail -1
-          export TEST_RUNNER_VAULT_MANY=$VAULT_FILE; unset VAULT_FILE
-          # Signed for the simulator only, so that the app and its extension share a folder.
-          xcodebuild test -project apple/Phone.xcodeproj -scheme Phone -destination "id=$id" \
-            -derivedDataPath build -resultBundlePath phone.xcresult "${tests[@]}" \
-            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= |
-            grep --line-buffered -E '^Test [Cc]ase .*(passed|failed|skipped)|^tap [0-9]|^at [0-9]|error: |\*\* TEST'
-          exit $alone
-      - if: always()
-        run: |
-          mkdir pictures
-          xcrun xcresulttool export attachments --path phone.xcresult --output-path pictures || true
-          xcrun xcresulttool get test-results summary --path phone.xcresult --compact > pictures/summary.json || true
-          python3 -c "
-          import json
-          for f in json.load(open('pictures/summary.json')).get('testFailures', []): print('WHY', f.get('testName'), f.get('failureText'))" || true
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: phone-pictures-${{ matrix.half }}
-          path: pictures
-          if-no-files-found: ignore
+          xcrun simctl bootstatus "$id" >/dev/null
+          for typed in "" "-fno-typed-memory-operations"; do
+            echo "==== built with ${typed:-types}"
+            xcrun -sdk iphonesimulator clang -target arm64-apple-ios26.0-simulator -fobjc-arc -O0 $typed -framework Foundation -o "$RUNNER_TEMP/t" trial/t.m || continue
+            for log in "" lite; do for way in 0 1 2 3 4 5; do for n in 1 2; do
+              echo "logging ${log:-off}"
+              if [ -n "$log" ]; then SIMCTL_CHILD_MallocStackLogging=$log xcrun simctl spawn "$id" "$RUNNER_TEMP/t" $way 2>&1 | grep -v "^t(" ; else xcrun simctl spawn "$id" "$RUNNER_TEMP/t" $way; fi || true
+            done; done; done
+          done
