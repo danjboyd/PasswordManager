@@ -74,7 +74,7 @@ jobs:
           for typed in ""; do
             echo "==== built with ${typed:-types}"
             xcrun -sdk iphonesimulator clang -target arm64-apple-ios26.0-simulator -fobjc-arc -O0 $typed -framework Foundation -o "$RUNNER_TEMP/t" trial/t.m || continue
-            for log in "" lite; do for way in 18 19 20; do for n in 1 2 3 4 5 6 7 8 9 10; do
+            for log in "" lite; do for way in 21 22; do for n in 1 2 3 4 5 6 7 8 9 10; do
               echo "logging ${log:-off}"
               if [ -n "$log" ]; then SIMCTL_CHILD_MallocStackLogging=$log xcrun simctl spawn "$id" "$RUNNER_TEMP/t" $way 2>&1 | grep -v "^t(" ; else xcrun simctl spawn "$id" "$RUNNER_TEMP/t" $way; fi || true
             done; done; done

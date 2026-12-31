@@ -113,11 +113,11 @@ static void wipe(int way) {
     32768, 28672, 24576, 20480, 16384, 14336, 12288, 10240, 8192, 7168, 6144, 5120, 4096,
     3584, 3072, 2560, 2048, 1792, 1536, 1280, 1024, 896, 768, 640, 512, 448, 384, 320, 256, 192, 128, 96, 64 };
   size_t ns = sizeof steps / sizeof *steps, nk = way == 6 ? 5 : way > 17 ? 24 : 7;
-  size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * (way == 17 || way == 18 || way == 20 ? 1 : 2);
+  size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * (way == 17 || way == 18 || way == 20 ? 1 : way == 22 ? 3 : 2);
   dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
   void ***held = calloc(threads, sizeof *held);
   void (^one)(size_t, size_t, size_t) = ^(size_t t, size_t kind, size_t i) {
-    size_t clean = 0, got = 0, enough = way < 14 || way > 15 ? (steps[i] > 32768 ? 3 : 24) : steps[i] > 32768 ? 1 : steps[i] > 4096 ? 6 : 16;
+    size_t clean = 0, got = 0, enough = way == 22 ? (steps[i] > 32768 ? 2 : 12) : way < 14 || way > 15 ? (steps[i] > 32768 ? 3 : 24) : steps[i] > 32768 ? 1 : steps[i] > 4096 ? 6 : 16;
     while (clean < enough && got < ((size_t)2 << 20)) {
       void **b = ask(steps[i], kind); if (b == NULL) break;
       clean = kind != 6 && kind != 23 && dirty(b, steps[i]) ? 0 : clean + 1; got += steps[i];
@@ -128,6 +128,13 @@ static void wipe(int way) {
   if (way == 6 || way == 10) {
     dispatch_apply(threads, q, ^(size_t t) { for (size_t k = 0; k < nk; k++) for (size_t i = 0; i < ns; i++) one(t, k, i); });
     dispatch_apply(threads, q, back);
+  } else if (way == 21 || way == 22) for (size_t k = 0; k < nk; k++) {
+    static const size_t ends[] = { 3, 6, 12, 15, 19, 25, 45 };
+    for (size_t g = 0, from = 0; g < 7; from = ends[g++]) {
+      size_t a = from, z = ends[g];
+      dispatch_apply(threads, q, ^(size_t t) { for (size_t i = a; i < z; i++) one(t, k, i); });
+      dispatch_apply(threads, q, back);
+    }
   } else if (way >= 16 && way < 19) for (size_t k = 0; k < nk; k++) {
     /* From the largest: 12 sizes above 32 kB together, 4 and 4 below, then the rest. */
     static const size_t ends[] = { 12, 16, 20, 25, 45 };
