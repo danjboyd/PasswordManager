@@ -9,7 +9,7 @@ each button, field and line that a mouse could use, that nothing hidden gets the
 keyboard, and that one sees where the keyboard is. Invented data only. It takes
 two and a half minutes. Build the app first, and source GNUstep.sh. With
 $SMALL_SERVER (core/sync/examples/small-server.rs) it also goes through what
-needs a server.
+needs a server. $SCALE is the size of everything, 1 unless it's given.
 """
 import base64
 import hmac
@@ -27,7 +27,10 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 DESKTOP = os.path.join(HERE, "..", "..")
 TRELLIS = os.environ.get("TRELLIS", os.path.expanduser("~/git/gnustep-trellis"))
-WIDE = 1100
+SCALE = float(os.environ.get("SCALE", "1"))
+WIDE, TALL = round(1100 * SCALE), round(800 * SCALE)
+# Of its own at each scale, so that these can run side by side.
+PORT = 17776 + 10 * round(SCALE * 100 - 100)
 PASS = "plum teal saffron"
 pictures = sys.argv[1] if len(sys.argv) > 1 else None
 home = tempfile.mkdtemp(prefix="vk.", dir="/tmp")
@@ -37,7 +40,7 @@ subprocess.run(["clang", *[f for f in flags if f not in ("-MMD", "-MP")], "-fobj
                 "-I" + TRELLIS + "/Source/View", "-I" + TRELLIS + "/Source/Engine",
                 HERE + "/probe.m", "-o", home + "/probe.so"], check=True, stderr=subprocess.DEVNULL)
 out, into = os.pipe()
-screen = subprocess.Popen(["Xvfb", "-displayfd", str(into), "-screen", "0", "1100x800x24"],
+screen = subprocess.Popen(["Xvfb", "-displayfd", str(into), "-screen", "0", "%dx%dx24" % (WIDE, TALL)],
                           pass_fds=[into], stderr=subprocess.DEVNULL)
 env = dict(os.environ, DISPLAY=":" + os.read(out, 9).decode().strip(), HOME=home, GNUSTEP_HOME=home, TMPDIR=home,
            XDG_RUNTIME_DIR=home + "/run", VAULT_FILE=os.environ.get("VAULT_DISK", home) + "/v.db", PROBE_FILE=home + "/probe",
@@ -67,7 +70,7 @@ running = [screen]
 if os.environ.get("WM"):
     running.append(subprocess.Popen([os.environ["WM"]], env=env, stderr=subprocess.DEVNULL))
 theme = ["-GSTheme", os.environ["THEME"]] if os.environ.get("THEME") else []
-app = subprocess.Popen([DESKTOP + "/Vault.app/Vault", *theme], env=dict(env, LD_PRELOAD=home + "/probe.so"),
+app = subprocess.Popen([DESKTOP + "/Vault.app/Vault", *theme, "-GSScaleFactor", str(SCALE)], env=dict(env, LD_PRELOAD=home + "/probe.so"),
                        stdout=open(home + "/log", "w"), stderr=subprocess.STDOUT)
 running.append(app)
 bad = 0
@@ -109,7 +112,7 @@ def differ(one, two, x, y, w, h):
     """Whether two pictures of the screen differ there."""
     left, right = max(x, 0) * 3, min(x + w, WIDE) * 3
     return any(one[r * WIDE * 3 + left:r * WIDE * 3 + right] != two[r * WIDE * 3 + left:r * WIDE * 3 + right]
-               for r in range(max(y, 0), min(y + h, 800)))
+               for r in range(max(y, 0), min(y + h, TALL)))
 
 
 def until(what, words, seconds=15):
@@ -431,7 +434,7 @@ def refuses():
 def narrow():
     """In a small window the list and the card take turns."""
     w = subprocess.run(["xdotool", "getwindowfocus"], env=env, check=False, capture_output=True, text=True).stdout.strip()
-    subprocess.run(["xdotool", "windowsize", w, "640", "560"], env=env, check=False)
+    subprocess.run(["xdotool", "windowsize", w, str(round(640 * SCALE)), str(round(560 * SCALE))], env=env, check=False)
     time.sleep(1)
     keys("ctrl+f")
     write("Card")
@@ -443,7 +446,7 @@ def narrow():
     if not any(v["name"].startswith("Change ") for v in look()["use"]):
         fail("a small window", "Tab doesn't open the entry")
     around("an entry in a small window")
-    subprocess.run(["xdotool", "windowsize", w, "900", "700"], env=env, check=False)
+    subprocess.run(["xdotool", "windowsize", w, str(round(900 * SCALE)), str(round(700 * SCALE))], env=env, check=False)
     time.sleep(1)
     keys("Escape", "ctrl+f", "ctrl+a", "BackSpace")
 
@@ -546,7 +549,7 @@ def press(button, wait=0.5):
     time.sleep(wait)
 
 
-def lab(what, port=17776):
+def lab(what, port=PORT):
     """Ask the small server to do something."""
     for _ in range(50):
         try:
@@ -559,7 +562,7 @@ def lab(what, port=17776):
 
 def another_certificate():
     """What answers at a server's address isn't it, or has a new certificate."""
-    running.append(subprocess.Popen([os.environ["SMALL_SERVER"], "17778", "17779"], stdout=subprocess.DEVNULL))
+    running.append(subprocess.Popen([os.environ["SMALL_SERVER"], str(PORT + 2), str(PORT + 3)], stdout=subprocess.DEVNULL))
     menu("Settings", "Server and devices")
     time.sleep(0.4)
     press("addServer:")
@@ -568,11 +571,11 @@ def another_certificate():
     time.sleep(0.5)
     press("useInvitation:")
     tab_to("Invitation")
-    write(lab("secure", 17778))
+    write(lab("secure", PORT + 2))
     keys("Return")
     until("connecting with a certificate", "Take it off this computer", 20)
     until("syncing with a certificate", "Synced", 20)
-    print_ = lab("new-certificate", 17778)
+    print_ = lab("new-certificate", PORT + 2)
     press("syncNow:")
     seen = until("another certificate", "has another certificate than your server had", 20)
     if "Synced" in seen["words"]:
@@ -600,7 +603,7 @@ def another_certificate():
 
 def with_server():
     """Connecting, sharing, people, company recovery and moving entries."""
-    server = subprocess.Popen([os.environ["SMALL_SERVER"], "17776"], stdout=subprocess.DEVNULL)
+    server = subprocess.Popen([os.environ["SMALL_SERVER"], str(PORT)], stdout=subprocess.DEVNULL)
     running.append(server)
 
     menu("Settings", "Server and devices")

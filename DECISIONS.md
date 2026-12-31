@@ -820,3 +820,7 @@ Tried on Linux with the vault on a small disk that was filled to the last byte (
 - gnustep-packager 0.1.28 puts the licence texts of the bundled system libraries into both packages and names those it has none for. `desktop/package/licenses` has the rest: libobjc2, libdispatch, and on Windows also GnuTLS, Nettle, GMP, libidn2, p11-kit and giflib. MSYS2 has these six without a text.
 - **The packages lacked the texts of the Rust libraries inside Vault,** about 190 on Linux and 160 on Windows. `desktop/package/rust-licenses.py` now collects them from the sources of the build into `Rust.txt`. Three libraries have no text of their own, so it names their authors and adds the MIT text.
 - The Mac and iPhone apps still lack that file. They need it before anyone else gets them.
+
+## Without a mouse, at every size (Dec 30, 2026)
+
+`desktop/Tests/keys/keys.py` passes at 100%, 150% and 200% (`SCALE=1.5`), on a screen that's as much larger, on Linux. Known gap: in a window narrower than about 640 points, such as a screen 1,024 dots wide at 200%, Search and Add move into a menu that Tab doesn't reach, and Tab still stops at the two where nobody sees them.
