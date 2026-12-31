@@ -4,6 +4,7 @@
 #include <mach/mach.h>
 #include <malloc/malloc.h>
 #include <string.h>
+#include <pthread.h>
 #include <sys/resource.h>
 #if __has_builtin(__builtin_tmo_get_type_descriptor)
 #define ID(T) __builtin_tmo_get_type_descriptor(T)
@@ -15,13 +16,16 @@
 struct mixed { id o; long n; char *p; double d; };
 struct plain { long n; double d; };
 static unsigned long long kinds[] = { 0, ID(unichar), ID(void *), ID(struct mixed), ID(struct plain) };
+/* 5 and 6: as Foundation's data and text ask for theirs. */
 static void *ask(size_t size, size_t kind) {
+  if (kind == 5) return CFAllocatorAllocate(kCFAllocatorDefault, (CFIndex)size, 0);
+  if (kind == 6) return calloc(1, size);
   return kind == 0 ? malloc(size) : malloc_type_malloc(size, kinds[kind]);
 }
 /* The mark is never whole in this program's own memory. */
-enum { mark = 12 };
+enum { mark = 12, places = 2 };
 static unichar key(int kind, int i) { return (unichar)(0x5a00 + kind * 16 + i) ^ 0x3333; }
-static void put(unichar *t, int kind) { for (int i = 0; i < mark; i++) t[i] = key(kind, i) ^ 0x3333; }
+static void put(unichar *t, int kind) { for (int i = 0; i < mark; i++) t[i] = key(kind + (pthread_main_np() ? 0 : 8), i) ^ 0x3333; }
 enum { plants = 8 };
 static const char *const names[plants] = { "calloc", "data", "pointers", "mixed", "NSData", "NSString", "small", "long" };
 static void plant(int kind) {
@@ -59,7 +63,7 @@ static void plant(int kind) {
 }
 static unsigned char window[1 << 20];
 static void count(const char *when) {
-  int left[plants] = { 0 }, sizes[plants][40] = { { 0 } }; (void)sizes;
+  int left[plants * places] = { 0 }, tags[256] = { 0 };
   mach_vm_address_t a = 0; mach_vm_size_t n = 0; natural_t depth = 0; long read = 0;
   for (;; a += n) {
     vm_region_submap_info_data_64_t i; mach_msg_type_number_t c = VM_REGION_SUBMAP_INFO_COUNT_64;
@@ -72,15 +76,16 @@ static void count(const char *when) {
       if (vm_read_overwrite(mach_task_self(), a + o, want, (vm_address_t)window, &got)) continue;
       read += got;
       for (size_t j = 0; j + mark * 2 <= got && j < sizeof window - 64; j += 2)
-        for (int k = 0; k < plants; k++) {
+        for (int k = 0; k < plants * places; k++) {
           int m = 0; while (m < mark && *(unichar *)(void *)(window + j + 2 * m) == (key(k, m) ^ 0x3333)) m++;
-          if (m == mark) left[k]++;
+          if (m == mark) { left[k]++; tags[i.user_tag & 255]++; }
         }
     }
   }
   memset(window, 0, sizeof window);
   printf("  %-7s", when); int all = 0;
-  for (int k = 0; k < plants; k++) { printf(" %s %d", names[k], left[k]); all += left[k]; }
+  for (int k = 0; k < plants; k++) { printf(" %s %d+%d", names[k], left[k], left[k + plants]); all += left[k] + left[k + plants]; }
+  for (int k = 0; k < 256; k++) if (tags[k]) printf(" [tag %d: %d]", k, tags[k]);
   printf(" | all %d, read %ld MB\n", all, read >> 20); fflush(stdout);
 }
 static BOOL dirty(const void *b, size_t n) {
@@ -92,22 +97,28 @@ static void wipe(int way) {
   static const size_t steps[] = { 262144, 229376, 196608, 163840, 131072, 114688, 98304, 81920, 65536, 57344, 49152, 40960,
     32768, 28672, 24576, 20480, 16384, 14336, 12288, 10240, 8192, 7168, 6144, 5120, 4096,
     3584, 3072, 2560, 2048, 1792, 1536, 1280, 1024, 896, 768, 640, 512, 448, 384, 320, 256, 192, 128, 96, 64 };
-  size_t first = way == 4 ? 12 : 0, ns = sizeof steps / sizeof *steps;
+  size_t ns = sizeof steps / sizeof *steps, nk = way == 6 ? 5 : 7;
   size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * 2;
-  dispatch_apply(threads, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t t) {
-    (void)t; void **last = NULL;
-    for (size_t kind = 0; kind < (way == 9 ? 3 : sizeof kinds / sizeof *kinds); kind++)
-      for (size_t i = first; i < ns; i++) {
-        size_t clean = 0, got = 0, enough = steps[i] > 32768 ? 3 : 24;
-        while (clean < enough && got < ((size_t)2 << 20)) {
-          void **b = ask(steps[i], kind); if (b == NULL) break;
-          clean = dirty(b, steps[i]) ? 0 : clean + 1; got += steps[i];
-          memset_s(b, steps[i], 0, steps[i]); *b = last; last = b;
-        }
-        if (way != 4 && way != 6) while (last) { void **n = *last; *last = NULL; free(last); last = n; }
-      }
-    while (last) { void **n = *last; *last = NULL; free(last); last = n; }
-  });
+  dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+  void ***held = calloc(threads, sizeof *held);
+  void (^one)(size_t, size_t, size_t) = ^(size_t t, size_t kind, size_t i) {
+    size_t clean = 0, got = 0, enough = steps[i] > 32768 ? 3 : 24;
+    while (clean < enough && got < ((size_t)2 << 20)) {
+      void **b = ask(steps[i], kind); if (b == NULL) break;
+      clean = kind != 6 && dirty(b, steps[i]) ? 0 : clean + 1; got += steps[i];
+      memset_s(b, steps[i], 0, steps[i]); *b = held[t]; held[t] = b;
+    }
+  };
+  void (^back)(size_t) = ^(size_t t) { while (held[t]) { void **n = *held[t]; *held[t] = NULL; free(held[t]); held[t] = n; } };
+  if (way == 6 || way == 10) {
+    dispatch_apply(threads, q, ^(size_t t) { for (size_t k = 0; k < nk; k++) for (size_t i = 0; i < ns; i++) one(t, k, i); });
+    dispatch_apply(threads, q, back);
+  } else for (int again = 0; again < (way == 12 ? 2 : 1); again++)
+    for (size_t k = 0; k < nk; k++) for (size_t i = 0; i < ns; i++) {
+      dispatch_apply(threads, q, ^(size_t t) { one(t, k, i); });
+      dispatch_apply(threads, q, back);
+    }
+  free(held);
 }
 int main(int argc, char **argv) {
   int way = argc > 1 ? atoi(argv[1]) : 0;
@@ -118,7 +129,7 @@ int main(int argc, char **argv) {
   printf("way %d, typed %d\n", way, TYPED); count("before");
   struct rusage u; getrusage(RUSAGE_SELF, &u); long was = u.ru_maxrss;
   CFAbsoluteTime t = CFAbsoluteTimeGetCurrent();
-  if (way == 5) malloc_zone_pressure_relief(NULL, 0); else if (way == 8) { wipe(7); wipe(7); } else if (way) wipe(way);
+  if (way == 5) malloc_zone_pressure_relief(NULL, 0); else if (way) wipe(way);
   t = CFAbsoluteTimeGetCurrent() - t; getrusage(RUSAGE_SELF, &u);
   count("after"); printf("  %.0f ms, %ld MB more\n", t * 1000, (u.ru_maxrss - was) >> 20);
   return 0;
