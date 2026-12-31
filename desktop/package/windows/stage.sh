@@ -70,7 +70,7 @@ cp "$cromatica/NOTICE" "$licenses/Cromatica.txt"
 cp "$cromatica/theme/Resources/Fonts/OFL.txt" "$licenses/CromaticaSans-OFL.txt"
 cp -r $clang/share/licenses "$licenses/libraries"
 # The toolchain has these libraries without their texts.
-cp "$here"/../licenses/{GPL-2,GPL-3,LGPL-3,libobjc2,libdispatch,p11-kit,giflib}.txt "$licenses/"
+cp "$here"/../licenses/{GPL-2,GPL-3,LGPL-3,libobjc2,libdispatch,p11-kit,giflib,libxslt}.txt "$licenses/"
 python3 "$here/../rust-licenses.py" x86_64-pc-windows-gnullvm "$licenses/Rust.txt"
 cat >"$licenses/GnuTLS.txt" <<'END'
 GnuTLS, Copyright the Free Software Foundation, Inc. and others:

@@ -87,6 +87,7 @@
       {"name": "GnuTLS, Nettle, GMP and libidn2", "license": "LGPL-2.1-or-later AND LGPL-3.0-or-later", "stageRelativePath": "metadata/licenses/GnuTLS.txt", "libraries": ["libgnutls-30", "libnettle-9", "libhogweed-7", "libgmp-10", "libidn2-0"]},
       {"name": "p11-kit", "license": "BSD-3-Clause", "stageRelativePath": "metadata/licenses/p11-kit.txt", "libraries": ["libp11-kit-0"]},
       {"name": "giflib", "license": "MIT", "stageRelativePath": "metadata/licenses/giflib.txt", "libraries": ["libgif-7"]},
+      {"name": "libxslt", "license": "MIT", "stageRelativePath": "metadata/licenses/libxslt.txt", "libraries": ["libxslt-1"]},
       {"name": "Cromatica", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/Cromatica.txt", "libraries": ["Cromatica"]},
       {"name": "Cromatica Sans", "license": "OFL-1.1", "stageRelativePath": "metadata/licenses/CromaticaSans-OFL.txt"}
     ]

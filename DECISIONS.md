@@ -817,7 +817,7 @@ Tried on Linux with the vault on a small disk that was filled to the last byte (
 
 ## Licence texts in the packages (Dec 30, 2026)
 
-- gnustep-packager 0.1.28 puts the licence texts of the bundled system libraries into both packages and names those it has none for. `desktop/package/licenses` has the rest: libobjc2, libdispatch, and on Windows also GnuTLS, Nettle, GMP, libidn2, p11-kit and giflib. MSYS2 has these six without a text.
+- gnustep-packager 0.1.28 puts the licence texts of the bundled system libraries into both packages and names those it has none for. `desktop/package/licenses` has the rest: libobjc2, libdispatch, and on Windows also GnuTLS, Nettle, GMP, libidn2, p11-kit, giflib and libxslt. MSYS2 has these seven without a text.
 - **The packages lacked the texts of the Rust libraries inside Vault,** about 190 on Linux and 160 on Windows. `desktop/package/rust-licenses.py` now collects them from the sources of the build into `Rust.txt`. Three libraries have no text of their own, so it names their authors and adds the MIT text.
 - The Mac and iPhone apps still lack that file. They need it before anyone else gets them.
 
