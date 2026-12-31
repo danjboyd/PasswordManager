@@ -22,29 +22,31 @@ struct Tabs: View {
     @State private var tops: [Place: Int] = [:]
 
     var body: some View {
-        TabView(selection: $place) {
-            ForEach(Place.allCases, id: \.self) { p in
-                NavigationStack(path: Binding(get: { paths[p] ?? [] }, set: { paths[p] = $0 })) {
-                    screen(p)
-                        .toolbar(.hidden, for: .navigationBar)
-                        .navigationDestination(for: String.self) { key in
-                            Group {
-                                if let room = Room(key) {
-                                    RoomView(room: room, from: before(key, in: p), open: { paths[p, default: []].append($0) },
-                                             back: { if paths[p]?.isEmpty == false { paths[p]?.removeLast() } }, home: { go(p, nil) })
-                                } else {
-                                    EntryScreen(key: key, from: before(key, in: p)) { gone(p) }
-                                }
-                            }
+        // Below the pages, not over them: a tab view doesn't tell the lists inside
+        // it about a bar of ours, and their last rows stayed behind it.
+        VStack(spacing: 0) {
+            TabView(selection: $place) {
+                ForEach(Place.allCases, id: \.self) { p in
+                    NavigationStack(path: Binding(get: { paths[p] ?? [] }, set: { paths[p] = $0 })) {
+                        screen(p)
                             .toolbar(.hidden, for: .navigationBar)
-                        }
-                        .background(SwipeBack())
+                            .navigationDestination(for: String.self) { key in
+                                Group {
+                                    if let room = Room(key) {
+                                        RoomView(room: room, from: before(key, in: p), open: { paths[p, default: []].append($0) },
+                                                 back: { if paths[p]?.isEmpty == false { paths[p]?.removeLast() } }, home: { go(p, nil) })
+                                    } else {
+                                        EntryScreen(key: key, from: before(key, in: p)) { gone(p) }
+                                    }
+                                }
+                                .toolbar(.hidden, for: .navigationBar)
+                            }
+                            .background(SwipeBack())
+                    }
+                    .toolbar(.hidden, for: .tabBar)
+                    .tag(p)
                 }
-                .toolbar(.hidden, for: .tabBar)
-                .tag(p)
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 MessageBar { path in place = .settings; paths[.settings] = path.map { [$0] } ?? [] }
                 TabBar(place: place, tap: tap)

@@ -152,9 +152,15 @@ final class PhoneTests: XCTestCase {
         picture("8-health")
         tabs.settings.tap()
         picture("9-settings")
-        // Clear of the tab bar, which lies over the end of the list.
+        // The end of the list comes clear of the message and the tab bar.
         let licences = starting("Licences")
-        for _ in 0..<5 where !licences.isHittable || licences.frame.maxY > app.frame.maxY - 140 { app.swipeUp() }
+        func clear() -> Bool {
+            let bar = ["Undo", "Make one…", "tab-Vault"].map { app.buttons[$0] }.filter(\.exists).map(\.frame.minY).min() ?? 0
+            return licences.exists && licences.frame.maxY <= bar
+        }
+        for _ in 0..<6 where !clear() { app.swipeUp() }
+        XCTAssertTrue(clear(), "the last row stays behind the tab bar")
+        picture("9-settings-end")
         starting("Licences").tap()
         let texts = app.textViews["licences"]
         XCTAssertTrue(texts.waitForExistence(timeout: 10))
