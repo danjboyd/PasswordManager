@@ -22,9 +22,21 @@ static void *ask(size_t size, size_t kind) {
 enum { mark = 12 };
 static unichar key(int kind, int i) { return (unichar)(0x5a00 + kind * 16 + i) ^ 0x3333; }
 static void put(unichar *t, int kind) { for (int i = 0; i < mark; i++) t[i] = key(kind, i) ^ 0x3333; }
-enum { plants = 6 };
-static const char *const names[plants] = { "calloc", "data", "pointers", "mixed", "NSData", "NSString" };
+enum { plants = 8 };
+static const char *const names[plants] = { "calloc", "data", "pointers", "mixed", "NSData", "NSString", "small", "long" };
 static void plant(int kind) {
+  if (kind == 6) {   /* 64 bytes to 1 kB */
+    void *b[240];
+    for (size_t i = 0; i < 240; i++) { b[i] = ask(64 + i * 4, 1 + i % 4); put((unichar *)((char *)b[i] + 24), kind); }
+    for (size_t i = 0; i < 240; i++) free(b[i]);
+    return;
+  }
+  if (kind == 7) {   /* 33 to 250 kB */
+    void *b[60];
+    for (size_t i = 0; i < 60; i++) { b[i] = ask(33000 + i * 3700, 1 + i % 4); for (size_t at = 256; at + 64 < 33000; at += 8192) put((unichar *)((char *)b[i] + at), kind); }
+    for (size_t i = 0; i < 60; i++) free(b[i]);
+    return;
+  }
   void *b[300];
   for (size_t i = 0; i < 300; i++) {
     size_t size = 1100 + i * 107;
@@ -74,24 +86,25 @@ static void count(const char *when) {
 static BOOL dirty(const void *b, size_t n) {
   const unsigned long *w = b; for (size_t i = 2; i < n / sizeof *w; i++) if (w[i]) return YES; return NO;
 }
-/* way 1: as it is now. 2: also the sizes between. 3: until what comes is clean. 4: that, and of every kind. */
+static BOOL dirty(const void *b, size_t n);
+/* way 4: every kind, to 32 kB. 6: to 256 kB. 7: that, given back after each size. 8: 7 twice. 9: 7 with fewer kinds. */
 static void wipe(int way) {
-  static const size_t powers[] = { 32768, 16384, 8192, 4096, 2048, 1024, 512 };
-  static const size_t steps[] = { 32768, 28672, 24576, 20480, 16384, 14336, 12288, 10240, 8192, 7168, 6144, 5120, 4096,
-    3584, 3072, 2560, 2048, 1792, 1536, 1280, 1024, 896, 768, 640, 512 };
-  const size_t *s = way == 1 ? powers : steps; size_t ns = way == 1 ? 7 : 25;
+  static const size_t steps[] = { 262144, 229376, 196608, 163840, 131072, 114688, 98304, 81920, 65536, 57344, 49152, 40960,
+    32768, 28672, 24576, 20480, 16384, 14336, 12288, 10240, 8192, 7168, 6144, 5120, 4096,
+    3584, 3072, 2560, 2048, 1792, 1536, 1280, 1024, 896, 768, 640, 512, 448, 384, 320, 256, 192, 128, 96, 64 };
+  size_t first = way == 4 ? 12 : 0, ns = sizeof steps / sizeof *steps;
   size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * 2;
-  size_t each = ((size_t)16 << 20) / threads / ns;
   dispatch_apply(threads, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t t) {
     (void)t; void **last = NULL;
-    for (size_t kind = 0; kind < (way == 4 ? sizeof kinds / sizeof *kinds : 1); kind++)
-      for (size_t i = 0; i < ns; i++) {
-        size_t clean = 0, got = 0;
-        while (way < 3 ? got < each : clean < 24 && got < ((size_t)2 << 20)) {
-          void **b = ask(s[i], kind); if (b == NULL) break;
-          clean = dirty(b, s[i]) ? 0 : clean + 1; got += s[i];
-          memset_s(b, s[i], 0, s[i]); *b = last; last = b;
+    for (size_t kind = 0; kind < (way == 9 ? 3 : sizeof kinds / sizeof *kinds); kind++)
+      for (size_t i = first; i < ns; i++) {
+        size_t clean = 0, got = 0, enough = steps[i] > 32768 ? 3 : 24;
+        while (clean < enough && got < ((size_t)2 << 20)) {
+          void **b = ask(steps[i], kind); if (b == NULL) break;
+          clean = dirty(b, steps[i]) ? 0 : clean + 1; got += steps[i];
+          memset_s(b, steps[i], 0, steps[i]); *b = last; last = b;
         }
+        if (way != 4 && way != 6) while (last) { void **n = *last; *last = NULL; free(last); last = n; }
       }
     while (last) { void **n = *last; *last = NULL; free(last); last = n; }
   });
@@ -105,7 +118,7 @@ int main(int argc, char **argv) {
   printf("way %d, typed %d\n", way, TYPED); count("before");
   struct rusage u; getrusage(RUSAGE_SELF, &u); long was = u.ru_maxrss;
   CFAbsoluteTime t = CFAbsoluteTimeGetCurrent();
-  if (way == 5) malloc_zone_pressure_relief(NULL, 0); else if (way) wipe(way);
+  if (way == 5) malloc_zone_pressure_relief(NULL, 0); else if (way == 8) { wipe(7); wipe(7); } else if (way) wipe(way);
   t = CFAbsoluteTimeGetCurrent() - t; getrusage(RUSAGE_SELF, &u);
   count("after"); printf("  %.0f ms, %ld MB more\n", t * 1000, (u.ru_maxrss - was) >> 20);
   return 0;
