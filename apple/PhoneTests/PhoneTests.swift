@@ -899,7 +899,8 @@ final class PhoneTests: XCTestCase {
             if turn > 1 {
                 app.terminate()
                 open()
-                if app.buttons["Use Face ID"].waitForExistence(timeout: 10) { useFace() }
+                // It asks for the face by itself, and may open before a tap would land.
+                if !app.buttons["row-Place 0000"].waitForExistence(timeout: 20) { useFace() }
                 XCTAssertTrue(app.buttons["row-Place 0000"].waitForExistence(timeout: 60))
             }
             // Each question here holds the app up too. So the place to tap is asked
