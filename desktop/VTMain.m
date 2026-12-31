@@ -419,13 +419,16 @@ isTyping(id responder)
       [a addObject: r];
     }
   _items = a;
-  /* First, so that the list has its size when it fills. */
-  [self refreshNothing];
-  [_side layoutTrellisIfNeeded];
+  /* First, so that the list has its size when it fills. Only when it comes
+     or goes: a layout asks the list for its rows, and until it's told of the
+     new ones it asks for those that are gone. */
+  if ([self refreshNothing])
+    [_side layoutTrellisIfNeeded];
   return YES;
 }
 
-- (void) refreshNothing
+/* NO if it says what it said. */
+- (BOOL) refreshNothing
 {
   NSString *words = @"", *next = nil, *search = [_vault search];
 
@@ -442,12 +445,16 @@ isTyping(id responder)
           : [_vault shownVault] != nil ? @"Nothing in this vault yet."
           : @"Nothing here yet.";
     }
+  if ([[_nothing stringValue] isEqual: words] && [_side nodeForSubview: _list].hidden == ([words length] > 0)
+      && [_side nodeForSubview: _nextButton].hidden == (next == nil) && (next == nil || [[_nextButton title] isEqual: next]))
+    return NO;
   [_nothing setStringValue: words];
   if (next != nil)
     [_nextButton setTitle: next];
   [_side setHidden: next == nil forSubview: _nextButton];
   [_side setHidden: [words length] == 0 forSubview: _nothing];
   [_side setHidden: [words length] > 0 forSubview: _list];
+  return YES;
 }
 
 /* What someone most likely wants when a search finds nothing. */
