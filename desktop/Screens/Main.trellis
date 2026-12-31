@@ -3,7 +3,7 @@
      templates below, one line for each field the entry has. -->
 <column class="screen">
   <window-header id="header" title="This computer">
-    <field id="searchField" kind="search" placeholder="Search" a11y-label="Search"/>
+    <field id="searchField" kind="search" slot="center" placeholder="Search" a11y-label="Search" style="min-width: 56px"/>
     <button id="addButton" kind="primary" action="addEntry:" a11y-label="Add">Add</button>
   </window-header>
   <row id="body" class="body">

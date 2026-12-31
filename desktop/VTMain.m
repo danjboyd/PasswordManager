@@ -6,10 +6,9 @@
 /* The card can ask for the name too, which isn't one of a kind's fields. */
 static NSString *const draftKey = @"draft";
 
-/* GNUstep's own, without a public way to ask. */
-@protocol VTBar <NSObject>
-- (id<VTBar>) _toolbarView;
-- (void) _reload;
+@interface NSObject (VTOverflow)
+- (NSMenu *) trellisOpenOverflowMenu;
+- (BOOL) identityFocused;                /* Cromatica's window frame */
 @end
 
 @implementation VTMain
@@ -181,6 +180,8 @@ isTyping(id responder)
   if ([s length] == 0 || [TRDialog shownDialogForWindow: _window] != nil)
     return NO;
   c = [s characterAtIndex: 0];
+  if ([r respondsToSelector: @selector(trellisOpenOverflowMenu)] && [r trellisOpenOverflowMenu] != nil)
+    return NO;                           /* the open "..." menu's keys */
   if (c == 27)
     {
       [self escape];
@@ -196,7 +197,11 @@ isTyping(id responder)
       [self focusCard];
       return YES;
     }
-  if ((c == '\t' || c == NSBackTabCharacter) && mods == 0 && ![r isKindOfClass: [NSView class]])
+  /* The theme's corner with the menu has the keyboard: the window is the
+     first responder then, and Tab is the theme's. */
+  NSView *frame = [[_window contentView] superview];
+  BOOL corner = [frame respondsToSelector: @selector(identityFocused)] && [(id)frame identityFocused];
+  if ((c == '\t' || c == NSBackTabCharacter) && mods == 0 && !corner && ![r isKindOfClass: [NSView class]])
     {
       [_window makeFirstResponder: _searchField];        /* nothing has the keyboard */
       return YES;
@@ -305,49 +310,9 @@ isTyping(id responder)
     [_window makeFirstResponder: _searchField];
 }
 
-/* Search and Add both stay in the bar: what doesn't fit goes into a menu that
- * the keyboard can't reach. Trellis gives each item a fixed width. In a small
- * window the search gives way, and in a very small one Add is a plus. */
-- (void) fitBar
-{
-  BOOL tiny = NSWidth([[_window contentView] bounds]) < 610, changed = NO;
-  id<VTBar> bar = (id)[_window toolbar];
-
-  for (NSToolbarItem *i in [[_window toolbar] items])
-    if ([_searchField isDescendantOf: [i view]] && [i minSize].width != (tiny ? 56 : 108))
-      {
-        if ([[_searchField superview] isKindOfClass: [TRBoxView class]])
-          [(TRBoxView *)[_searchField superview] setStyleDeclarations: @"min-width: 0; flex: 1 1 auto" forSubview: _searchField];
-        [i setMinSize: NSMakeSize(tiny ? 56 : 108, [i minSize].height)];
-        changed = YES;
-      }
-    else if ([_addButton isDescendantOf: [i view]])
-      {
-        if (_addWidth == 0)
-          _addWidth = [i minSize].width;
-        if ([[_addButton title] isEqualToString: tiny ? @"+" : @"Add"])
-          continue;
-        CGFloat wide = tiny ? 44 : _addWidth;
-
-        [_addButton setTitle: tiny ? @"+" : @"Add"];
-        [[i view] setFrameSize: NSMakeSize(wide, NSHeight([[i view] frame]))];
-        if ([[_addButton superview] isKindOfClass: [TRBoxView class]])
-          [(TRBoxView *)[_addButton superview] setStyleDeclarations: [NSString stringWithFormat: @"width: %gpx; min-width: 0", wide]
-                                                         forSubview: _addButton];
-        [i setMinSize: NSMakeSize(wide, [i minSize].height)];
-        [i setMaxSize: NSMakeSize(wide + 1 / MAX(1, [_window userSpaceScaleFactor]), [i maxSize].height)];
-        changed = YES;
-      }
-  /* Nothing else lays it out again: on Windows for either, elsewhere for Add. */
-  if (changed && [bar respondsToSelector: @selector(_toolbarView)]
-      && [[bar _toolbarView] respondsToSelector: @selector(_reload)])
-    [[bar _toolbarView] _reload];
-}
-
 - (void) fitWidth
 {
   _narrow = NSWidth([[_window contentView] bounds]) < 860;
-  [self fitBar];
   [_body setHidden: _narrow && _cardInFront forSubview: _side];
   [_body setHidden: _narrow && !_cardInFront forSubview: _cardScroll];
   [_body setStyleDeclarations: _narrow ? @"flex: 1 1 auto; border-right-width: 0"
