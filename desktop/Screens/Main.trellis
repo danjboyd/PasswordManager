@@ -4,7 +4,7 @@
 <column class="screen">
   <window-header id="header" title="This computer">
     <field id="searchField" kind="search" placeholder="Search" a11y-label="Search"/>
-    <button id="addButton" kind="primary" action="addEntry:">Add</button>
+    <button id="addButton" kind="primary" action="addEntry:" a11y-label="Add">Add</button>
   </window-header>
   <row id="body" class="body">
     <column id="side" class="side">

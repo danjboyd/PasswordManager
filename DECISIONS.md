@@ -823,4 +823,7 @@ Tried on Linux with the vault on a small disk that was filled to the last byte (
 
 ## Without a mouse, at every size (Dec 30, 2026)
 
-`desktop/Tests/keys/keys.py` passes at 100%, 150% and 200% (`SCALE=1.5`), on a screen that's as much larger, on Linux. Known gap: in a window narrower than about 640 points, such as a screen 1,024 dots wide at 200%, Search and Add move into a menu that Tab doesn't reach, and Tab still stops at the two where nobody sees them.
+`desktop/Tests/keys/keys.py` passes at 100%, 150% and 200% (`SCALE=1.5`), on a screen that's as much larger, on Linux.
+
+- **Search and Add stay in the bar down to 500 points (Dec 31),** such as a screen 1,024 dots wide at 200%. They used to move into a "…" menu that Tab doesn't reach. Now the search field gets narrower, and below 610 points Add is a plus. The test looks at 512 points too.
+- **The keyboard went nowhere when the window changed its size,** because GNUstep lays the bar out anew. It goes back to the search field.

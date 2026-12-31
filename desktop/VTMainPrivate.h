@@ -31,6 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
   NSString *_reportTitle;
   BOOL _showsEarlier;
   BOOL _narrow, _cardInFront; /* when narrow, list and card take turns */
+  CGFloat _addWidth;          /* of "Add", which is a plus when there is no room */
   BOOL _building;
   BOOL _passing;              /* rows go by, and only the last one's card is wanted */
   BOOL _typing;               /* in the search field: it brings the list along itself */

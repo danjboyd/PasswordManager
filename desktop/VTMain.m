@@ -298,24 +298,54 @@ isTyping(id responder)
 - (void) windowDidResize: (NSNotification *)n
 {
   [self fitWidth];
+  /* The bar was laid out anew, and what had the keyboard in it lost it. */
+  if ([_window firstResponder] == _window && [_vault isUnlocked])
+    [_window makeFirstResponder: _searchField];
+}
+
+/* Search and Add both stay in the bar: what doesn't fit goes into a menu that
+ * the keyboard can't reach. Trellis gives each item a fixed width. In a small
+ * window the search gives way, and in a very small one Add is a plus. */
+- (void) fitBar
+{
+  BOOL tiny = NSWidth([[_window contentView] bounds]) < 610, changed = NO;
+  id<VTBar> bar = (id)[_window toolbar];
+
+  for (NSToolbarItem *i in [[_window toolbar] items])
+    if ([_searchField isDescendantOf: [i view]] && [i minSize].width != (tiny ? 56 : 108))
+      {
+        if ([[_searchField superview] isKindOfClass: [TRBoxView class]])
+          [(TRBoxView *)[_searchField superview] setStyleDeclarations: @"min-width: 0; flex: 1 1 auto" forSubview: _searchField];
+        [i setMinSize: NSMakeSize(tiny ? 56 : 108, [i minSize].height)];
+        changed = YES;
+      }
+    else if ([_addButton isDescendantOf: [i view]])
+      {
+        if (_addWidth == 0)
+          _addWidth = [i minSize].width;
+        if ([[_addButton title] isEqualToString: tiny ? @"+" : @"Add"])
+          continue;
+        CGFloat wide = tiny ? 44 : _addWidth;
+
+        [_addButton setTitle: tiny ? @"+" : @"Add"];
+        [[i view] setFrameSize: NSMakeSize(wide, NSHeight([[i view] frame]))];
+        if ([[_addButton superview] isKindOfClass: [TRBoxView class]])
+          [(TRBoxView *)[_addButton superview] setStyleDeclarations: [NSString stringWithFormat: @"width: %gpx; min-width: 0", wide]
+                                                         forSubview: _addButton];
+        [i setMinSize: NSMakeSize(wide, [i minSize].height)];
+        [i setMaxSize: NSMakeSize(wide + 1 / MAX(1, [_window userSpaceScaleFactor]), [i maxSize].height)];
+        changed = YES;
+      }
+  /* Nothing else lays it out again: on Windows for either, elsewhere for Add. */
+  if (changed && [bar respondsToSelector: @selector(_toolbarView)]
+      && [[bar _toolbarView] respondsToSelector: @selector(_reload)])
+    [[bar _toolbarView] _reload];
 }
 
 - (void) fitWidth
 {
   _narrow = NSWidth([[_window contentView] bounds]) < 860;
-  /* In a small window the search gives way, so that Add stays. Trellis gives
-     each item of the bar a fixed width. */
-  for (NSToolbarItem *i in [[_window toolbar] items])
-    if ([_searchField isDescendantOf: [i view]] && [i minSize].width > 120)
-      {
-        id<VTBar> bar = (id)[_window toolbar];
-
-        [i setMinSize: NSMakeSize(120, [i minSize].height)];
-        /* On Windows nothing else lays it out again. */
-        if ([bar respondsToSelector: @selector(_toolbarView)]
-            && [[bar _toolbarView] respondsToSelector: @selector(_reload)])
-          [[bar _toolbarView] _reload];
-      }
+  [self fitBar];
   [_body setHidden: _narrow && _cardInFront forSubview: _side];
   [_body setHidden: _narrow && !_cardInFront forSubview: _cardScroll];
   [_body setStyleDeclarations: _narrow ? @"flex: 1 1 auto; border-right-width: 0"

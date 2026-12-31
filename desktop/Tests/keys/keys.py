@@ -447,6 +447,15 @@ def narrow():
     if not any(v["name"].startswith("Change ") for v in look()["use"]):
         fail("a small window", "Tab doesn't open the entry")
     around("an entry in a small window")
+    # As small as a screen of 1,024 dots at 200%: search and Add are still there.
+    keys("Escape", "ctrl+f", "ctrl+a", "BackSpace")
+    subprocess.run(["xdotool", "windowsize", w, str(round(512 * SCALE)), str(round(480 * SCALE))], env=env, check=False)
+    time.sleep(1)
+    there = [v["name"] for v in look()["use"]]
+    for name in ("Search", "Add"):
+        if name not in there:
+            fail("a very small window", f"{name} isn't in it: {there}")
+    around("the list in a very small window")
     subprocess.run(["xdotool", "windowsize", w, str(round(900 * SCALE)), str(round(700 * SCALE))], env=env, check=False)
     time.sleep(1)
     keys("Escape", "ctrl+f", "ctrl+a", "BackSpace")
