@@ -152,7 +152,9 @@ final class PhoneTests: XCTestCase {
         picture("8-health")
         tabs.settings.tap()
         picture("9-settings")
-        for _ in 0..<4 where !starting("Licences").isHittable { app.swipeUp() }
+        // Clear of the tab bar, which lies over the end of the list.
+        let licences = starting("Licences")
+        for _ in 0..<5 where !licences.isHittable || licences.frame.maxY > app.frame.maxY - 140 { app.swipeUp() }
         starting("Licences").tap()
         let texts = app.textViews["licences"]
         XCTAssertTrue(texts.waitForExistence(timeout: 10))
