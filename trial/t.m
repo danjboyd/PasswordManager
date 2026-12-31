@@ -15,9 +15,24 @@
 #endif
 struct mixed { id o; long n; char *p; double d; };
 struct plain { long n; double d; };
-static unsigned long long kinds[] = { 0, ID(unichar), ID(void *), ID(struct mixed), ID(struct plain) };
+struct more0 { void *p[1]; long n; id o; };
+struct more1 { void *p[2]; long n; id o; };
+struct more2 { void *p[3]; long n; id o; };
+struct more3 { void *p[4]; long n; id o; };
+struct more4 { void *p[5]; long n; id o; };
+struct more5 { void *p[6]; long n; id o; };
+struct more6 { void *p[7]; long n; id o; };
+struct more7 { void *p[8]; long n; id o; };
+struct more8 { void *p[9]; long n; id o; };
+struct more9 { void *p[10]; long n; id o; };
+struct more10 { void *p[11]; long n; id o; };
+struct more11 { void *p[12]; long n; id o; };
+struct more12 { void *p[13]; long n; id o; };
+struct more13 { void *p[14]; long n; id o; };
+static unsigned long long kinds[] = { 0, ID(unichar), ID(void *), ID(struct mixed), ID(struct plain), 0, 0, ID(struct more0), ID(struct more1), ID(struct more2), ID(struct more3), ID(struct more4), ID(struct more5), ID(struct more6), ID(struct more7), ID(struct more8), ID(struct more9), ID(struct more10), ID(struct more11), ID(struct more12), ID(struct more13), 0, 0, 0 };
 /* 5 and 6: as Foundation's data and text ask for theirs. */
 static void *ask(size_t size, size_t kind) {
+  if (kind == 21) kind = 1; else if (kind > 21) kind -= 17;
   if (kind == 5) return CFAllocatorAllocate(kCFAllocatorDefault, (CFIndex)size, 0);
   if (kind == 6) return calloc(1, size);
   return kind == 0 ? malloc(size) : malloc_type_malloc(size, kinds[kind]);
@@ -97,15 +112,15 @@ static void wipe(int way) {
   static const size_t steps[] = { 262144, 229376, 196608, 163840, 131072, 114688, 98304, 81920, 65536, 57344, 49152, 40960,
     32768, 28672, 24576, 20480, 16384, 14336, 12288, 10240, 8192, 7168, 6144, 5120, 4096,
     3584, 3072, 2560, 2048, 1792, 1536, 1280, 1024, 896, 768, 640, 512, 448, 384, 320, 256, 192, 128, 96, 64 };
-  size_t ns = sizeof steps / sizeof *steps, nk = way == 6 ? 5 : 7;
-  size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * (way == 17 ? 1 : 2);
+  size_t ns = sizeof steps / sizeof *steps, nk = way == 6 ? 5 : way > 17 ? 24 : 7;
+  size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * (way == 17 || way == 18 || way == 20 ? 1 : 2);
   dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
   void ***held = calloc(threads, sizeof *held);
   void (^one)(size_t, size_t, size_t) = ^(size_t t, size_t kind, size_t i) {
     size_t clean = 0, got = 0, enough = way < 14 || way > 15 ? (steps[i] > 32768 ? 3 : 24) : steps[i] > 32768 ? 1 : steps[i] > 4096 ? 6 : 16;
     while (clean < enough && got < ((size_t)2 << 20)) {
       void **b = ask(steps[i], kind); if (b == NULL) break;
-      clean = kind != 6 && dirty(b, steps[i]) ? 0 : clean + 1; got += steps[i];
+      clean = kind != 6 && kind != 23 && dirty(b, steps[i]) ? 0 : clean + 1; got += steps[i];
       memset_s(b, steps[i], 0, steps[i]); *b = held[t]; held[t] = b;
     }
   };
@@ -113,7 +128,7 @@ static void wipe(int way) {
   if (way == 6 || way == 10) {
     dispatch_apply(threads, q, ^(size_t t) { for (size_t k = 0; k < nk; k++) for (size_t i = 0; i < ns; i++) one(t, k, i); });
     dispatch_apply(threads, q, back);
-  } else if (way >= 16) for (size_t k = 0; k < nk; k++) {
+  } else if (way >= 16 && way < 19) for (size_t k = 0; k < nk; k++) {
     /* From the largest: 12 sizes above 32 kB together, 4 and 4 below, then the rest. */
     static const size_t ends[] = { 12, 16, 20, 25, 45 };
     for (size_t g = 0, from = 0; g < 5; from = ends[g++]) {
