@@ -152,7 +152,7 @@ NS_ASSUME_NONNULL_BEGIN
 NSInteger PHStrength(NSString *password);
 
 /* Writes zeros over memory that was given back: iOS leaves in it what was there,
- * for blocks above 1 kB. Takes about 100 MB for a second, so not in the filling
+ * for blocks above 1 kB. Takes about 20 MB for a second, so not in the filling
  * extension. From any thread. */
 void VKWipeFreed(void);
 #if DEBUG

@@ -63,7 +63,11 @@ enum KeyboardMemory {
             }
             field.removeFromSuperview()
             // What the screens and the keyboard gave back still has words in it.
-            if isOpen?() != true { await Task.detached { VKWipeFreed() }.value }
+            // Which block comes back is partly chance, so it's done twice.
+            for _ in 0 ..< 2 where isOpen?() != true {
+                await Task.detached { VKWipeFreed() }.value
+                try? await Task.sleep(for: .milliseconds(200))
+            }
             // Someone was about to type the passphrase.
             if before?.window != nil { before?.becomeFirstResponder() }
         }
