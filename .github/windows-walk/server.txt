@@ -90,6 +90,8 @@ run enter (lab 17776 'person?Cy')
 keys {ENTER}
 wait 1000
 shot 07-before
+# It starts on Cancel, as the other button lets someone in for good.
+keys {TAB}
 run [System.Windows.Forms.SendKeys]::SendWait(" "); settle
 wait 8000
 shot 08-in
@@ -113,7 +115,8 @@ run $global:before = [int](lab 17776 'passed')
 keys {ENTER}
 wait 8000
 must [int](lab 17776 "passed") -eq $before
-keys {TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{ENTER}
+# "Make one…", the menu in the corner, Search, Add, the vaults and "Rename…" come before.
+keys {TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{TAB}{ENTER}
 wait 8000
 shot 11-compare
 keys {ENTER}
