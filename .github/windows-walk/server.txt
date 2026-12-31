@@ -49,6 +49,7 @@ keys {ENTER}
 wait 1000
 keys {ENTER}
 wait 1000
+keys {TAB}
 run Remove-Item C:\walk\printed.txt -ErrorAction SilentlyContinue
 run [System.Windows.Forms.SendKeys]::SendWait(" "); settle
 wait 6000
