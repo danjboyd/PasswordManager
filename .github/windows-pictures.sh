@@ -30,6 +30,15 @@ if ($what -eq "wait") {
   foreach ($i in 1..120) { if ([W.F]::FindWindowW("#32770", $value) -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 500 }
   Start-Sleep -Seconds 1
 }
+# Closes the message of a runner that made its paging file.
+if ($what -eq "dismiss") {
+  Add-Type -Namespace W -Name D -MemberDefinition @"
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern System.IntPtr FindWindowW(string c, string t);
+[DllImport("user32.dll")] public static extern bool PostMessageW(System.IntPtr w, uint m, System.IntPtr a, System.IntPtr b);
+"@
+  $w = [W.D]::FindWindowW("#32770", "System Properties")
+  if ($w -ne [IntPtr]::Zero) { "closed the runner's message"; [W.D]::PostMessageW($w, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
+}
 if ($what -eq "clear") { (New-Object -ComObject Shell.Application).MinimizeAll() }
 if ($what -eq "click" -or $what -eq "drag") {
   Add-Type -Namespace W -Name M -MemberDefinition @"
@@ -80,11 +89,11 @@ if [ -d "$theme" ]; then
   # The dialog of a runner that made its paging file may be in front.
   ps clear; sleep 2
   # On a screen that's set to 150%, and dark. Then at 200%.
-  start "$(cygpath -m "$PWD/$theme")" large "-GSScaleFactor 1.5 -CromaticaAppearance dark"; sleep 2; ps clear; sleep 1; ps shot "$P\\17-large.png"
+  start "$(cygpath -m "$PWD/$theme")" large "-GSScaleFactor 1.5 -CromaticaAppearance dark"; sleep 2; ps dismiss; sleep 1; ps shot "$P\\17-large.png"
   ps click 500,403; ps type "invented passphrase{ENTER}"; sleep 7; ps shot "$P\\18-large-list.png"
   ps type "^n"; sleep 3; ps shot "$P\\19-large-new.png"
   kill $app; sleep 2
-  start "$(cygpath -m "$PWD/$theme")" larger "-GSScaleFactor 2"; sleep 2; ps clear; sleep 1; ps shot "$P\\22-larger.png"
+  start "$(cygpath -m "$PWD/$theme")" larger "-GSScaleFactor 2"; sleep 2; ps dismiss; sleep 1; ps shot "$P\\22-larger.png"
   ps click 500,425; ps type "invented passphrase{ENTER}"; sleep 7; ps shot "$P\\23-larger-list.png"
   kill $app
 fi
