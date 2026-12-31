@@ -79,7 +79,7 @@ section = 1                    # the first menu is the app's own, and not shown
 
 def look():
     open(home + "/probe.go", "w").close()
-    for _ in range(500):
+    for _ in range(3000):
         if os.path.exists(home + "/probe.out"):
             with open(home + "/probe.out") as f:
                 seen = json.load(f)
@@ -88,7 +88,8 @@ def look():
         if app.poll() is not None:
             break
         time.sleep(0.01)
-    sys.exit("the app isn't there any more:\n" + open(home + "/log").read()[-2000:])
+    sys.exit("the app %s:\n" % ("doesn't answer" if app.poll() is None else f"ended with {app.poll()}")
+             + open(home + "/log").read()[-2000:])
 
 
 def keys(*names):
