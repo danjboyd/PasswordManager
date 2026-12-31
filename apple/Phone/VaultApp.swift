@@ -310,6 +310,7 @@ final class Model: ObservableObject {
             MainActor.assumeIsolated { if problem == nil { self?.opened() } }
         }
         while !FileManager.default.fileExists(atPath: file + ".lock") { try? await Task.sleep(for: .seconds(1)) }
+        VKPlantFreed("Planted Freed Kilo")
         lockNow()
     }
     #endif

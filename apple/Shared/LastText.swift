@@ -62,6 +62,8 @@ enum KeyboardMemory {
                 field.resignFirstResponder()
             }
             field.removeFromSuperview()
+            // What the screens and the keyboard gave back still has words in it.
+            if isOpen?() != true { await Task.detached { VKWipeFreed() }.value }
             // Someone was about to type the passphrase.
             if before?.window != nil { before?.becomeFirstResponder() }
         }

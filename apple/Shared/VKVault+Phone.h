@@ -151,4 +151,13 @@ NS_ASSUME_NONNULL_BEGIN
 /* How hard it is to guess, from 0 to 4. */
 NSInteger PHStrength(NSString *password);
 
+/* Writes zeros over memory that was given back: iOS leaves in it what was there,
+ * for blocks above 1 kB. Takes up to 48 MB for a moment, so not in the filling
+ * extension. From any thread. */
+void VKWipeFreed(void);
+#if DEBUG
+/* Leaves this text in such memory, for a test. */
+void VKPlantFreed(NSString *text);
+#endif
+
 NS_ASSUME_NONNULL_END
