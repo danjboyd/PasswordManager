@@ -16,7 +16,7 @@ import time
 
 WORDS = ["Planted-Alpha-7731", "Planted Title Charlie", "planted-user-delta", "planted-echo.test",
          "Planted note foxtrot", "Planted-Passphrase-golf", "Planted-Mistyped-kilo",
-         "Planted Typed India", "planted-typed-juliet"]
+         "Planted Typed India", "planted-typed-juliet", "Planted Freed Kilo"]
 NAMES = WORDS[1:4] + WORDS[7:]
 
 DEVICES = os.path.expanduser("~/Library/Developer/CoreSimulator/Devices")

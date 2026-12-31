@@ -1,3 +1,7 @@
+#define __STDC_WANT_LIB_EXT1__ 1
+#include <dispatch/dispatch.h>
+#include <malloc/malloc.h>
+#include <string.h>
 #import "VKVault+Phone.h"
 
 typedef void (^Told)(NSString *);
@@ -462,3 +466,61 @@ PHStrength(NSString *password)
 {
   return [VKVault strengthOf: password];
 }
+
+enum { smallest = 512, largest = 32768, sizes = 7 };
+
+/* Each processor has a list of its own of what was given back, so several
+ * threads ask at once. Large blocks first, the small ones then fill the gaps. */
+void
+VKWipeFreed(void)
+{
+  malloc_statistics_t have = { 0 };
+  size_t threads = (size_t)MAX(2, [NSProcessInfo processInfo].activeProcessorCount) * 2, all, each;
+
+  malloc_zone_statistics(NULL, &have);
+  all = have.size_allocated > have.size_in_use ? have.size_allocated - have.size_in_use : 0;
+  all = MIN(MAX(all, (size_t)8 << 20), (size_t)48 << 20);
+  each = all / threads / sizes;
+  dispatch_apply(threads, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t n) {
+    void **last = NULL;
+
+    (void)n;
+    for (size_t size = largest; size >= smallest; size /= 2)
+      for (size_t got = 0; got < each; got += size)
+        {
+          void **b = malloc(size);
+
+          if (b == NULL)
+            break;
+          memset_s(b, size, 0, size);
+          *b = last;
+          last = b;
+        }
+    while (last != NULL)
+      {
+        void **next = *last;
+
+        *last = NULL;
+        free(last);
+        last = next;
+      }
+  });
+}
+
+#if DEBUG
+void
+VKPlantFreed(NSString *text)
+{
+  void *blocks[200];
+  unichar letters[64];
+  NSUInteger n = MIN([text length], (NSUInteger)64);
+
+  [text getCharacters: letters range: NSMakeRange(0, n)];
+  for (size_t i = 0; i < 200; i++)
+    if ((blocks[i] = calloc(1, 1200 + i * 150)) != NULL)
+      memcpy((char *)blocks[i] + 256, letters, n * sizeof *letters);
+  for (size_t i = 0; i < 200; i++)
+    free(blocks[i]);
+  memset_s(letters, sizeof letters, 0, sizeof letters);
+}
+#endif
