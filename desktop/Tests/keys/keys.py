@@ -446,6 +446,9 @@ def narrow():
     time.sleep(0.3)
     if not any(v["name"].startswith("Change ") for v in look()["use"]):
         fail("a small window", "Tab doesn't open the entry")
+    # The first time the card comes to the front, too: it had no place yet then.
+    if look().get("focus", {}).get("name") in (None, "Search"):
+        fail("a small window", "Tab opens the entry and leaves the keyboard behind")
     around("an entry in a small window")
     # As small as a screen of 1,024 dots at 200%: search and Add are still there.
     keys("Escape", "ctrl+f", "ctrl+a", "BackSpace")

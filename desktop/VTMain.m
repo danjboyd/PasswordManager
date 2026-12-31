@@ -191,6 +191,8 @@ isTyping(id responder)
     {
       _cardInFront = YES;
       [self fitWidth];
+      /* What has no place yet can't take the keyboard. */
+      [(TRBoxView *)[_window contentView] layoutTrellisIfNeeded];
       [self focusCard];
       return YES;
     }
