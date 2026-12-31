@@ -2,8 +2,8 @@
 """Write the licence texts of the Rust libraries that are compiled into Vault.
 
 Usage: rust-licenses.py TARGET FILE [cargo options, such as --features X]
-Fails if one has neither a text nor a name for its licence. Nothing is fetched:
-the sources are here from the build.
+Fails if one has neither a text nor a name for its licence. The versions are the
+locked ones. Cargo may fetch a few that the build itself had no use for.
 """
 import collections, json, os, re, subprocess, sys
 
@@ -39,8 +39,9 @@ def texts(p):
 
 
 known = {(p["name"], "v" + p["version"]): p
-         for p in json.loads(cargo("metadata", "--locked", "--offline", "--format-version", "1", *options))["packages"]}
-lines = cargo("tree", "--locked", "--offline", "-p", "vault-ffi", "-p", "vault", "-e", "normal",
+         for p in json.loads(cargo("metadata", "--locked", "--format-version", "1",
+                                    "--filter-platform", target, *options))["packages"]}
+lines = cargo("tree", "--locked", "-p", "vault-ffi", "-p", "vault", "-e", "normal",
               "--target", target, "--prefix", "none", "--format", "{p}", *options).splitlines()
 used = sorted({tuple(line.split()[:2]) for line in lines if line.strip()})
 who, bare = collections.OrderedDict(), [
