@@ -102,7 +102,7 @@ static void wipe(int way) {
   dispatch_queue_t q = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
   void ***held = calloc(threads, sizeof *held);
   void (^one)(size_t, size_t, size_t) = ^(size_t t, size_t kind, size_t i) {
-    size_t clean = 0, got = 0, enough = steps[i] > 32768 ? 3 : 24;
+    size_t clean = 0, got = 0, enough = way < 14 ? (steps[i] > 32768 ? 3 : 24) : steps[i] > 32768 ? 1 : steps[i] > 4096 ? 6 : 16;
     while (clean < enough && got < ((size_t)2 << 20)) {
       void **b = ask(steps[i], kind); if (b == NULL) break;
       clean = kind != 6 && dirty(b, steps[i]) ? 0 : clean + 1; got += steps[i];
@@ -112,6 +112,9 @@ static void wipe(int way) {
   void (^back)(size_t) = ^(size_t t) { while (held[t]) { void **n = *held[t]; *held[t] = NULL; free(held[t]); held[t] = n; } };
   if (way == 6 || way == 10) {
     dispatch_apply(threads, q, ^(size_t t) { for (size_t k = 0; k < nk; k++) for (size_t i = 0; i < ns; i++) one(t, k, i); });
+    dispatch_apply(threads, q, back);
+  } else if (way >= 13) for (int again = 0; again < (way == 15 ? 2 : 1); again++) for (size_t k = 0; k < nk; k++) {
+    dispatch_apply(threads, q, ^(size_t t) { for (size_t i = 0; i < ns; i++) one(t, k, i); });
     dispatch_apply(threads, q, back);
   } else for (int again = 0; again < (way == 12 ? 2 : 1); again++)
     for (size_t k = 0; k < nk; k++) for (size_t i = 0; i < ns; i++) {
