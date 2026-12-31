@@ -62,7 +62,7 @@ The owner also accepted these five additions to the spec:
 | --- | --- |
 | GNUstep | gnustep-cli v0.1.16, patched variant |
 | Trellis | v0.14.1, commit 6c7c57ce |
-| gnustep-packager | v0.1.21 |
+| gnustep-packager | v0.1.28 |
 | Performance Dashboard | v0.1.16 |
 | Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) at 5280b3a |
 
@@ -814,3 +814,9 @@ Tried on Linux with the vault on a small disk that was filled to the last byte (
 - **Windows' own file window** held up the thread that hears of a screen lock, until the window was closed. The vault did lock within a quarter of a second, but Windows waited. It now waits two seconds at most.
 - **Fixed: told to end, the Linux app sometimes stayed.** That happens at a logout, for one. GNUstep's screen part quits inside its signal handler, and at a bad moment the app then waited for itself for good, with the vault's file still taken: 2 of 4 times after using its text menu on a busy computer. Vault now has a handler of its own that only passes the word on, and quits as from its menu, or by force after 10 seconds. 12 of 12 times it ended.
 - **What's left:** a lock and a change together keep about 45 kB, in many small drawing states of GNUstep's. A hundred of them are 4.5 MB.
+
+## Licence texts in the packages (Dec 30, 2026)
+
+- gnustep-packager 0.1.28 puts the licence texts of the bundled system libraries into both packages and names those it has none for. `desktop/package/licenses` has the rest: libobjc2, libdispatch, and on Windows also GnuTLS, Nettle, GMP, libidn2, p11-kit and giflib. MSYS2 has these six without a text.
+- **The packages lacked the texts of the Rust libraries inside Vault,** about 190 on Linux and 160 on Windows. `desktop/package/rust-licenses.py` now collects them from the sources of the build into `Rust.txt`. Three libraries have no text of their own, so it names their authors and adds the MIT text.
+- The Mac and iPhone apps still lack that file. They need it before anyone else gets them.

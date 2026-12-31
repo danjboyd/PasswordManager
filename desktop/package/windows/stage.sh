@@ -69,14 +69,26 @@ cp "$trellis/COPYING.LIB" "$licenses/LGPL-2.1.txt"
 cp "$cromatica/NOTICE" "$licenses/Cromatica.txt"
 cp "$cromatica/theme/Resources/Fonts/OFL.txt" "$licenses/CromaticaSans-OFL.txt"
 cp -r $clang/share/licenses "$licenses/libraries"
+# The toolchain has these libraries without their texts.
+cp "$here"/../licenses/{GPL-2,GPL-3,LGPL-3,libobjc2,libdispatch,p11-kit,giflib}.txt "$licenses/"
+python3 "$here/../rust-licenses.py" x86_64-pc-windows-gnullvm "$licenses/Rust.txt"
+cat >"$licenses/GnuTLS.txt" <<'END'
+GnuTLS, Copyright the Free Software Foundation, Inc. and others:
+LGPL-2.1-or-later, see LGPL-2.1.txt.
+Nettle and hogweed, Copyright Niels Moller and others, GMP, Copyright the Free
+Software Foundation, Inc., and libidn2, Copyright Simon Josefsson and others:
+LGPL-3.0-or-later or GPL-2.0-or-later, see LGPL-3.txt, GPL-3.txt and GPL-2.txt.
+Vault uses them under the LGPL.
+END
 cat >"$licenses/GNUstep.txt" <<'END'
 GNUstep's base, gui and back libraries, Copyright the Free Software Foundation,
 Inc., Trellis and the Cromatica theme: LGPL-2.1-or-later, see LGPL-2.1.txt.
 Cromatica has changes for Windows: .github/cromatica-windows.patch in our source.
-The tools gdnc, gpbs, make_services and defaults: GPL-3.0-or-later.
-libobjc2, Copyright David Chisnall and contributors: MIT.
+The tools gdnc, gpbs, make_services and defaults: GPL-3.0-or-later, see
+GPL-3.txt.
+libobjc2, Copyright David Chisnall and contributors: MIT, see libobjc2.txt.
 libdispatch, Copyright Apple Inc. and the Swift project authors: Apache-2.0
-with the Swift runtime library exception.
+with the Swift runtime library exception, see libdispatch.txt.
 The other libraries: see the folder "libraries".
 
 These are separate files, so you can put your own build in their place.
