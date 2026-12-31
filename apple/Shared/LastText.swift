@@ -42,6 +42,9 @@ enum KeyboardMemory {
 
     static func clear() {
         guard !clears, let window else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["VAULT_KEEPS"] == "1" { return }
+        #endif
         clears = true
         Task {
             defer { clears = false }

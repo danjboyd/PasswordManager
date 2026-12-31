@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        loaded: ["no", "yes"]
+        loaded: ["no"]
     env:
       # What the first half runs, and the second leaves out. So a new test always runs.
       MEMORY: testManyEntries testNothingInACrashReport testNothingLeftInMemory

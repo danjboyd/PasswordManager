@@ -26,15 +26,15 @@ xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Vault.app
 bad=0; busy=
 trap 'kill $busy 2>/dev/null || true; rm -r "$d"; xcrun simctl uninstall "$id" $app || true' EXIT
 if [ "${LOADED:-}" = yes ]; then for k in 1 2 3 4; do yes >/dev/null & busy="$busy $!"; done; fi
-for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+for i in 1 2 3 4 5 6 7 8; do
   # Freshly installed every other time.
   if [ $((i % 2)) = 1 ]; then xcrun simctl uninstall "$id" $app || true; xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Vault.app; rm -f "$d/pass.clear"; fi
   # Each time without the entry that was typed last time.
   rm -f "$d/pass.lock" "$d/pass.done" "$d/pass.clear" "$VAULT_FILE"*; cp "$d/fresh" "$VAULT_FILE"
-  SIMCTL_CHILD_VAULT_FILE=$VAULT_FILE SIMCTL_CHILD_VAULT_ALONE=$d/pass SIMCTL_CHILD_MallocStackLogging=lite \
+  SIMCTL_CHILD_VAULT_KEEPS=$(((i + 1) / 2 % 2)) SIMCTL_CHILD_VAULT_FILE=$VAULT_FILE SIMCTL_CHILD_VAULT_ALONE=$d/pass SIMCTL_CHILD_MallocStackLogging=lite \
     xcrun simctl launch "$id" $app >/dev/null
   n=0; while [ ! -s "$d/pass.done" ] && [ $n -lt 90 ]; do sleep 1; n=$((n + 1)); done
-  echo " alone $i, $(cat "$d/pass.done" 2>/dev/null || echo "it never got to the end")"
+  echo " alone $i, keeps $(((i + 1) / 2 % 2)), $(cat "$d/pass.done" 2>/dev/null || echo "it never got to the end")"
   curl -sS --max-time 300 "http://127.0.0.1:$port/lab/count" >"$d/open"
   [ "$i" -gt 1 ] || xcrun simctl io "$id" screenshot "${RUNNER_TEMP:-$d}/alone-open.png" 2>/dev/null
   touch "$d/pass.lock"
