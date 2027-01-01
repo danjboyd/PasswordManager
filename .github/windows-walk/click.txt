@@ -67,5 +67,31 @@ must (fromAway 1200 700 500) -eq 0
 run [W.C]::SwapMouseButton($false) | Out-Null; $global:down = 2; $global:up = 4
 must (press1 50) -eq $global:once
 shot 05-end
-run $global:other.Kill()
+# A right-click in a text field: Cut, Copy and Paste, 30 dots apart, from where
+# the pointer is.
+run $global:other.Kill(); [Windows.Forms.Clipboard]::SetText("none")
+vault
+keys ^f
+keys Libr^a
+right 450,40
+shot 06-menu
+click 475,85
+must [Windows.Forms.Clipboard]::GetText() -eq "Libr"
+run [Windows.Forms.Clipboard]::SetText("Library")
+right 450,40
+click 475,115
+keys ^a^c
+must [Windows.Forms.Clipboard]::GetText() -eq "Library"
+run [Windows.Forms.Clipboard]::SetText("none")
+right 450,40
+click 475,55
+must [Windows.Forms.Clipboard]::GetText() -eq "Library"
+shot 07-cut
+# Escape closes the menu and nothing else: the field is still empty after it.
+right 450,40
+keys {ESC}
+run [Windows.Forms.Clipboard]::SetText("none")
+keys Lib^a^c
+must [Windows.Forms.Clipboard]::GetText() -eq "Lib"
+shot 08-after-menu
 run Get-Process Vault -ErrorAction SilentlyContinue | Stop-Process; $env:VAULT_FILE = $null
