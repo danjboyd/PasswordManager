@@ -1,13 +1,13 @@
 #!/bin/bash
 # At every scale: is a screen that is drawn again each second still like it was
-# at first, and is the whole of a letter in the search field seen? Usage:
-# drawn.sh [PICTURES]. Needs what scale.sh needs. Invented data only. LOSE=2
+# at first, is the whole of a letter in the search field seen, and does a chosen
+# row keep its name? Usage: drawn.sh [PICTURES]. Needs what scale.sh needs. Invented data only. LOSE=2
 # leaves out the first two presses, as if they got lost.
 set -u
 here=$(cd "$(dirname "$0")" && pwd); app=${APP:-$here/../Vault.app/Vault}; vault=${VAULT:-$here/../../target/release/vault}
 export LD_LIBRARY_PATH=${TRELLIS:-$HOME/git/gnustep-trellis}/obj:${LD_LIBRARY_PATH:-}
 all=$(mktemp -d /tmp/vs.XXXX); export VAULT_FILE=$all/v.db; unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
-printf 'pp\n' | "$vault" start >/dev/null
+printf 'pp\n' | "$vault" start >/dev/null; cp "$VAULT_FILE" "$all/empty.db"
 printf 'title,username,password,otpauth\n' >"$all/in.csv"
 for i in {11..24}; do echo "Entry $i,anna,x,JBSWY3DPEHPK3PXP$(tr 1-4 A-D <<<"$i")"; done >>"$all/in.csv"
 printf 'pp\n' | "$vault" import "$all/in.csv" >/dev/null || exit 1
@@ -30,6 +30,11 @@ one() {
   done
   import -window root "$h/first.png"; sleep 9; import -window root "$h/then.png"
   xdotool type ppp; sleep 2; import -window root "$h/typed.png"
+  # The first entry of an empty vault: the list has no scroll bar, so what's
+  # beside it is drawn right up to its chosen row.
+  kill $a; cp "$all/empty.db" "$h/v.db"
+  HOME=$h GNUSTEP_HOME=$h XDG_RUNTIME_DIR=$h/run VAULT_FILE=$h/v.db "$app" ${THEME:+-GSTheme "$THEME"} -GSScaleFactor "$s" >>"$h/log" 2>&1 & a=$!
+  sleep 5; xdotool type pp; xdotool key Return; sleep 3; xdotool key ctrl+n; sleep 3; import -window root "$h/new.png"
   kill $a $wm $screen
 }
 # part PICTURE SCALE X Y WIDE HIGH, in points of the window
@@ -50,12 +55,17 @@ for s in $scales; do
     [[ $(convert "$h/$what-first.png" -format %k info:) -gt 4 ]]; say $? "$s: there are $what"
     n=$(compare -metric AE "$h/$what-first.png" "$h/$what-then.png" null: 2>&1); [[ $n == 0 ]]; say $? "$s: the $what are drawn like at first ($n dots differ)"
   done
-  # Only the first letter: the text cursor blinks after the last.
-  part "$h/typed.png" "$s" 328 16 11 28 -colorspace Gray -threshold 50% -trim +repage "$h/p.png"
+  # Only the first letter: the text cursor blinks after the last. As high as a
+  # letter, or it's something else that was measured.
+  part "$h/typed.png" "$s" 371 16 10 28 -colorspace Gray -threshold 50% -trim +repage "$h/p.png"
   tall=$(convert "$h/p.png" -format %h info:); [[ $s == 1 ]] && base=$tall
-  awk -v t="$tall" -v b="$base" -v s="$s" 'BEGIN { exit !(t >= b * s - 1.5 && b >= 8) }'; say $? "$s: a typed p is seen to its foot ($tall dots high, $base at 1)"
+  awk -v t="$tall" -v b="$base" -v s="$s" 'BEGIN { exit !(t >= b * s - 1.5 && b >= 8 && b <= 16) }'; say $? "$s: a typed p is seen to its foot ($tall dots high, $base at 1)"
+  # Light letters on the chosen row, the only dark one in the list.
+  part "$h/new.png" "$s" 56 62 180 420 "$h/list.png"
+  read -r dark light < <(convert "$h/list.png" -depth 8 txt:- | awk -F'[(,)]' 'NR > 1 { if ($3 < 60 && $4 > 60 && $4 < 130 && $5 > 70) d++; else if ($3 > 235 && $4 > 235 && $5 > 215) l++ } END { print d + 0, l + 0 }')
+  awk -v d="$dark" -v l="$light" -v s="$s" 'BEGIN { exit !(d > 3000 * s * s && l > 60 * s) }'; say $? "$s: the chosen row shows its name ($light light dots on $dark dark ones)"
 done
-[[ -n ${1:-} ]] && for s in $scales; do for t in first then typed; do cp "$all/$s/$t.png" "$1/$s-$t.png"; done; done
+[[ -n ${1:-} ]] && for s in $scales; do for t in first then typed new; do cp "$all/$s/$t.png" "$1/$s-$t.png"; done; done
 if [[ $bad == 0 ]]; then rm -r -- "$all"; else echo "The pictures are in $all"; fi
 [[ $bad == 0 ]] && echo "drawn: all checks passed"
 exit $bad
