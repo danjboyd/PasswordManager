@@ -21,13 +21,12 @@ one() {
   "$WM" >/dev/null 2>&1 & local wm=$!
   HOME=$h GNUSTEP_HOME=$h XDG_RUNTIME_DIR=$h/run VAULT_FILE=$h/v.db "$app" ${THEME:+-GSTheme "$THEME"} -GSScaleFactor "$s" >"$h/log" 2>&1 & local a=$!
   sleep 5; xdotool type pp; xdotool key Return; sleep 3; xdotool mousemove 1890 1490
-  # A key can get lost while the computer is busy. The codes end in arrows. An
-  # entry has icons there too, so the title must have changed as well.
-  import -window root "$h/before.png"; part "$h/before.png" "$s" 370 88 130 30 "$h/were.png"
-  for d in 1 2 3 4 5; do
+  # A key can get lost while the computer is busy. The codes end in arrows, down
+  # to the foot of the window. An entry has icons there too, but not so far down.
+  for d in 1 2 3 4 5 6 7 8; do
     [[ ${LOSE:-0} -ge $d ]] || xdotool key ctrl+shift+t; sleep 1.5; import -window root "$h/first.png"
-    part "$h/first.png" "$s" 370 88 130 30 "$h/are.png"; part "$h/first.png" "$s" 826 130 34 480 "$h/there.png"
-    [[ $(compare -metric AE "$h/were.png" "$h/are.png" null: 2>&1) -gt 50 && $(convert "$h/there.png" -format %k info:) -gt 4 ]] && break
+    part "$h/first.png" "$s" 826 460 34 150 "$h/there.png"
+    [[ $(convert "$h/there.png" -format %k info:) -gt 4 ]] && break
   done
   import -window root "$h/first.png"; sleep 9; import -window root "$h/then.png"
   xdotool type ppp; sleep 2; import -window root "$h/typed.png"
