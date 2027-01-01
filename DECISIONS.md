@@ -62,9 +62,9 @@ The owner also accepted these five additions to the spec:
 | --- | --- |
 | GNUstep | gnustep-cli v0.1.16, patched variant |
 | Trellis | v0.14.9, commit 67a41d4d |
-| gnustep-packager | v0.1.36 |
+| gnustep-packager | v0.1.37 |
 | Performance Dashboard | v0.1.16 |
-| Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) v0.1.7, commit e9fbe182 |
+| Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) v0.1.8, commit 52d14fb5 |
 
 Set `GNUSTEP_CONFIG_FILE` to the toolchain's own `GNUstep.conf` when running an
 app. Without it, GNUstep can't find its display backend. The AppImage needs the
