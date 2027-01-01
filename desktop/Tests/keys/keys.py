@@ -217,6 +217,23 @@ def tab_to(name):
     sys.exit(f"FAIL can't get to {name}")
 
 
+def choose(where):
+    """The arrows, Return and Escape on the pop-up that has the keyboard."""
+    def value():
+        time.sleep(0.4)
+        return look().get("focus", {}).get("value")
+
+    first = value()
+    for what, press_, other in (("Escape", ["Down", "Down", "Escape"], False), ("Return", ["Down", "Down", "Return"], True),
+                                ("Up", ["Down", "Up", "Return"], False)):
+        for k in press_:
+            keys(k)
+            time.sleep(0.3)
+        now = value()
+        if not now or (now != first) != other:
+            fail(where, f"{what} in the pop-up's menu: it had {first!r} and has {now!r}")
+
+
 def dialog(name, *said):
     """A dialog: try it, and close it again."""
     time.sleep(0.4)
@@ -749,7 +766,9 @@ def with_server():
     around("nothing in this vault")
     press("doNext:")
     around("found in another vault")
-    tab_to("pickVault:")   # F10 works there too
+    tab_to("pickVault:")
+    choose("which vault to show")
+    # F10 works there too.
     menu("Passwords", "Move to another vault…")
     time.sleep(0.5)
     around("move an entry")

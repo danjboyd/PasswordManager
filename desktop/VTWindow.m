@@ -1,6 +1,5 @@
 #import "VTWindow.h"
 #import "TRDialog.h"
-#import <objc/runtime.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
@@ -164,59 +163,6 @@ VTFreePart(NSScreen *screen)
   [self setContentView: box];
   [owner screenDidAppear];
   return doc;
-}
-
-@end
-
-@implementation VTChooser
-
-static char chooses;
-static void (*stockKey)(id, SEL, NSEvent *);
-
-static void
-key(NSPopUpButton *b, SEL cmd, NSEvent *e)
-{
-  NSString *s = [e charactersIgnoringModifiers];
-  unichar c = [s length] > 0 ? [s characterAtIndex: 0] : 0;
-  NSInteger to = [b indexOfSelectedItem];
-
-  if (![VTChooser isOne: b] || c == '\t' || c == '\r' || c == 27)
-    {
-      stockKey(b, cmd, e);
-      return;
-    }
-  to += c == NSUpArrowFunctionKey ? -1 : c == NSDownArrowFunctionKey ? 1 : 0;
-  if (to < 0 || to >= [b numberOfItems] || to == [b indexOfSelectedItem])
-    return;
-  [b selectItemAtIndex: to];
-  if ([b action] != NULL)
-    [b sendAction: [b action] to: [b target]];
-}
-
-/* The runtime keeps what's attached to an object in a class of its own that the
- * object then has. Giving a button another class (object_setClass) loses that
- * one with all that's in it: a whole screen's layout, each time it was made. So
- * all pop-up buttons get this, and those that are marked use it. */
-+ (void) initialize
-{
-  SEL cmd = @selector(keyDown:);
-  Method m = class_getInstanceMethod([NSPopUpButton class], cmd);
-
-  if (self != [VTChooser class])
-    return;
-  stockKey = (void (*)(id, SEL, NSEvent *))(void (*)(void))method_getImplementation(m);
-  class_replaceMethod([NSPopUpButton class], cmd, (IMP)(void (*)(void))key, method_getTypeEncoding(m));
-}
-
-+ (void) adopt: (NSPopUpButton *)b
-{
-  if (b != nil)
-    objc_setAssociatedObject(b, &chooses, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-+ (BOOL) isOne: (id)v
-{
-  return v != nil && objc_getAssociatedObject(v, &chooses) != nil;
 }
 
 @end

@@ -24,7 +24,9 @@ about(NSView *v)
     name = [(NSButton *)v title];
   /* From the top left of the screen, like a screenshot. */
   return @{@"id": [NSString stringWithFormat: @"%p", v], @"kind": NSStringFromClass([v class]),
-    @"name": name ?: @"", @"action": [v isKindOfClass: [NSControl class]] && [(NSControl *)v action] != NULL
+    @"name": name ?: @"",
+    @"value": [v isKindOfClass: [NSPopUpButton class]] ? [(NSPopUpButton *)v titleOfSelectedItem] ?: @"" : @"",
+    @"action": [v isKindOfClass: [NSControl class]] && [(NSControl *)v action] != NULL
       ? NSStringFromSelector([(NSControl *)v action]) : @"",
     @"at": @[@(w.origin.x + f.origin.x),
       @([[NSScreen mainScreen] frame].size.height - w.origin.y - NSMaxY(f)), @(f.size.width), @(f.size.height)]};

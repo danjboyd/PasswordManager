@@ -38,7 +38,6 @@ people(VKVaultInfo *v)
     }
   if (at == 0 && [_vault shownVault] != nil)
     [_vault setShownVault: nil];
-  [VTChooser adopt: self.vaultChooser];
   [self.side setHidden: [all count] < 2 forSubview: self.chooserRow];
   if (![[self.vaultChooser itemTitles] isEqual: names])
     {
@@ -546,7 +545,6 @@ static NSString *const askForCode = @"Ask them for their sharing code. In their 
 
 - (void) fill: (NSPopUpButton *)p titles: (NSArray *)titles
 {
-  [VTChooser adopt: p];
   [p removeAllItems];
   /* Two may be the same, which -addItemWithTitle: won't have. */
   for (NSString *t in titles)

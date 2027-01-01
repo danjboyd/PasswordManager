@@ -182,6 +182,10 @@ isTyping(id responder)
   c = [s characterAtIndex: 0];
   if ([r respondsToSelector: @selector(trellisOpenOverflowMenu)] && [r trellisOpenOverflowMenu] != nil)
     return NO;                           /* the open "..." menu's keys */
+  /* A pop-up's arrows aren't the list's. Escape is its own while it's open. */
+  if ([r isKindOfClass: [NSPopUpButton class]] && mods == 0 && c != '\t' && c != NSBackTabCharacter
+      && c != NSF10FunctionKey && (c != 27 || [[[[r menu] menuRepresentation] window] isVisible]))
+    return NO;
   if (c == 27)
     {
       [self escape];
@@ -204,12 +208,6 @@ isTyping(id responder)
   if ((c == '\t' || c == NSBackTabCharacter) && mods == 0 && !corner && ![r isKindOfClass: [NSView class]])
     {
       [_window makeFirstResponder: _searchField];        /* nothing has the keyboard */
-      return YES;
-    }
-  if ([VTChooser isOne: r] && mods == 0 && c != '\t' && c != NSBackTabCharacter
-      && c != NSF10FunctionKey)       /* the menu, from anywhere */
-    {
-      [r keyDown: e];
       return YES;
     }
   if (c == '\r' || c == 3 || c == '\n')
