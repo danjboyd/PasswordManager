@@ -43,23 +43,7 @@ VTFreePart(NSScreen *screen)
 {
   _dialog = [[n userInfo] objectForKey: TRDialogPanelKey];
   if (_dialog != nil)
-    {
-      VTBelongs(_dialog, self);
-      /* Once it's there: the keyboard goes to its last button, if to nothing. */
-      [self performSelector: @selector(startDialog:) withObject: _dialog afterDelay: 0
-                    inModes: @[NSDefaultRunLoopMode, NSModalPanelRunLoopMode]];
-    }
-}
-
-- (void) startDialog: (NSWindow *)dialog
-{
-  TRDialog *d = [TRDialog shownDialogForWindow: self];
-  id has = [dialog firstResponder];
-
-  if (d == nil || dialog != _dialog || ![dialog isVisible])
-    return;
-  if (has == nil || has == dialog || has == [dialog contentView])
-    [dialog makeFirstResponder: [d.buttons lastObject]];
+    VTBelongs(_dialog, self);
 }
 
 /* The box around a long text shows that it has the keyboard, as a field does. */
