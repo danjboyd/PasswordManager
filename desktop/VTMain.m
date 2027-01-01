@@ -215,13 +215,7 @@ isTyping(id responder)
       if (area && !(mods & NSControlKeyMask))
         return NO;
       if ([r isKindOfClass: [NSSegmentedControl class]])
-        {
-          /* A bar only answers to the space bar. */
-          [r keyDown: [NSEvent keyEventWithType: NSKeyDown location: NSZeroPoint modifierFlags: 0
-            timestamp: [e timestamp] windowNumber: [_window windowNumber] context: nil
-            characters: @" " charactersIgnoringModifiers: @" " isARepeat: NO keyCode: 0]];
-          return YES;
-        }
+        return NO;
       if ([r isKindOfClass: [NSButton class]])
         {
           [r performClick: nil];

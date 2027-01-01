@@ -307,8 +307,11 @@ def walk():
         keys("ctrl+n")
         time.sleep(0.3)
         tab_to("pickKind:")
-        keys(*["Right"] * i, "space") if i else None
+        # The space bar or Return. Only a Wi-Fi entry has a network.
+        keys(*["Right"] * i, "Return" if kind == "Wi-Fi" else "space") if i else None
         time.sleep(0.3)
+        if (kind == "Wi-Fi") != any(v["name"] == "Network name" for v in look()["use"]):
+            fail("new " + kind, f"it's for another kind: {[v['name'] for v in look()['use']]}")
         around("new " + kind)
         tab_to("Name")
         write("Invented " + kind)
