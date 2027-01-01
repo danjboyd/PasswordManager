@@ -1388,10 +1388,11 @@ fn people_join_with_a_work_account_and_sign_in_again_each_month() {
         assert!(browser(&u, &none, true).contains("Start again"));
     }
     // The server counts by the clock's ten minutes. If those ended meanwhile,
-    // it has started again.
+    // it has started again, and lets these in. They aren't followed: nobody
+    // waits for them at the end, which would take 20 seconds each.
     let mut page = String::new();
     for _ in 0..=100 {
-        page = browser(SignIn::start(&at).unwrap().url(), &none, true);
+        page = browser(SignIn::start(&at).unwrap().url(), &none, false);
         if page.contains("Too many tries") {
             break;
         }
