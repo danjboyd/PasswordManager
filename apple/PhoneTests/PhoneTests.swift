@@ -541,7 +541,13 @@ final class PhoneTests: XCTestCase {
     private func goOnSigningIn() {
         let go = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Continue"]
         XCTAssertTrue(go.waitForExistence(timeout: 20), "the system's own question")
-        go.tap()
+        // A tap while the question still moves in is lost now and then.
+        for _ in 0 ..< 5 where go.exists {
+            Thread.sleep(forTimeInterval: 1)
+            if go.exists { go.tap() }
+            if go.waitForNonExistence(timeout: 5) { break }
+        }
+        XCTAssertFalse(go.exists, "the system's own question stays")
     }
 
     /// With a server that really answers, and other people on it.
@@ -671,7 +677,7 @@ final class PhoneTests: XCTestCase {
         app.buttons["Sign in…"].firstMatch.tap()
         form(["http://localhost:17772"])
         goOnSigningIn()
-        sees("Bring my servers with me", within: 90)
+        sees("Bring my servers with me", within: 40)
         picture("62-two-servers")
         starting("Work").tap()
         sees("Rename…")
