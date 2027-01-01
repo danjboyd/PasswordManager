@@ -117,7 +117,7 @@ jobs:
         shell: pwsh
         run: |
           git clone -q --depth 1 -b v0.1.37 https://github.com/danjboyd/gnustep-packager.git ..\packager
-          if ((git -C ..\packager rev-parse HEAD) -ne "61912f1def12f18d357ce071e51b3bdc24179da6") { throw "not the version that was looked at" }
+          if ((git -C ..\packager rev-parse HEAD) -ne "5406ff86338acc89ec8d6df87f4ec02268a3e859") { throw "not the version that was looked at" }
       - name: The app
         if: "!cancelled()"
         run: |
