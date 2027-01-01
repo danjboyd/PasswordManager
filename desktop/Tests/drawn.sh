@@ -1,7 +1,8 @@
 #!/bin/bash
 # At every scale: is a screen that is drawn again each second still like it was
 # at first, and is the whole of a letter in the search field seen? Usage:
-# drawn.sh [PICTURES]. Needs what scale.sh needs. Invented data only.
+# drawn.sh [PICTURES]. Needs what scale.sh needs. Invented data only. LOSE=2
+# leaves out the first two presses, as if they got lost.
 set -u
 here=$(cd "$(dirname "$0")" && pwd); app=${APP:-$here/../Vault.app/Vault}; vault=${VAULT:-$here/../../target/release/vault}
 export LD_LIBRARY_PATH=${TRELLIS:-$HOME/git/gnustep-trellis}/obj:${LD_LIBRARY_PATH:-}
@@ -20,11 +21,13 @@ one() {
   "$WM" >/dev/null 2>&1 & local wm=$!
   HOME=$h GNUSTEP_HOME=$h XDG_RUNTIME_DIR=$h/run VAULT_FILE=$h/v.db "$app" ${THEME:+-GSTheme "$THEME"} -GSScaleFactor "$s" >"$h/log" 2>&1 & local a=$!
   sleep 5; xdotool type pp; xdotool key Return; sleep 3; xdotool mousemove 1890 1490
-  # A key can get lost while the computer is busy. The codes end in arrows.
+  # A key can get lost while the computer is busy. The codes end in arrows. An
+  # entry has icons there too, so the title must have changed as well.
+  import -window root "$h/before.png"; part "$h/before.png" "$s" 370 88 130 30 "$h/were.png"
   for d in 1 2 3 4 5; do
-    xdotool key ctrl+shift+t; sleep 1.5; import -window root "$h/first.png"
-    part "$h/first.png" "$s" 826 130 34 480 "$h/there.png"
-    [[ $(convert "$h/there.png" -format %k info:) -gt 4 ]] && break
+    [[ ${LOSE:-0} -ge $d ]] || xdotool key ctrl+shift+t; sleep 1.5; import -window root "$h/first.png"
+    part "$h/first.png" "$s" 370 88 130 30 "$h/are.png"; part "$h/first.png" "$s" 826 130 34 480 "$h/there.png"
+    [[ $(compare -metric AE "$h/were.png" "$h/are.png" null: 2>&1) -gt 50 && $(convert "$h/there.png" -format %k info:) -gt 4 ]] && break
   done
   import -window root "$h/first.png"; sleep 9; import -window root "$h/then.png"
   xdotool type ppp; sleep 2; import -window root "$h/typed.png"
