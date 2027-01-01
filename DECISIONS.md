@@ -61,7 +61,7 @@ The owner also accepted these five additions to the spec:
 | Tool | Version |
 | --- | --- |
 | GNUstep | gnustep-cli v0.1.16, patched variant |
-| Trellis | v0.14.6, commit 50624ef5 |
+| Trellis | v0.14.8, commit f26e9c12 |
 | gnustep-packager | v0.1.28 |
 | Performance Dashboard | v0.1.16 |
 | Cromatica | [danjboyd/cromatica-theme](https://github.com/danjboyd/cromatica-theme) v0.1.6, commit f8752f9e |
