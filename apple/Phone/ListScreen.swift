@@ -38,7 +38,7 @@ struct ListScreen: View {
                         if vault.showsDeleted {
                             Button("Done") { vault.showsDeleted = false; model.look() }.buttonStyle(CroButton())
                         } else {
-                            Button("New") { _ = vault.startDraft(); adds = Writing() }
+                            Button("New") { trial("action"); _ = vault.startDraft(); adds = Writing(); trial("set") }
                                 .buttonStyle(CroButton(family: .cinnabar))
                                 .accessibilityHint("Adds a password")
                         }
@@ -50,6 +50,7 @@ struct ListScreen: View {
             }
         }
         .sheet(item: $adds) {
+            let _ = trial("content")
             NewSheet(now: $0) { key in
                 adds = nil
                 if let key { open(key) }
@@ -216,4 +217,12 @@ struct HealthScreen: View {
         r.weak ? Badge(words: "Weak", family: .cinnabar) : r.seen ? Badge(words: "Seen", family: .cinnabar)
             : r.reused ? Badge(words: "Reused", family: .saffron) : Badge(words: "Old", family: .ivory)
     }
+}
+
+/// Trial only: what happened to a tap on New.
+func trial(_ what: String) {
+    guard let f = ProcessInfo.processInfo.environment["VAULT_FILE"] else { return }
+    let p = f + ".trial"
+    let old = (try? String(contentsOfFile: p, encoding: .utf8)) ?? ""
+    try? (old + what + " ").write(toFile: p, atomically: true, encoding: .utf8)
 }

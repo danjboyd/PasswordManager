@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        half: [memory, screens]
+        half: [one, two, three]
     env:
       # What the first half runs, and the second leaves out. So a new test always runs.
       MEMORY: testManyEntries testNothingInACrashReport testNothingLeftInMemory
@@ -109,14 +109,7 @@ jobs:
           trap 'kill $faces $one $two $looks' EXIT
           cargo build --locked -q --release -p vault
           # First without Apple's test library, which leaves words in the app's memory.
-          alone=0
-          if [ ${{ matrix.half }} = memory ]; then
-            sh apple/Memory/alone.sh "$id" 17773 "$PWD/target/release/vault" || alone=1
-            which=-only-testing
-          else
-            which=-skip-testing
-          fi
-          tests=(); for t in $MEMORY; do tests+=("$which:PhoneTests/PhoneTests/$t"); done
+          alone=0; tests=(-only-testing:PhoneTests/PhoneTests/testTrialNew)
           # A vault with 5,000 invented entries.
           mkdir -p "$RUNNER_TEMP/many"; export VAULT_FILE=$RUNNER_TEMP/many/Vault.db
           python3 -c "

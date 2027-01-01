@@ -1228,6 +1228,37 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(saying("Family").waitForExistence(timeout: 2), "it had arrived by then")
     }
 
+    func testTrialNew() {
+        start("trial")
+        makeVault()
+        tabs.settings.tap()
+        app.buttons["Use it…"].firstMatch.tap()
+        form([lab("invitation")])
+        sees("Synced")
+        tabs.vault.tap()
+        let log = NSTemporaryDirectory() + "vault-trial/Vault.db.trial"
+        var bad = 0
+        for i in 0..<70 {
+            Thread.sleep(forTimeInterval: i % 5 == 0 ? 32 : Double(i % 4))
+            try? FileManager.default.removeItem(atPath: log)
+            app.buttons["New"].tap()
+            let came = app.textFields["new-1"].waitForExistence(timeout: 8)
+            let said = (try? String(contentsOfFile: log, encoding: .utf8)) ?? "nothing"
+            if !came {
+                bad += 1
+                print("at \(i): no form; \(said)")
+                app.buttons["New"].tap()
+                let then = app.textFields["new-1"].waitForExistence(timeout: 8)
+                print("at \(i): a second tap: \(then); \((try? String(contentsOfFile: log, encoding: .utf8)) ?? "nothing")")
+                if !then { continue }
+            } else if i < 3 { print("at \(i): came; \(said)") }
+            app.buttons["Cancel"].tap()
+            _ = app.textFields["new-1"].waitForNonExistence(timeout: 8)
+        }
+        print("at 70: \(bad) without a form")
+        XCTAssertEqual(bad, 0)
+    }
+
     func testLargestLetters() {
         start("large", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.buttons["Start"].waitForExistence(timeout: 20))
