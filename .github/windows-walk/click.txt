@@ -1,0 +1,71 @@
+# Clicks that bring Vault to the front from another program. The button under the
+# pointer acts once, and not at all if the pointer slid off it before the release.
+# "Copy password" is the button, and Windows counts the changes of its clipboard.
+run (New-Object -ComObject Shell.Application).MinimizeAll()
+run Get-Process Vault -ErrorAction SilentlyContinue | Stop-Process
+run Add-Type -Namespace W -Name C -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber(); [DllImport("user32.dll")] public static extern bool SwapMouseButton(bool swap);'
+run $env:VAULT_FILE = "$d\click.db"; Remove-Item "$d\click.db*"; $e = Get-ChildItem app -Recurse -Filter Vault.exe | Where-Object Length -GT 0 | Sort-Object { $_.FullName.Length } | Select-Object -First 1; Start-Process $e.FullName -WorkingDirectory $e.DirectoryName
+wait 9000
+vault
+keys {ENTER}
+keys plum teal saffron{TAB}plum teal saffron{ENTER}
+wait 7000
+keys {TAB}{TAB}{ENTER}
+wait 1000
+keys ^n
+keys Library{TAB}rosa{ENTER}
+wait 1500
+place 40,10,900,650
+rect
+shot 01-vault
+# The other program: a small window over the list, away from the button. It stays
+# on top, or the click for it would reach Vault.
+run $i = New-Object Diagnostics.ProcessStartInfo "powershell", '-STA -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = ''Other''; $f.StartPosition = ''Manual''; $f.TopMost = $true; $f.SetBounds(60, 420, 280, 160); [Windows.Forms.Application]::Run($f)"'; $i.UseShellExecute = $false; $i.CreateNoWindow = $true; $global:other = [Diagnostics.Process]::Start($i); Start-Sleep 5
+run $global:down = 2; $global:up = 4
+run function global:press { [W.M]::mouse_event($global:down,0,0,0,$z) }
+run function global:release { [W.M]::mouse_event($global:up,0,0,0,$z) }
+run function global:away { at 180 435; press; Start-Sleep -Milliseconds 50; release; Start-Sleep -Milliseconds 700 }
+# Press on the button, hold for so long, go there, release. How often the clipboard changed.
+run function global:press1($hold, $x, $y) { [Windows.Forms.Clipboard]::SetText("none"); Start-Sleep -Milliseconds 300; at 839 358; $n = [W.C]::GetClipboardSequenceNumber(); press; Start-Sleep -Milliseconds $hold; if ($x) { foreach ($i in 1..8) { [W.M]::SetCursorPos(839 + ($x - 839) * $i / 8, 358 + ($y - 358) * $i / 8) | Out-Null; Start-Sleep -Milliseconds 25 }; Start-Sleep -Milliseconds 150 }; release; Start-Sleep -Milliseconds 1500; [W.C]::GetClipboardSequenceNumber() - $n }
+run function global:fromAway($hold, $x, $y) { away; if ((inFront) -eq "Vault") { return "the other program isn't in front" }; $r = press1 $hold $x $y; if ((inFront) -ne "Vault") { return "Vault isn't in front" }; $r }
+# While Vault is in front already.
+vault
+run $global:once = press1 50; "one click: $global:once changes"
+must $global:once -gt 0
+must [Windows.Forms.Clipboard]::GetText() -ne "none"
+must (press1 1200) -eq $global:once
+must (press1 1200 700 500) -eq 0
+run away; inFront
+must (inFront) -ne "Vault"
+shot 02-other-in-front
+# From the other program.
+run "fast: $(fromAway 50), $(fromAway 50), $(fromAway 120)"
+must (fromAway 50) -eq $global:once
+must [Windows.Forms.Clipboard]::GetText() -ne "none"
+must (fromAway 0) -eq $global:once
+must (fromAway 300) -eq $global:once
+must (fromAway 1200) -eq $global:once
+shot 03-held
+must (fromAway 1200 700 500) -eq 0
+shot 04-slid-off
+must (fromAway 100 700 500) -eq 0
+must (fromAway 1200 1010 358) -eq 0
+# A quick click, and the pointer is off the button right after it.
+run function global:clickAndGo { [Windows.Forms.Clipboard]::SetText("none"); away; at 839 358; $n = [W.C]::GetClipboardSequenceNumber(); press; Start-Sleep -Milliseconds 30; release; Start-Sleep -Milliseconds 10; [W.M]::SetCursorPos(700, 500) | Out-Null; Start-Sleep -Milliseconds 1500; [W.C]::GetClipboardSequenceNumber() - $n }
+must (clickAndGo) -eq $global:once
+must (clickAndGo) -eq $global:once
+# And the clicks after that are as before.
+must (press1 50) -eq $global:once
+must (fromAway 50) -eq $global:once
+must (press1 50) -eq $global:once
+# The same for someone who has swapped the mouse's buttons.
+run [W.C]::SwapMouseButton($true) | Out-Null; $global:down = 8; $global:up = 16
+must (press1 50) -eq $global:once
+must (fromAway 50) -eq $global:once
+must (fromAway 1200) -eq $global:once
+must (fromAway 1200 700 500) -eq 0
+run [W.C]::SwapMouseButton($false) | Out-Null; $global:down = 2; $global:up = 4
+must (press1 50) -eq $global:once
+shot 05-end
+run $global:other.Kill()
+run Get-Process Vault -ErrorAction SilentlyContinue | Stop-Process; $env:VAULT_FILE = $null

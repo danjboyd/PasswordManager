@@ -221,6 +221,17 @@ jobs:
           Copy-Item C:\walk\out\*.jpg, C:\walk\out\log.txt pictures\server
           Get-Content C:\walk\out\log.txt
           exit $failed
+      - name: Clicks that bring Vault to the front
+        if: "!cancelled()"
+        shell: pwsh
+        run: |
+          mkdir -Force pictures\click | Out-Null
+          foreach ($v in 'GNUSTEP_MAKEFILES', 'MSYSTEM', 'VAULT_FILE') { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
+          powershell -STA -NoProfile -ExecutionPolicy Bypass -File C:\walk\walk.ps1 C:\walk\click.txt
+          $failed = $LASTEXITCODE
+          Copy-Item C:\walk\out\*.jpg, C:\walk\out\log.txt pictures\click
+          Get-Content C:\walk\out\log.txt
+          exit $failed
       - name: Every screen at 150%
         if: "!cancelled()"
         shell: pwsh
