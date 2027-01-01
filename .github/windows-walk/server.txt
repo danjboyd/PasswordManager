@@ -96,15 +96,17 @@ run [System.Windows.Forms.SendKeys]::SendWait(" "); settle
 wait 8000
 shot 08-in
 must (lab 17776 "vaults") -match "Invented family"
-# The vault to show, with the arrows: the next one, and back.
+# The vault to show, with the arrows: the one before, and back. The steps after
+# this count from Search.
 keys ^f
 keys {TAB}{TAB}
 keys {DOWN}
 shot popup-open
-keys {DOWN}{ENTER}
-shot popup-next
-keys {DOWN}{UP}{ENTER}
+keys {UP}{ENTER}
+shot popup-other
+keys {DOWN}{DOWN}{ENTER}
 shot popup-back
+keys ^f
 keys {F10}{LEFT}{RIGHT}{ENTER}
 wait 1000
 keys {TAB}{TAB}{TAB}{ENTER}

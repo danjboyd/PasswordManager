@@ -33,6 +33,8 @@ function rect { $r = New-Object W.M+RECT; [W.M]::GetWindowRect([W.M]::GetForegro
 function inFront { $n = [uint32]0; [W.M]::GetWindowThreadProcessId([W.M]::GetForegroundWindow(), [ref]$n) | Out-Null; (Get-Process -Id $n -ErrorAction SilentlyContinue).ProcessName }
 function step($l) {
   $c, $a = $l -split " ", 2; $p = "$a" -split ","
+  # GitHub's Windows opens this by itself when it made its paging file.
+  if ((inFront) -eq "SystemPropertiesPerformance") { "closed Windows' Performance Options"; Stop-Process -Name SystemPropertiesPerformance -Force; Start-Sleep 1; step "vault" }
   # What's meant for Vault goes to nothing else.
   if ($c -in "keys", "win", "winr", "windbl", "windrag", "corner" -and (inFront) -ne "Vault") {
     $script:lost++; "LOST: $(inFront) is in front, not Vault"; return
