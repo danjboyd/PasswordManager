@@ -548,6 +548,8 @@ We walked through the everyday tasks, looked at every screen, and had an agent t
 
 With 5,000 entries on Linux, measured with Performance Dashboard: a letter in the search takes 18 ms of processor time (38 before), a row while an arrow is held about 20 ms (27 before), starting 0.2 s, and showing the list after unlocking 0.29 s. Idle, there was nothing to measure. Memory in use is 138 MB. It peaks at 1.1 GB for the moment that the passphrase is stretched. Six rounds of locking and unlocking leaked nothing in our code.
 
+Measured again on January 1, 2027, by the processor time the system counts, with Trellis 0.14.8 and Cromatica 0.1.7: a letter takes 20 to 25 ms, a row 27 ms while an arrow is held and 31 to 37 ms one press at a time, and the app uses 110 MB. Trellis 0.14.6 gave the same.
+
 **Windows after locking.** Two readings of the app's memory after locking (Windows Server 2025) find none of the planted passwords, names or notes, as on Linux. The wiping replaces what gives memory back. On Windows the Objective-C runtime does that with `_aligned_free`, which was missed at first, so every object went without being wiped. What a search looks through is in memory of our own, and is wiped on locking.
 
 **Health** names the entries that share a password. An entry that's opened from there says why it's listed, until its password is replaced. The new password has its own copy button, because it has to go to the site first.
