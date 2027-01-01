@@ -47,10 +47,11 @@
   },
   "integrations": { "shortcutName": "Vault", "fileAssociations": [] },
   "compliance": {
+    "requireLicenseTexts": true,
     "runtimeNotices": [
       {"name": "Vault", "license": "ISC", "stageRelativePath": "metadata/licenses/Vault.txt"},
       {"name": "The Rust libraries in Vault", "license": "see the text", "stageRelativePath": "metadata/licenses/Rust.txt"},
-      {"name": "GNUstep and Trellis", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/GNUstep.txt", "libraries": ["libgnustep-base", "libgnustep-gui", "libTrellis", "libTrellisEngine"]},
+      {"name": "GNUstep and Trellis", "license": "LGPL-2.1-or-later", "stageRelativePath": "metadata/licenses/GNUstep.txt", "libraries": ["libgnustep-base", "libgnustep-gui", "libgnustep-back-032", "libTrellis", "libTrellisEngine"]},
       {"name": "GNUstep's tools", "license": "GPL-3.0-or-later", "stageRelativePath": "metadata/licenses/GPL-3.txt"},
       {"name": "libobjc2", "license": "MIT", "stageRelativePath": "metadata/licenses/libobjc2.txt", "libraries": ["libobjc"]},
       {"name": "libdispatch", "license": "Apache-2.0 WITH Swift-exception", "stageRelativePath": "metadata/licenses/libdispatch.txt", "libraries": ["libdispatch", "libBlocksRuntime"]},

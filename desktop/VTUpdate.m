@@ -146,7 +146,7 @@ readState(void)
   /* The program that puts it in place may be running still. */
   if ([readState()[@"status"] isEqual: @"applying"])
     return;
-  for (NSString *name in @[@"downloads", @"update-state.json", @"update-plan.json", @"apply-appimage.sh"])
+  for (NSString *name in @[@"downloads", @"update-state.json", @"update-plan.json"])
     [m removeItemAtPath: [folder() stringByAppendingPathComponent: name] error: NULL];
 }
 
@@ -249,7 +249,7 @@ put(NSMutableDictionary *d, NSString *key, id value)
     d[key] = value;
 }
 
-- (BOOL) writePlan: (NSString *)path
+- (BOOL) writePlan
 {
   GPUpdaterConfiguration *c = [_updater configuration];
   GPUpdateAsset *a = [_offer asset];
@@ -257,7 +257,6 @@ put(NSMutableDictionary *d, NSString *key, id value)
   NSString *image = [[[NSProcessInfo processInfo] environment] objectForKey: @"APPIMAGE"];
   NSMutableDictionary *package = [NSMutableDictionary dictionary], *asset = [NSMutableDictionary dictionary];
   NSMutableDictionary *run = [NSMutableDictionary dictionary];
-  NSData *d;
 
   put(package, @"id", [c packageIdentifier]);
   put(package, @"name", [c packageName]);
@@ -281,10 +280,9 @@ put(NSMutableDictionary *d, NSString *key, id value)
   put(run, @"relaunchExecutablePath", [c relaunchExecutablePath] ?: me);
   if ([image length] > 0)
     run[@"linux"] = @{@"currentAppImagePath": image};
-  d = [NSJSONSerialization dataWithJSONObject: @{@"formatVersion": @1, @"package": package,
-        @"release": @{@"version": self.found}, @"asset": asset, @"execution": run,
-        @"currentExecutablePath": me ?: @""} options: 0 error: NULL];
-  return [d writeToFile: path atomically: YES];
+  return [GPUpdaterApplyOutcome writePlan: @{@"formatVersion": @1, @"package": package,
+    @"release": @{@"version": self.found}, @"asset": asset, @"execution": run,
+    @"currentExecutablePath": me ?: @""} inDirectory: folder() error: NULL];
 }
 
 - (NSTask *) run: (NSString *)program with: (NSArray *)arguments
@@ -311,7 +309,7 @@ put(NSMutableDictionary *d, NSString *key, id value)
   if (_state == VTUpdateGetting || _state == VTUpdateReady || _offer == nil)
     return;
   [self forget];
-  if ([self writePlan: plan])
+  if ([self writePlan])
     _helper = [self run: [self helper] with: @[@"--mode", @"prepare", @"--plan", plan,
                                                @"--state-file", statePath()]];
   if (_helper == nil)
@@ -353,20 +351,26 @@ put(NSMutableDictionary *d, NSString *key, id value)
 - (BOOL) putInPlace
 {
   NSString *pid = [NSString stringWithFormat: @"%d", [[NSProcessInfo processInfo] processIdentifier]];
-  NSTask *t;
+  NSString *script = nil;
+  NSTask *t = nil;
 
   if (_state != VTUpdateReady)
     return NO;
-  [GPUpdaterApplyOutcome recordRequestInDirectory: folder() version: self.found
-                                          backend: [[_updater configuration] backend]
-                                      downloadURL: [[_offer asset] URL]];
+  if (![GPUpdaterApplyOutcome claimInstallInDirectory: folder() version: self.found
+                                              backend: [[_updater configuration] backend]
+                                          downloadURL: [[_offer asset] URL] script: &script error: NULL])
+    {
+      [self become: VTUpdateFailed problem: @"The new version isn’t there any more. Nothing was changed. Look for it again."];
+      return NO;
+    }
 #ifdef _WIN32
   t = [self run: [self helper] with: @[@"--mode", @"apply", @"--plan",
     [folder() stringByAppendingPathComponent: @"update-plan.json"], @"--state-file", statePath(), @"--wait-pid", pid]];
 #else
   /* The helper is inside the AppImage, which goes away when we quit. So it
      left a script for the system's shell. */
-  t = [self run: @"/bin/sh" with: @[[folder() stringByAppendingPathComponent: @"apply-appimage.sh"], pid]];
+  if (script != nil)
+    t = [self run: @"/bin/sh" with: @[script, pid]];
 #endif
   if (t != nil)
     return YES;
