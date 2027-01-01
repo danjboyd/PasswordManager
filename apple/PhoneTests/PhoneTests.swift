@@ -1085,8 +1085,8 @@ final class PhoneTests: XCTestCase {
             for go in 1...3 {
                 do {
                     try app.performAccessibilityAudit { i in
-                        // What it found can be gone by now, and asking for it fails the test.
-                        let e = i.element.flatMap { $0.exists ? $0 : nil }
+                        // What it found can be gone by now. Only asking this way doesn't fail the test.
+                        let e = try? i.element?.snapshot()
                         found.append("\(screen): \(i.compactDescription) \(e.map { "\($0.elementType.rawValue) “\($0.label)” \($0.identifier) \($0.frame)" } ?? "")")
                         return true
                     }

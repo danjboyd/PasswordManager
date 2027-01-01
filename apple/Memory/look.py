@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 WORDS = ["Planted-Alpha-7731", "Planted Title Charlie", "planted-user-delta", "planted-echo.test",
@@ -142,11 +143,16 @@ PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title
 if(g!="||")e("got").textContent="got "+g},300)</script>"""
 
 
+# One look at a time.
+ONE = threading.Lock()
+
+
 class Asked(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
-        body = ANSWERS.get(self.path, lambda: "?")().encode()
+        with ONE:
+            body = ANSWERS.get(self.path, lambda: "?")().encode()
         self.send_response(200)
         if self.path == "/login":
             body = PAGE.encode()
@@ -160,4 +166,6 @@ class Asked(http.server.BaseHTTPRequestHandler):
         pass
 
 
-http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), Asked).serve_forever()
+# Safari also opens connections that it says nothing on. They mustn't hold up
+# the one that asks for the page.
+http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Asked).serve_forever()
